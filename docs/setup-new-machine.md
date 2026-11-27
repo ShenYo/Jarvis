@@ -198,8 +198,9 @@ overwritten. It exits non-zero if these checks fail. Re-run it after adding or r
 
 Stage 2.
 
-Apply the guards: `bash ~/.Jarvis/scripts/apply-claude-guard.sh` and
-`bash ~/.Jarvis/scripts/apply-codex-guard.sh`.
+Apply the guards: `bash ~/.Jarvis/scripts/apply-claude-guard.sh`,
+`bash ~/.Jarvis/scripts/apply-codex-guard.sh`, and
+`bash ~/.Jarvis/scripts/apply-agy-guard.sh` (when `~/.gemini/config` exists).
 
 ```sh
 bash ~/.Jarvis/scripts/apply-claude-guard.sh
@@ -207,8 +208,8 @@ bash ~/.Jarvis/scripts/apply-codex-guard.sh
 bash ~/.Jarvis/scripts/apply-agy-guard.sh   # when ~/.gemini/config exists
 ```
 
-Each script copies its files into `~/.claude` or `~/.codex` (`$CODEX_HOME` if
-set) and keeps a `.guard-backup` of what it replaced. The Claude Code guard is
+Each script copies its files into `~/.claude`, `~/.codex` (`$CODEX_HOME` if
+set), or `~/.gemini/config`, and keeps a `.guard-backup` of what it replaced. The Claude Code guard is
 active in the next session. What the guards refuse is in [Guard](./guard.md).
 
 Codex runs its hook only after you trust it. Start Codex, open `/hooks`, and
@@ -219,11 +220,11 @@ hook or its entry. The script never writes that trust; it only reads it:
 bash ~/.Jarvis/scripts/apply-codex-guard.sh --trust
 ```
 
-Check: both scripts exit 0 with `--check`, and `--trust` prints
+Check: each script exits 0 with `--check`, and `--trust` prints
 `trust: OK - Codex trusts the Jarvis guard entry` and exits 0.
 
 **Person-only:** trusting the hook in Codex's `/hooks`. `bootstrap.sh` applies
-the guards (Claude Code and Codex before this stop, and agy after when `~/.gemini/config` exists), stopping here until `--trust` succeeds.
+the guards (including agy when `~/.gemini/config` exists), then stops here until `--trust` succeeds.
 
 Optional, and person-only: tell Claude Code's auto-mode classifier which repositories this
 machine trusts. Run `/auto-mode-setup` in Claude Code from inside the Jarvis

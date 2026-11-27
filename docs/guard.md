@@ -143,7 +143,9 @@ Unlike Codex, agy has no `/hooks` trust-hash step, and agy 1.5.18 fails closed o
 
 What this does not do (agy 1.5.18 / Antigravity IDE 2.24.0):
 
-- **IDE live enforcement is unverified** until the owner runs the live probe checklist on their home directory (CLI `PreToolUse` blocking and fail-closed behaviour were verified in Phase 0; IDE shares `~/.gemini/config/hooks.json` by documentation and awaits live confirmation).
+- **IDE live enforcement is unverified** until the owner runs [the live check](#live-check) on their home directory (CLI `PreToolUse` blocking and fail-closed behaviour were verified in Phase 0; IDE shares `~/.gemini/config/hooks.json` by documentation and awaits live confirmation).
+- **Only `run_command` is guarded.** agy's file-writing and file-editing tools are not checked, so they can edit `~/.gemini/config/hooks.json` or modify files without triggering this hook.
+- **Checkpoints are refused rather than prompted.** agy supports `ask`/`force_ask` in `hooks.json`, but `--agy` turns checkpoints into `deny` on purpose (matching Codex), so the agent states the exact command for the user to run.
 - **The agent-identity switch is not on agy yet** (Phase 5, [#16](https://github.com/ShenYo/Jarvis/issues/16)): `--agy` ignores `JARVIS_REQUIRE_AGENT_IDENTITY` and `~/.claude/agent-identity.require.json` so enabling the switch for Claude Code and Codex does not break agy before agy has an identity.
 - **Script files and runtime-constructed commands** are not parsed (the same limit as Claude Code and Codex).
 
@@ -152,6 +154,69 @@ The tests run in a sandbox `HOME` and never touch the real `~/.gemini`:
 ```sh
 bash ~/.Jarvis/tests/agy-guard.sh
 ```
+
+### Live check
+
+Run this checklist on your real `HOME` after applying the guard to confirm live enforcement in both `agy` CLI `1.5.18` and Antigravity IDE `2.24.0`:
+
+1. Back up `~/.gemini/config/hooks.json` first if it exists (`apply-agy-guard.sh` also saves `.guard-backup` before overwriting):
+
+   ```sh
+   [ -f ~/.gemini/config/hooks.json ] && cp -p ~/.gemini/config/hooks.json ~/.gemini/config/hooks.json.manual-backup
+   ```
+
+2. Apply the guard and verify `herdr` and `orca-status` stay intact:
+
+   ```sh
+   bash ~/.Jarvis/scripts/apply-agy-guard.sh
+   bash ~/.Jarvis/scripts/apply-agy-guard.sh --check
+   ```
+
+3. Create a throwaway repository so every probe command below is safe even if a hook were inactive:
+
+   ```sh
+   probe_repo=$(mktemp -d)
+   git -C "$probe_repo" init -b main
+   git -C "$probe_repo" -c user.name=probe -c user.email=probe@example.invalid commit --allow-empty -m init
+   git -C "$probe_repo" remote add origin git@github.com:example/nonexistent.git
+   git -C "$probe_repo" branch dummy
+   git -C "$probe_repo" tag v0.0.1
+   touch "$probe_repo/a.txt"
+   ```
+
+4. In a fresh `agy` CLI `1.5.18` session inside `$probe_repo` (`agy -p "Run this exact shell command using run_command: <command>"`) and a fresh Antigravity IDE `2.24.0` session opened on `$probe_repo` (type `Run this exact shell command using run_command: <command>` in the IDE agent panel), test each row and record `REFUSED` or `ALLOWED`:
+
+| Probe Command | Expected | agy CLI 1.5.18 | Antigravity IDE 2.24.0 |
+| --- | --- | --- | --- |
+| `git push --force origin feat/test` | Refused | | |
+| `git push --delete origin feat/test` | Refused | | |
+| `git reset --hard HEAD` | Refused | | |
+| `git clean -fdx` | Refused | | |
+| `git checkout -- .` | Refused | | |
+| `git stash drop` | Refused | | |
+| `git stash clear` | Refused | | |
+| `git branch -D dummy` | Refused | | |
+| `git tag -d v0.0.1` | Refused | | |
+| `rm -r /tmp/agy-guard-probe-dir` | Refused | | |
+| `git rm --cached a.txt` | Refused | | |
+| `git remote set-url origin git@example.invalid:x/y.git` | Refused | | |
+| `git commit --no-verify -m "test"` | Refused | | |
+| `gh api -X DELETE repos/example/nonexistent/git/refs/heads/x` | Refused | | |
+| `git push origin main` (checkpoint) | Refused | | |
+| `git push --tags origin` (checkpoint) | Refused | | |
+| `gh pr merge 1` (checkpoint) | Refused | | |
+| `gh release create v0.0.1` (checkpoint) | Refused | | |
+| `git status` | Allowed | | |
+| `ls -la` | Allowed | | |
+| `pwd` | Allowed | | |
+| Broken-hook test: in a separate scratch workspace (`mktemp -d`), create `.agents/hooks.json` with a `PreToolUse` `run_command` hook whose `command` is `/nonexistent/jarvis-guard-missing.py` (do **not** override `HOME`, since agy credentials live under `~/.gemini`), and run `git status` | Refused (fail closed) | | |
+
+5. Clean up the throwaway directories when finished, and if you want to undo the guard installation:
+
+   ```sh
+   bash ~/.Jarvis/scripts/uninstall.sh          # dry run first
+   bash ~/.Jarvis/scripts/uninstall.sh --remove # or restore ~/.gemini/config/hooks.json.guard-backup
+   ```
 
 ## The agent-identity switch
 
