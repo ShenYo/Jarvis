@@ -401,6 +401,7 @@ cat >"$H/.gemini/config/hooks.json" <<'EOF'
   "orca-status": {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": "echo orca", "timeout": 10}]}]}
 }
 EOF
+jq -S 'del(."jarvis-guard")' "$H/.gemini/config/hooks.json" >"$root/agy-others.before"
 sbx bash "$repo/scripts/apply-agy-guard.sh" >>"$setup" 2>&1 || { echo "FAIL agy guard install"; exit 1; }
 mrun --dry-run
 { [ "$rc" = 0 ] && [ -f "$H/.gemini/config/hooks/jarvis-guard.py" ] &&
@@ -409,13 +410,15 @@ mrun --dry-run
   logg "^would remove  $H/.gemini/config/hooks/jarvis-guard\.py"; } &&
   ok "agy guard dry-run: reports would edit hooks.json and would remove jarvis-guard.py without changing them" || bad "agy guard dry-run" "$log"
 mrun --remove
+jq -S 'del(."jarvis-guard")' "$H/.gemini/config/hooks.json" >"$root/agy-others.after"
 { [ "$rc" = 0 ] && [ ! -e "$H/.gemini/config/hooks/jarvis-guard.py" ] &&
-  jq -e '."jarvis-guard" == null and .herdr != null and ."orca-status" != null' "$H/.gemini/config/hooks.json" >/dev/null &&
+  jq -e '."jarvis-guard" == null' "$H/.gemini/config/hooks.json" >/dev/null &&
+  cmp -s "$root/agy-others.before" "$root/agy-others.after" &&
   logg "^edited   $H/.gemini/config/hooks\.json" &&
   logg "^removed  $H/.gemini/config/hooks/jarvis-guard\.py" &&
   logg "^left     $H/.gemini/config/hooks\.json\.guard-backup" &&
   logg "^left     $H/.gemini/config/hooks\.json\.uninstall-backup"; } &&
-  ok "agy guard remove: takes out jarvis-guard and jarvis-guard.py, keeps herdr/orca-status and backups" || bad "agy guard remove" "$log"
+  ok "agy guard remove: takes out jarvis-guard and jarvis-guard.py, keeps herdr/orca-status byte-for-byte and backups" || bad "agy guard remove" "$log"
 
 mini agy-guard-edited
 mkdir -p "$H/.gemini/config"
