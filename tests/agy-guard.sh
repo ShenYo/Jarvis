@@ -116,6 +116,13 @@ run; rc=$?
 check "invalid json: exit 2" test "$rc" = 2
 check "invalid json: file untouched" cmp -s "$dir/before" "$h"
 
+sandbox
+printf '{}{}\n' >"$h"
+cp "$h" "$dir/before"
+run; rc=$?
+check "two-object json: exit 2" test "$rc" = 2
+check "two-object json: file untouched" cmp -s "$dir/before" "$h"
+
 # 7. Usage flags
 sandbox
 run --help; rc=$?
@@ -149,7 +156,8 @@ probe_cmd allow "git status"
 
 jq -n --arg d "$dir" '{toolCall:{id:"t2",name:"view_file",args:{AbsolutePath:"/tmp/x"}},cwd:$d,hookEventName:"PreToolUse"}' >"$dir/noncmd.json"
 out=$(exec_hook <"$dir/noncmd.json"); rc=$?
-check "hook probe non-run_command: empty output, exit 0" test "$rc" = 0 -a -z "$out"
+got=$(printf '%s' "$out" | jq -r '.decision // empty' 2>/dev/null)
+check "hook probe non-run_command: fail-closed deny, exit 0" test "$rc" = 0 -a "$got" = deny
 
 out=$(exec_hook <<<'{bad json'); rc=$?
 got=$(printf '%s' "$out" | jq -r '.decision // empty' 2>/dev/null)

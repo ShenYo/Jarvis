@@ -2034,13 +2034,30 @@ def run():
         emit("deny", GUARD + ": the hook input was not JSON, so the command was not checked.")
         return
     if AGY:
-        tool_call = data.get("toolCall") or {}
-        if tool_call.get("name") != "run_command":
+        if not isinstance(data, dict):
+            emit("deny", GUARD + ": the hook input was not a JSON object, so the command was not checked.")
             return
-        args = tool_call.get("args") or {}
-        command = args.get("CommandLine") or ""
+        tool_call = data.get("toolCall")
+        if not isinstance(tool_call, dict):
+            emit("deny", GUARD + ": toolCall was missing or not an object, so the command was not checked.")
+            return
+        if tool_call.get("name") != "run_command":
+            emit("deny", GUARD + ": unexpected toolCall.name %r (expected 'run_command'), so the command was not checked." % (tool_call.get("name"),))
+            return
+        args = tool_call.get("args")
+        if not isinstance(args, dict):
+            emit("deny", GUARD + ": toolCall.args was missing or not an object, so the command was not checked.")
+            return
+        command = args.get("CommandLine")
+        if not isinstance(command, str):
+            emit("deny", GUARD + ": toolCall.args.CommandLine was missing or not a string, so the command was not checked.")
+            return
+        base_cwd = data.get("cwd") or os.getcwd()
         arg_cwd = args.get("Cwd")
-        cwd = arg_cwd if isinstance(arg_cwd, str) and arg_cwd else (data.get("cwd") or os.getcwd())
+        if isinstance(arg_cwd, str) and arg_cwd:
+            cwd = os.path.join(base_cwd, arg_cwd)
+        else:
+            cwd = base_cwd
     else:
         if data.get("tool_name") != "Bash":
             return
