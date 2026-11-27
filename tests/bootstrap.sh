@@ -183,6 +183,15 @@ expect "with ~/.gemini/config second run: exit 0" test "$code" = 0
 expect "with ~/.gemini/config second run: reports agy guard installed" has '^ok    agy guard is installed'
 expect "with ~/.gemini/config second run: HOME and clone are byte-identical" test "$before" = "$after"
 
+echo "== with both untrusted Codex and ~/.gemini/config, agy guard is applied before the Codex trust stop"
+sandbox agybeforecodex
+mkdir -p "$h/.claude" "$cx" "$h/.gemini/config"
+run agybeforecodex
+expect "stops with exit 3 at Codex trust" stopped
+expect "agy guard was applied before the Codex trust stop" test -f "$h/.gemini/config/hooks/jarvis-guard.py"
+expect "hooks.json has jarvis-guard before the Codex trust stop" jq -e '."jarvis-guard" != null' "$h/.gemini/config/hooks.json" >/dev/null
+expect "reports done agy guard before stopping" has '^done  agy guard: applied'
+
 echo "== a checkout that is not ~/.Jarvis is refused"
 sandbox elsewhere
 mv "$h/.Jarvis" "$h/Jarvis-copy"
