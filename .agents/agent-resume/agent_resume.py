@@ -2,7 +2,8 @@
 """Remember which agent session runs in each herdr-core terminal, and resume it
 after the terminal is lost (reboot, core restart) and recovered as a fresh shell.
 
-State: one JSON file per terminal, $XDG_STATE_HOME/agent-resume/<terminal id>.json.
+State: one JSON file per terminal, $XDG_STATE_HOME/agent-resume/<terminal id>.json
+(folder 0700, files 0600; a terminal id outside [A-Za-z0-9_-][A-Za-z0-9._-]* is ignored).
   mark <shell pid> <command line>   zsh preexec, when an agent is launched
   hook <app>                        agent hook: SessionStart, UserPromptSubmit, Stop, Interrupt, Notification (JSON on stdin)
   pending <shell pid>               zsh startup: print "<cwd>\\n<command>" to resume
@@ -13,8 +14,10 @@ import json
 import os
 import shlex
 import shutil
+import re
 import subprocess
 import sys
+import tempfile
 import time
 
 STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "agent-resume")
@@ -36,7 +39,18 @@ def hc(*args):
         return None
 
 
+# A terminal id becomes a file name: nothing that could leave the state folder.
+ADDR_RE = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]*")
+
+
+def terminal_id():
+    addr = os.environ.get("HC_TERMINAL_ID")
+    return addr if addr and ADDR_RE.fullmatch(addr) else None
+
+
 def path_of(addr):
+    if not ADDR_RE.fullmatch(addr):
+        raise ValueError("bad terminal id")
     return os.path.join(STATE, f"{addr}.json")
 
 
@@ -49,11 +63,19 @@ def load(addr):
 
 
 def save(addr, data):
-    os.makedirs(STATE, exist_ok=True)
-    tmp = path_of(addr) + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(data, f)
-    os.replace(tmp, path_of(addr))
+    os.makedirs(STATE, mode=0o700, exist_ok=True)
+    os.chmod(STATE, 0o700)  # session ids and folders are for this user only
+    fd, tmp = tempfile.mkstemp(dir=STATE, prefix=".", suffix=".tmp")  # created 0600
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+        os.replace(tmp, path_of(addr))
+    except BaseException:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def session_from_argv(app, argv):
@@ -97,7 +119,7 @@ def resume_command(app, session, busy=False):
 
 
 def cmd_mark(shell_pid, line):
-    addr = os.environ.get("HC_TERMINAL_ID")
+    addr = terminal_id()
     if not addr:
         return
     try:
@@ -156,7 +178,7 @@ def is_top_level_agent(root_pid):
 
 
 def cmd_hook(app):
-    addr = os.environ.get("HC_TERMINAL_ID")
+    addr = terminal_id()
     if not addr:
         return
     try:
@@ -204,7 +226,7 @@ def cmd_hook(app):
 
 
 def cmd_pending(shell_pid):
-    addr = os.environ.get("HC_TERMINAL_ID")
+    addr = terminal_id()
     cur = load(addr) if addr else None
     if not cur:
         return
@@ -215,8 +237,10 @@ def cmd_pending(shell_pid):
         os.remove(path_of(addr))  # address reused by a different terminal
         return
     cmd = resume_command(cur.get("app"), cur.get("session"), bool(cur.get("busy")))
-    if cmd:
-        print(cur.get("cwd") or "")
+    cwd = cur.get("cwd") or ""
+    # The shell reads two lines: a newline in either would run the rest as commands. Keep the record.
+    if cmd and isinstance(cwd, str) and "\n" not in cwd and "\n" not in cmd:
+        print(cwd)
         print(cmd)
 
 
@@ -240,6 +264,8 @@ def cmd_gc():
         if not name.endswith(".json"):
             continue
         addr = name[:-5]
+        if not ADDR_RE.fullmatch(addr):
+            continue
         if addr in states:
             gone = states[addr] in ("finished", "exited")
         else:

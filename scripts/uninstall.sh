@@ -338,16 +338,19 @@ resume_line="[[ -f \"$resume_dest/agent-resume.zsh\" ]] && source \"$resume_dest
 # resume_write replaces a file after copying it to <file>.agent-resume-backup, whose path must be free
 # (resume_backup_taken) and which stays; it reports the way the guard's settings edit does.
 resume_backup_taken() { [ -e "$1.agent-resume-backup" ] || [ -L "$1.agent-resume-backup" ]; }
+# It runs in this shell (feed it with a process substitution, not a pipe), so a skip can set
+# resume_hooks_left and fail; it returns 1 when it wrote nothing.
+resume_mode() { stat -c '%a' "$1" 2>/dev/null || stat -f '%Lp' "$1"; }  # GNU, else BSD/macOS; `stat -f` is not GNU's
 resume_write() { # <real file> <note> <old cksum>; new content on stdin
   local f=$1 note=$2 sum=$3 tmp
   tmp=$(mktemp "$f.XXXXXX")
   cat >"$tmp"
   if [ "$(cksum <"$f" 2>/dev/null || echo absent)" != "$sum" ]; then
     rm -f "$tmp"
-    printf 'PROBLEM  %s changed while this ran; nothing was written. Run it again.\n' "$f" >&2; fail=1; return 0
+    printf 'PROBLEM  %s changed while this ran; nothing was written. Run it again.\n' "$f" >&2; fail=1; return 1
   fi
   cp -p "$f" "$f.agent-resume-backup"
-  chmod "$(stat -f '%Lp' "$f" 2>/dev/null || stat -c '%a' "$f")" "$tmp"
+  chmod "$(resume_mode "$f")" "$tmp"
   mv "$tmp" "$f"
   printf 'edited   %s  (%s; previous copy: %s)\n' "$f" "$note" "$f.agent-resume-backup"
 }
@@ -385,7 +388,8 @@ resume_hooks() { # <file> <label>
     left "$real" "agent-resume hooks left; backup path taken"; resume_hooks_left=1; return 0
   fi
   if [ "$act" = 1 ]; then
-    jq . <<<"$new" | resume_write "$real" "agent-resume hooks taken out" "$sum"
+    resume_write "$real" "agent-resume hooks taken out" "$sum" < <(jq . <<<"$new") ||
+      { left "$real" "agent-resume hooks left; the file changed while this ran"; resume_hooks_left=1; }
   else
     printf 'would edit  %s  (take out the %s handlers that run agent_resume.py; every other entry stays; previous copy would go to %s)\n' \
       "$real" "$label" "$real.agent-resume-backup"
@@ -395,15 +399,16 @@ resume_hooks "$settings" "Claude Code"
 if [ -d "$codex_home" ]; then resume_hooks "$codex_home/hooks.json" "Codex"; else echo "no $codex_home: Codex agent-resume hooks skipped"; fi
 [ "$resume_hooks_left" = 1 ] && resume_keep="a hooks file above still runs it, so it stays; fix that, then run this again"
 
-# the source line
+# the source line: a line that only mentions the file in a comment does not source it (as in the installer)
+resume_src_re='^[[:space:]]*[^#[:space:]].*agent-resume\.zsh'
 resume_real_zshrc=$(follow "$resume_zshrc")
 if [ ! -e "$resume_real_zshrc" ]; then
   echo "no $resume_zshrc: no source line to take out"
-elif ! grep -q 'agent-resume\.zsh' "$resume_real_zshrc"; then
+elif ! grep -qE "$resume_src_re" "$resume_real_zshrc"; then
   echo "no line naming agent-resume.zsh in $resume_real_zshrc; nothing to take out"
 else
   # Every line naming agent-resume.zsh must be the installer's exact line; the comment above it goes with it.
-  other=$(grep -F 'agent-resume.zsh' "$resume_real_zshrc" | grep -vxF "$resume_line" || true)
+  other=$(grep -E "$resume_src_re" "$resume_real_zshrc" | grep -vxF "$resume_line" || true)
   if [ -n "$other" ]; then
     left "$resume_real_zshrc" "names agent-resume.zsh in a line that is not the one apply-agent-resume.sh writes; remove it by hand"
     resume_keep=${resume_keep:-"the .zshrc above still sources it, so it stays; fix that, then run this again"}
@@ -414,15 +419,17 @@ else
     resume_keep=${resume_keep:-"the .zshrc above still sources it, so it stays; fix that, then run this again"}
   elif [ "$act" = 1 ]; then
     resume_sum=$(cksum <"$resume_real_zshrc")
-    awk -v line="$resume_line" -v comment="$resume_comment" '
-      { buf[NR] = $0 }
-      END { for (i = 1; i <= NR; i++) {
-              if (buf[i] == line) {
-                if (n > 0 && out[n] == comment) { n--; if (n > 0 && out[n] == "") n-- }
-                continue }
-              out[++n] = buf[i] }
-            for (i = 1; i <= n; i++) print out[i] }' "$resume_real_zshrc" |
-      resume_write "$resume_real_zshrc" "the agent-resume source line taken out" "$resume_sum"
+    resume_write "$resume_real_zshrc" "the agent-resume source line taken out" "$resume_sum" < <(
+      awk -v line="$resume_line" -v comment="$resume_comment" '
+        { buf[NR] = $0 }
+        END { for (i = 1; i <= NR; i++) {
+                if (buf[i] == line) {
+                  if (n > 0 && out[n] == comment) { n--; if (n > 0 && out[n] == "") n-- }
+                  continue }
+                out[++n] = buf[i] }
+              for (i = 1; i <= n; i++) print out[i] }' "$resume_real_zshrc") ||
+      { left "$resume_real_zshrc" "source line left; the file changed while this ran"
+        resume_keep=${resume_keep:-"the .zshrc above still sources it, so it stays; fix that, then run this again"}; }
   else
     printf 'would edit  %s  (take out the agent-resume source line apply-agent-resume.sh wrote; previous copy would go to %s)\n' \
       "$resume_real_zshrc" "$resume_real_zshrc.agent-resume-backup"

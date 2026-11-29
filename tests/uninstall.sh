@@ -499,5 +499,58 @@ XDG_STATE_HOME="$H/xdg-state" mrun --dry-run
 { [ "$rc" = 0 ] && logg "the saved agent sessions ($H/xdg-state/agent-resume)"; } &&
   ok "R11 the saved sessions are named under XDG_STATE_HOME" || bad "R11" "$log"
 
+# R12: a zshrc that only mentions agent-resume.zsh in a comment (and the installer's own line below it): the
+# comment does not count as a source line, the installer's line goes, the comment stays, the files go.
+rmini r12; printf '# once I source agent-resume.zsh by hand\n' >>"$H/.zshrc"
+sbx bash "$repo/scripts/apply-agent-resume.sh" >>"$root/r12.setup" 2>&1
+mrun --remove
+{ [ "$rc" = 0 ] && grep -qxF '# once I source agent-resume.zsh by hand' "$H/.zshrc" && ! grep -q '^\[\[' "$H/.zshrc" &&
+  [ ! -e "$H/.config/agent-resume/agent-resume.zsh" ] && ! logg "^left     $H/.zshrc  ("; } &&
+  ok "R12 a comment that names agent-resume.zsh is not a source line: the installer's line goes, the comment stays, the files go" || bad "R12" "$log"
+rmini r13; printf '# only a comment names agent-resume.zsh\n' >"$H/.zshrc"
+mrun --remove
+{ [ "$rc" = 0 ] && logg "no line naming agent-resume.zsh in $H/.zshrc" && [ "$(cat "$H/.zshrc")" = '# only a comment names agent-resume.zsh' ]; } &&
+  ok "R13 only a comment names it: nothing to take out, the zshrc is untouched" || bad "R13" "$log"
+
+# R14: the zshrc backup path is taken: PROBLEM, exit 1, the source line stays and so do both files.
+rmini r14; echo old >"$H/.zshrc.agent-resume-backup"; zb=$(fsum "$H/.zshrc")
+mrun --remove
+{ [ "$rc" = 1 ] && logg "^PROBLEM  $H/.zshrc.agent-resume-backup already exists" && [ "$(fsum "$H/.zshrc")" = "$zb" ] && grep -q 'agent-resume.zsh' "$H/.zshrc" &&
+  [ "$(cat "$H/.zshrc.agent-resume-backup")" = old ] && [ -f "$H/.config/agent-resume/agent_resume.py" ] && [ -f "$H/.config/agent-resume/agent-resume.zsh" ] &&
+  logg "^left     $H/.zshrc  (source line left; backup path taken" && logg "^left     $H/.config/agent-resume/agent-resume.zsh  (the .zshrc above still sources it"; } &&
+  ok "R14 a taken zshrc backup path: the source line stays, so do both files that it sources" || bad "R14" "$log"
+
+# R15/R16: a file saved by someone else between the uninstaller's read and its write is not overwritten.
+# A stand-in mktemp (first on PATH, acting only when RACE_FILE names the file) changes that file at the moment
+# resume_write makes its temporary copy, which is after the checksum was taken and before it is compared; it
+# does so on the RACE_NTH-th call for that file (the guard's own edit of settings.json is the first there).
+{
+  echo '#!/bin/sh'
+  echo 'if [ -n "$RACE_FILE" ] && [ "$1" = "$RACE_FILE.XXXXXX" ]; then'
+  echo '  n=$(cat "$RACE_COUNT" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" >"$RACE_COUNT"'
+  echo '  [ "$n" = "$RACE_NTH" ] && echo "# saved meanwhile" >>"$RACE_FILE"'
+  echo 'fi'
+  echo "exec $(command -v mktemp) \"\$@\""
+} >"$root/bin/mktemp"
+chmod +x "$root/bin/mktemp"
+rmini r15; RACE_COUNT="$root/r15.count" RACE_NTH=2 RACE_FILE="$CFG/settings.json" mrun --remove
+{ [ "$rc" = 1 ] && logg "^PROBLEM  $CFG/settings.json changed while this ran" && grep -q 'agent_resume.py' "$CFG/settings.json" && grep -qx '# saved meanwhile' "$CFG/settings.json" &&
+  [ ! -e "$CFG/settings.json.agent-resume-backup" ] && ! ls "$CFG"/settings.json.?????? >/dev/null 2>&1 &&
+  [ -f "$H/.config/agent-resume/agent_resume.py" ] && logg "^left     $H/.config/agent-resume/agent_resume.py  (a hooks file above still runs it"; } &&
+  ok "R15 settings.json changed while this ran: exit 1, nothing written, no leftover, and the file the hooks run stays" || bad "R15" "$log"
+rmini r16; RACE_COUNT="$root/r16.count" RACE_NTH=1 RACE_FILE="$H/.zshrc" mrun --remove
+{ [ "$rc" = 1 ] && logg "^PROBLEM  $H/.zshrc changed while this ran" && grep -q 'agent-resume.zsh' "$H/.zshrc" && grep -qx '# saved meanwhile' "$H/.zshrc" &&
+  [ ! -e "$H/.zshrc.agent-resume-backup" ] && [ -f "$H/.config/agent-resume/agent-resume.zsh" ] && ! has_resume "$CFG/settings.json" &&
+  logg "^left     $H/.config/agent-resume/agent-resume.zsh  (the .zshrc above still sources it"; } &&
+  ok "R16 the zshrc changed while this ran: exit 1, the line stays and so do the files it sources" || bad "R16" "$log"
+
+# R17: the file's mode survives the edit (GNU stat has no BSD -f), here 0640.
+rmini r17; chmod 640 "$CX/hooks.json" "$H/.zshrc"
+mrun --remove
+smode=$(stat -c '%a' "$CX/hooks.json" 2>/dev/null || stat -f '%Lp' "$CX/hooks.json")
+zmode=$(stat -c '%a' "$H/.zshrc" 2>/dev/null || stat -f '%Lp' "$H/.zshrc")
+{ [ "$rc" = 0 ] && ! has_resume "$CX/hooks.json" && [ "$smode" = 640 ] && [ "$zmode" = 640 ]; } &&
+  ok "R17 Codex hooks.json and the zshrc keep mode 0640 after the edit" || bad "R17 (modes $smode $zmode)" "$log"
+
 echo
 if [ "$fails" = 0 ]; then echo "uninstall: all passed"; else echo "uninstall: $fails FAILED"; exit 1; fi

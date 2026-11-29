@@ -24,7 +24,8 @@
 # is compiled here into an executable named herdr-core: it opens the pty, starts
 # `zsh -i` on it as its child, types the case's script and prints what the shell
 # printed. A copy named notcore is the parent that must be ignored. Without zsh or
-# a C compiler those cases print "skipped: <why>" and are not failures.
+# a C compiler those cases print "skipped: <why>" and are not failures, except when CI is set: there
+# a skip is a failure, so a runner without zsh or cc cannot pass by not running them.
 #
 # Sandboxes are left under the printed directory rather than removed: the
 # guard on this machine refuses recursive deletion, and a test that has to
@@ -51,6 +52,10 @@ check() { # name, then a command that must succeed
   local name=$1; shift
   if "$@"; then ok "$name"; else fail "$name"; fi
 }
+# skipped <why>: without zsh or cc a case is skipped on a person's machine, but a failure under CI,
+# where a skip would hide the Linux paths (the pty stand-in, the bare-name ps gate).
+skipped() { if [ -n "${CI:-}" ]; then fail "needed under CI, not skippable: $1"; else echo "skipped: $1"; fi; }
+mode() { stat -c '%a' "$1" 2>/dev/null || stat -f '%Lp' "$1"; }  # GNU, else BSD/macOS
 same() { # name, actual, expected
   if [ "$2" = "$3" ]; then ok "$1"; else fail "$1 (got: $2 / want: $3)"; fi
 }
@@ -81,9 +86,9 @@ check "fresh: the files are copies, not links" bash -c "[ ! -L '$dest/agent_resu
 check "fresh: zshrc sources the installed zsh file, once" bash -c "[ \"\$(grep -c 'source \"$dest/agent-resume.zsh\"' '$zr')\" = 1 ]"
 check "fresh: Claude Code has one handler per wanted event" claude_events_ok
 check "fresh: Claude Code's Notification handler matches idle_prompt" q '.hooks.Notification[0].matcher == "idle_prompt"' "$cs"
-check "fresh: Claude Code's handler runs the installed copy, with a timeout" q '.hooks.Stop[0].hooks[0] | .type == "command" and (.command | contains("/.config/agent-resume/agent_resume.py") and endswith("hook claude")) and .timeout == 10' "$cs"
+check "fresh: Claude Code's handler runs the installed copy, with a timeout" q '.hooks.Stop[0].hooks[0] | .type == "command" and (.command | contains("/.config/agent-resume/agent_resume.py") and endswith("hook claude; exit 0")) and .timeout == 10' "$cs"
 check "fresh: Codex has one handler per wanted event" codex_events_ok
-check "fresh: Codex's handlers say hook codex" q '[.hooks[][].hooks[].command | endswith("hook codex")] | all' "$cx"
+check "fresh: Codex's handlers say hook codex" q '[.hooks[][].hooks[].command | endswith("hook codex; exit 0")] | all' "$cx"
 check "fresh: Codex has no Notification handler" q '.hooks | has("Notification") | not' "$cx"
 check "fresh: it tells the person to trust the Codex hooks" grep -q '/hooks' "$dir/out"
 
@@ -269,6 +274,58 @@ before=$(snapshot)
 env HOME="$home" ZDOTDIR="$dir/no/such/dir" bash "$apply" >"$dir/out" 2>&1; rc=$?
 check "zshrc folder missing: exit 2, a message naming the folder, nothing written" bash -c "[ $rc = 2 ] && grep -q 'no/such/dir' '$dir/out'"
 check "zshrc folder missing: the sandbox is as before" test "$(snapshot)" = "$before"
+
+# 13. A settings file keeps its permission bits (GNU and BSD stat differ: `stat -f` is a different
+#     option on GNU), and a symlinked file is written through, the link staying a link.
+sandbox; mkdir -p "$home/.claude" "$home/.codex"; echo '{"theme":"dark"}' >"$cs"; echo '{}' >"$cx"; chmod 640 "$cs" "$cx"
+run; rc=$?
+check "mode: an existing 0640 settings.json and hooks.json stay 0640" bash -c "[ $rc = 0 ] && [ '$(mode "$cs")' = 640 ] && [ '$(mode "$cx")' = 640 ] && [ \"\$(jq -r .theme '$cs')\" = dark ]"
+same "mode: no temporary file is left beside them" "$(find "$home/.claude" "$home/.codex" -type f | wc -l | tr -d ' ')" 2
+sandbox; mkdir -p "$home/.claude" "$home/dot"; echo '{"theme":"dark"}' >"$home/dot/settings.json"; ln -s "$home/dot/settings.json" "$cs"
+printf 'export MINE=1\n' >"$home/dot/zshrc"; ln -s "$home/dot/zshrc" "$zr"
+run; rc=$?
+check "symlink: settings.json stays a link and the target got the handlers" bash -c "[ $rc = 0 ] && [ -L '$cs' ] && [ \"\$(readlink '$cs')\" = '$home/dot/settings.json' ] && jq -e '.theme == \"dark\" and (.hooks.Stop | length) == 1' '$home/dot/settings.json' >/dev/null"
+check "symlink: the zshrc stays a link and the target got the line" bash -c "[ -L '$zr' ] && grep -q 'agent-resume.zsh' '$home/dot/zshrc'"
+
+# 14. The handler fails open: with the runtime gone it exits 0 (python would exit 2, which blocks a prompt
+#     and keeps a turn going). An older handler (no guard) is replaced by the new form, then idempotent.
+sandbox; mkdir -p "$home/.claude"; run
+cmd=$(jq -r '.hooks.Stop[0].hooks[0].command' "$cs")
+mv "$dest" "$dir/moved"
+sh -c "$cmd" </dev/null >"$dir/hook.out" 2>&1; rc=$?
+check "fail open: the installed command exits 0 and prints nothing when the runtime is missing" bash -c "[ $rc = 0 ] && [ ! -s '$dir/hook.out' ]"
+mv "$dir/moved" "$dest"
+sh -c "$cmd" </dev/null >"$dir/hook.out" 2>&1; rc=$?
+check "fail open: with the runtime there it still runs (and exits 0 outside a terminal)" test "$rc" = 0
+same "fail open: the handler still carries the marker" "$(own "$cs" Stop)" 1
+sandbox; mkdir -p "$home/.claude"
+old="/usr/bin/python3 -I \"$dest/agent_resume.py\" hook claude"
+jq -n --arg c "$old" '{hooks: {Stop: [{hooks: [{type: "command", command: $c, timeout: 10}]}]}}' >"$cs"
+run; rc=$?
+check "old form: a handler written by the earlier version is replaced by the fail-open one" bash -c "[ $rc = 0 ] && [ \"\$(jq '.hooks.Stop | length' '$cs')\" = 1 ] && jq -e '.hooks.Stop[0].hooks[0].command | endswith(\"hook claude; exit 0\") and startswith(\"[ -f \")' '$cs' >/dev/null"
+run --check; rc=$?
+check "old form: and then --check is exit 0" test "$rc" = 0
+
+# 15. AGENT_RESUME_HOME that would break out of the double quotes the zshrc line and the hook commands
+#     put it in: exit 2, nothing written (not even the copied files).
+for bad in 'a"b' 'a$b' 'a`b' 'a\b' $'a\nb'; do
+  sandbox; mkdir -p "$home/.claude"; printf 'export MINE=1\n' >"$zr"
+  before=$(snapshot)
+  env HOME="$home" AGENT_RESUME_HOME="$dir/$bad" bash "$apply" >"$dir/out" 2>&1; rc=$?
+  check "AGENT_RESUME_HOME ($(printf '%s' "$bad" | tr '\n' N)): exit 2, says why, nothing written" bash -c "[ $rc = 2 ] && grep -q 'AGENT_RESUME_HOME' '$dir/out'" 
+  same "AGENT_RESUME_HOME ($(printf '%s' "$bad" | tr '\n' N)): the sandbox is as before" "$(snapshot)" "$before"
+  check "AGENT_RESUME_HOME ($(printf '%s' "$bad" | tr '\n' N)): the folder was not created" test ! -e "$dir/$bad"
+done
+
+# 16. Only a line that is not a comment counts as the zshrc source line.
+sandbox; mkdir -p "$home/.claude"; printf 'export MINE=1\n# source ~/x/agent-resume.zsh once\n   #agent-resume.zsh\n' >"$zr"
+run; rc=$?
+check "zshrc comment only: the source line is added" bash -c "[ $rc = 0 ] && [ \"\$(grep -vE '^[[:space:]]*#' '$zr' | grep -c 'source \"$dest/agent-resume.zsh\"')\" = 1 ]"
+before=$(snapshot); run; rc=$?
+check "zshrc comment only: a second run changes nothing" bash -c "[ $rc = 0 ] && [ \"\$(grep -c 'source \"$dest/agent-resume.zsh\"' '$zr')\" = 1 ]"
+sandbox; printf 'export MINE=1\n# agent-resume.zsh is sourced below\n' >"$zr"
+run --check; rc=$?
+check "zshrc comment only: --check says it would add the line (exit 1)" bash -c "[ $rc = 1 ] && grep -q 'would source agent-resume.zsh' '$dir/out'"
 
 # ======================================================================================
 # Part 2: the runtime
@@ -477,8 +534,40 @@ if command -v zsh >/dev/null 2>&1; then
   tree nested "$(ev UserPromptSubmit)"
   check "hook tree: root -> zsh -> agent -> sh -> hook (an agent nested in a shell) writes nothing" test ! -e "$state"
 else
-  echo "skipped: hook tree cases need zsh, which is not installed"
+  skipped "hook tree cases need zsh, which is not installed"
 fi
+
+# A newline in the folder (or the command) would make the shell run what follows it: pending prints
+# nothing and keeps the record.
+write_state claude abc $'/work/x\ntouch /tmp/PWNED' 1000 false
+out=$(python3 -I "$py" pending 4242); rc=$?
+check "pending: a folder with a newline prints nothing, exits 0 and keeps the record" bash -c "[ -z '$out' ] && [ $rc = 0 ] && [ -f '$state' ]"
+write_state claude $'a\nb' /work/proj 1000 false
+out=$(python3 -I "$py" pending 4242)
+check "pending: a command with a newline (in the session id) prints nothing and keeps the record" bash -c "[ -z '$out' ] && [ -f '$state' ]"
+rm -f "$state"
+
+# The state folder is 0700 and each record 0600, whatever the umask; no temporary file stays.
+st2="$root/state-perm"
+(umask 022; cd "$root" && XDG_STATE_HOME="$st2" python3 -I "$py" mark 4242 'claude --resume p1')
+check "permissions: under umask 022 the state folder is 0700 and the record 0600" bash -c "[ '$(mode "$st2/agent-resume")' = 700 ] && [ '$(mode "$st2/agent-resume/$HC_TERMINAL_ID.json")' = 600 ]"
+same "permissions: nothing but the record is in the folder" "$(ls -A "$st2/agent-resume")" "$HC_TERMINAL_ID.json"
+mkdir -p "$root/state-old/agent-resume"; chmod 755 "$root/state-old/agent-resume"
+(umask 022; cd "$root" && XDG_STATE_HOME="$root/state-old" python3 -I "$py" mark 4242 'claude')
+same "permissions: a state folder an older version made 0755 is made 0700" "$(mode "$root/state-old/agent-resume")" 700
+
+# A terminal id is a file name: anything that could leave the folder, or is not [A-Za-z0-9_-][A-Za-z0-9._-]*, does nothing.
+st3="$root/state-id"; mkdir -p "$st3/agent-resume"
+jq -n '{app: "claude", session: "x", cwd: "/work", created_ms: 1000, busy: false, updated: 0}' >"$st3/x.json"
+for badid in '../x' '..' '.hidden' 'a/b' 'a b' $'term-1\n'; do
+  (cd "$root" && HC_TERMINAL_ID="$badid" XDG_STATE_HOME="$st3" python3 -I "$py" mark 4242 'claude --resume y')
+  printf '%s' '{"hook_event_name": "UserPromptSubmit", "session_id": "s"}' | HC_TERMINAL_ID="$badid" XDG_STATE_HOME="$st3" FAKE_HC_PIDFILE="" python3 -I "$py" hook claude
+  out=$(HC_TERMINAL_ID="$badid" XDG_STATE_HOME="$st3" python3 -I "$py" pending 4242)
+  check "terminal id ($(printf '%s' "$badid" | tr '\n' N)): mark, hook and pending do nothing" bash -c "
+    [ -z '$out' ] && [ \"\$(ls -A '$st3/agent-resume' | wc -l | tr -d ' ')\" = 0 ] && jq -e '.session == \"x\"' '$st3/x.json' >/dev/null"
+done
+(cd "$root" && HC_TERMINAL_ID='a.b-c_1' XDG_STATE_HOME="$st3" python3 -I "$py" mark 4242 'claude --resume y')
+check "terminal id: a valid id with a dot, dash and underscore is remembered" test -f "$st3/agent-resume/a.b-c_1.json"
 
 # gc: only a terminal herdr-core says is finished or exited, or one it does not list and whose
 # record is over a week old, loses its file. A terminal not live yet (being recovered) keeps it.
@@ -516,7 +605,7 @@ if [ -z "$zsh_skip" ]; then
     zsh_skip="the herdr-core stand-in (tests/agent-resume-pty.c) did not compile: $(tail -1 "$root/pty/cc.log")"
 fi
 if [ -n "$zsh_skip" ]; then
-  echo "skipped: the agent-resume.zsh cases (root-shell gate, record on launch, precmd clear, line-init resume): $zsh_skip"
+  skipped "the agent-resume.zsh cases (root-shell gate, record on launch, precmd clear, line-init resume): $zsh_skip"
 else
   cp "$root/pty/herdr-core" "$root/pty/notcore"
   # The probe that tells whether the zsh file registered its hooks.
@@ -525,6 +614,8 @@ else
   cat >"$root/bin/claude" <<'EOS'
 #!/bin/sh
 printf '%s|%s\n' "$(pwd -P)" "$*" >>"$ZT_CLAUDE_LOG"
+# ZT_HOOK_PY: act as an agent that runs its SessionStart hook (what Claude Code does at startup).
+[ -n "$ZT_HOOK_PY" ] && printf '%s' "{\"hook_event_name\": \"SessionStart\", \"session_id\": \"hook-sess\", \"source\": \"startup\", \"cwd\": \"$(pwd -P)\"}" | /usr/bin/python3 -I "$ZT_HOOK_PY" hook claude
 [ -f "$ZT_STATE" ] && cp "$ZT_STATE" "$ZT_CLAUDE_LOG.state"
 exit 0
 EOS
@@ -540,7 +631,7 @@ EOS
     printf '%s\n' "$2" >"$zdir/script"
   }
   zrun() { # <parent>: run the case; exit status in zrc
-    env -i HOME="$zdir" ZDOTDIR="$zdir/zd" PATH="$PATH" TERM=dumb HC_TERMINAL_ID="$HC_TERMINAL_ID" XDG_STATE_HOME="$XDG_STATE_HOME" \
+    env -i HOME="$zdir" ZDOTDIR="$zdir/zd" PATH="$PATH" TERM=dumb HC_TERMINAL_ID="${ZT_TID:-$HC_TERMINAL_ID}" XDG_STATE_HOME="$XDG_STATE_HOME" ZT_HOOK_PY="${ZT_HOOK_PY-}" \
       FAKE_HC_PIDFILE="$zdir/pid" FAKE_HC_LS="$zdir/ls.json" FAKE_HC_GET="$FAKE_HC_GET" AR_ZSH="$zsh_run_src" \
       ZT_CLAUDE_LOG="$zdir/claude.log" ZT_STATE="$zstate" \
       "$root/pty/$1" "$zdir/script" 'READY>' 20 zsh -i -d >"$zdir/out" 2>&1
@@ -593,6 +684,46 @@ check "zsh: and the record is cleared after the resumed agent exits" test ! -e "
 zcase x "exit"; zls; zwrite claude abc true "$zdir/work" 1000; zrun herdr-core
 check "zsh: a busy record resumes with the [auto-resume] prompt" bash -c "
   [ $zrc = 0 ] && grep -qF -- '--resume abc [auto-resume]' '$zdir/claude.log'"
+  # A folder with a newline in it must not become a command: the record stays and nothing runs.
+  zcase x "exit"; zls; zwrite claude abc false "$zdir/work"$'\ntouch '"$zdir/PWNED" 1000; zrun herdr-core
+check "zsh: a folder with a newline: nothing is run (no PWNED), claude is not started, the record stays" bash -c "
+  [ $zrc = 0 ] && [ ! -e '$zdir/PWNED' ] && [ ! -e '$zdir/claude.log' ] && [ -f '$zstate' ]"
+  # The shell side alone, with an agent_resume.py that does print a newline-split path: split at the last newline.
+  zcase x "exit"; zls; zwrite claude abc false "$zdir/work" 1000
+  mkdir -p "$zdir/stub"; cp "$zsh_run_src" "$zdir/stub/agent-resume.zsh"
+  printf '%s\n' 'import sys' 'if sys.argv[1] == "pending":' '    print(sys.argv[0].rsplit("/", 1)[0] + "/work")' '    print("touch " + sys.argv[0].rsplit("/", 1)[0] + "/PWNED")' '    print("claude --resume abc")' >"$zdir/stub/agent_resume.py"
+  ZSH_SAVE=$zsh_run_src; zsh_run_src="$zdir/stub/agent-resume.zsh"; zrun herdr-core; zsh_run_src=$ZSH_SAVE
+check "zsh: a pending that prints three lines: the folder is everything before the last newline, so nothing is run" bash -c "
+  [ $zrc = 0 ] && [ ! -e '$zdir/stub/PWNED' ] && [ ! -e '$zdir/claude.log' ]"
+
+  # A saved folder that is gone: no resume, the record stays, one line says so.
+  zcase x "exit"; zls; zwrite claude abc false "$zdir/gone" 1000; zrun herdr-core
+check "zsh: a missing saved folder: claude is not started, the record stays, one line says so" bash -c "
+  [ $zrc = 0 ] && [ ! -e '$zdir/claude.log' ] && [ -f '$zstate' ] &&
+  grep -qF 'agent-resume: $zdir/gone is gone; not resuming claude --resume abc' '$zdir/out'"
+
+  # A terminal id that is not a plain name (../x would reach a file outside the state folder): the file does nothing.
+  zcase x "$zprobe
+exit"; zls; jq -n --arg c "$zdir/work" '{app: "claude", session: "abc", cwd: $c, created_ms: 1000, busy: false, updated: 0}' >"$XDG_STATE_HOME/x.json"
+  ZT_TID='../x' zrun herdr-core
+check "zsh: HC_TERMINAL_ID=../x registers nothing, resumes nothing and leaves the file" bash -c "
+  [ $zrc = 0 ] && grep -qF 'HOOKS[|]' '$zdir/out' && [ ! -e '$zdir/claude.log' ] && [ -f '$XDG_STATE_HOME/x.json' ]"
+  rm -f "$XDG_STATE_HOME/x.json"
+
+  # The shell's start runs gc: a record herdr-core lists as finished is gone afterwards.
+  zcase x "sleep 2
+exit"; printf '{"terminals": [{"address": "term-1", "state": "live"}, {"address": "term-gc", "state": "finished"}]}\n' >"$zdir/ls.json"
+  jq -n '{app: "claude", session: "s", cwd: "/", created_ms: 1, busy: false, updated: 0}' >"$XDG_STATE_HOME/agent-resume/term-gc.json"
+  zrun herdr-core
+check "zsh: starting a root shell collects the record of a finished terminal" bash -c "[ $zrc = 0 ] && [ ! -e '$XDG_STATE_HOME/agent-resume/term-gc.json' ]"
+
+  # A launch inside a compound line (cd x && claude): preexec sees `cd` first and does not mark it, but
+  # the agent's own SessionStart hook records it (it is still the root shell's child), and precmd clears it.
+  zcase x "cd $root/z$((zt + 1))/work && claude
+exit"; zls; ZT_HOOK_PY="$py_src" zrun herdr-core
+check "zsh: cd work && claude: the agent's hook records the session in the folder it started in" bash -c "
+  [ $zrc = 0 ] && jq -e '.app == \"claude\" and .session == \"hook-sess\" and .cwd == \"'\"\$(cd '$zdir/work' && pwd -P)\"'\"' '$zdir/claude.log.state' >/dev/null"
+check "zsh: cd work && claude: and the record is cleared when claude exits" test ! -e "$zstate"
 fi
 
 echo

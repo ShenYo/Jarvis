@@ -3,6 +3,10 @@
 # remembered; back at the prompt it is forgotten. If the terminal is lost
 # (reboot, core restart) and recovered as a fresh shell, that shell resumes it.
 [[ -o interactive && -n ${HC_TERMINAL_ID-} ]] || return 0
+# The id becomes a file name (as in agent_resume.py): anything else is not ours.
+_ar_re='^[A-Za-z0-9_-][A-Za-z0-9._-]*$'
+[[ $HC_TERMINAL_ID =~ $_ar_re ]] || { unset _ar_re; return 0 }
+unset _ar_re
 # Only the terminal's root shell (started by herdr-core). Nested shells, such as
 # the one Claude Code starts for its shell snapshot, must not touch the state.
 # ps prints the full path on macOS and the bare name on Linux.
@@ -18,8 +22,16 @@ typeset -gi _ar_ran=0  # a command has run in this shell
 if [[ -f $_ar_file ]]; then
   _ar_out=$(/usr/bin/python3 -I $_ar_py pending $$ 2>/dev/null)
   if [[ $_ar_out == *$'\n'* ]]; then
-    cd -- ${_ar_out%%$'\n'*} 2>/dev/null
-    _ar_cmd=${_ar_out#*$'\n'}
+    # pending prints the folder, a newline, the command, and refuses a newline in either; split at
+    # the last newline anyway, so nothing after one can ever be run as a command.
+    _ar_dir=${_ar_out%$'\n'*}
+    _ar_cmd=${_ar_out##*$'\n'}
+    if [[ -n $_ar_dir ]] && ! cd -- "$_ar_dir" 2>/dev/null; then
+      # The record stays: the folder may be back (an unmounted volume) at the next shell.
+      print -r -u2 -- "agent-resume: $_ar_dir is gone; not resuming ${(j: :)${(z)_ar_cmd}[1,3]}"
+      _ar_cmd=""
+    fi
+    unset _ar_dir
   fi
   unset _ar_out
 fi

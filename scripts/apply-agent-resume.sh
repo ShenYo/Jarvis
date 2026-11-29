@@ -46,12 +46,17 @@ command -v jq >/dev/null || die "jq is required"
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 src="$here/.agents/agent-resume"
 dest="${AGENT_RESUME_HOME:-$HOME/.config/agent-resume}"
+# The path is written inside double quotes into the zshrc and into hook commands: a character that
+# is special there would run something else.
+case "$dest" in
+  *[\"\$\`\\]*|*$'\n'*) die "AGENT_RESUME_HOME must not contain a double quote, \$, a backtick, a backslash or a newline; nothing was changed" ;;
+esac
 zshrc="${ZDOTDIR:-$HOME}/.zshrc"
 claude_settings="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"
 codex_home="${CODEX_HOME:-$HOME/.codex}"
 codex_hooks="$codex_home/hooks.json"
 # What every handler of ours contains, wherever AGENT_RESUME_HOME is:
-# `... "<dir>/agent_resume.py" hook <app>`; earlier versions wrote the same shape.
+# `... "<dir>/agent_resume.py" hook <app>...`; earlier versions wrote the same shape without the guard.
 marker='agent_resume.py" hook '
 files=(agent_resume.py agent-resume.zsh)
 
@@ -74,12 +79,16 @@ resolve() {
   printf '%s\n' "$p"
 }
 
+# mode_of <path>: the file's permission bits, from GNU stat (-c) or else BSD/macOS stat (-f); each in
+# its own command, because GNU `stat -f` means --file-system and must never run here.
+mode_of() { stat -c '%a' "$1" 2>/dev/null || stat -f '%Lp' "$1"; }
+
 # write_file <path> <content>: replace atomically, keeping the old file's mode.
 write_file() {
   local path=$1 tmp
   tmp=$(mktemp "$path.XXXXXX")
   printf '%s\n' "$2" >"$tmp"
-  if [ -e "$path" ]; then chmod "$(stat -f '%Lp' "$path" 2>/dev/null || stat -c '%a' "$path")" "$tmp"; fi
+  if [ -e "$path" ]; then chmod "$(mode_of "$path")" "$tmp"; fi
   mv "$tmp" "$path"
 }
 
@@ -113,7 +122,8 @@ done
 
 # ---- 2  the shell ----------------------------------------------------------------------------
 source_line="[[ -f \"$dest/agent-resume.zsh\" ]] && source \"$dest/agent-resume.zsh\""
-if ! grep -q 'agent-resume\.zsh' "$zshrc_real" 2>/dev/null; then
+# A line that only mentions the file in a comment does not source it.
+if ! grep -qE '^[[:space:]]*[^#[:space:]].*agent-resume\.zsh' "$zshrc_real" 2>/dev/null; then
   pending+=("source agent-resume.zsh from $zshrc")
   if [ "$check" -eq 0 ]; then
     printf '\n# Resume agents in herdr-core terminals after a reboot (Jarvis: docs/agent-resume.md)\n%s\n' \
@@ -123,7 +133,8 @@ fi
 
 # ---- 3  the hooks ----------------------------------------------------------------------------
 handler() { # handler <app>
-  jq -cn --arg c "/usr/bin/python3 -I \"$dest/agent_resume.py\" hook $1" \
+  # Fails open: with the runtime gone, python would exit 2, which blocks a prompt and keeps a turn going.
+  jq -cn --arg c "[ -f \"$dest/agent_resume.py\" ] && /usr/bin/python3 -I \"$dest/agent_resume.py\" hook $1; exit 0" \
     '{type: "command", command: $c, timeout: 10}'
 }
 
