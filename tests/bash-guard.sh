@@ -1474,6 +1474,7 @@ probe_agy_raw deny "args not object" '{"toolCall":{"name":"run_command","args":"
 probe_agy_raw deny "missing CommandLine (renamed key)" '{"toolCall":{"name":"run_command","args":{"commandLine":"git push --force"}}}'
 probe_agy_raw deny "CommandLine not string" '{"toolCall":{"name":"run_command","args":{"CommandLine":123}}}'
 probe_agy_raw deny "top-level cwd not string (ls)" '{"toolCall":{"name":"run_command","args":{"CommandLine":"ls"}},"cwd":5}'
+probe_agy_raw allow "no top-level cwd" '{"toolCall":{"name":"run_command","args":{"CommandLine":"ls"}}}'
 probe_agy_raw deny "top-level cwd not string with relative Cwd" '{"toolCall":{"name":"run_command","args":{"CommandLine":"git status","Cwd":"sub"}},"cwd":123}'
 # Runtime exception inside run() (os.getcwd() in a removed directory) is caught by main() -> deny, exit 0 (kills g_nowatchdog).
 total=$((total + 1))
