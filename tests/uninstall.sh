@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests for scripts/uninstall.sh, the inverse of the three installers.
+# Tests for scripts/uninstall.sh, the inverse of the four installers.
 #
 # One sandbox: a temporary HOME whose ~/.Jarvis is a link to this checkout, a
 # CLAUDE_CONFIG_DIR of its own (apart from ~/.claude, as the installers use them
@@ -19,7 +19,7 @@ real_home=$(cd -P "$HOME" 2>/dev/null && pwd -P) || real_home=$HOME
 for v in $(compgen -e | grep -E '^(GIT_CONFIG_|GIT_AUTHOR_|GIT_COMMITTER_)'); do unset "$v"; done
 unset GIT_SSH_COMMAND GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GH_CONFIG_DIR GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN \
   GITHUB_ENTERPRISE_TOKEN GH_HOST JARVIS_AGENT_IDENTITY JARVIS_REQUIRE_AGENT_IDENTITY CODEX_HOME CLAUDE_CONFIG_DIR \
-  XDG_CONFIG_HOME JARVIS_AGENT_IDENTITY_FILE
+  XDG_CONFIG_HOME JARVIS_AGENT_IDENTITY_FILE ZDOTDIR AGENT_RESUME_HOME
 
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 uninstall="${UNINSTALL:-$repo/scripts/uninstall.sh}"
@@ -81,11 +81,15 @@ put "$st/ssh.default.out" "Hi owner-person! You've successfully authenticated, b
 guard="$repo/.agents/claude-guard/guard.json"
 shared_rule=$(jq -r '.permissions.deny[0]' "$guard")   # the person already had this one: it stays theirs
 mine_rule='Bash(my-own-rule *)'
-jq -n --arg a "$shared_rule" --arg b "$mine_rule" '{permissions: {deny: [$a, $b]}, env: {MY_VAR: "kept"}, theme: "dark"}' >"$CFG/settings.json"
+mine_hook='echo my-own-stop-hook'
+jq -n --arg a "$shared_rule" --arg b "$mine_rule" --arg c "$mine_hook" \
+  '{permissions: {deny: [$a, $b]}, env: {MY_VAR: "kept"}, theme: "dark", hooks: {Stop: [{hooks: [{type: "command", command: $c}]}]}}' >"$CFG/settings.json"
+printf 'export MY_ZSH_SETTING=1\n' >"$H/.zshrc"
 
 # --- install everything with the real installers -------------------------------------
 setup="$root/setup.log"
 sbx bash "$repo/sync-personal-skills.sh" >"$setup" 2>&1 || { echo "FAIL bridge install"; tail "$setup"; exit 1; }
+sbx bash "$repo/scripts/apply-agent-resume.sh" >>"$setup" 2>&1 || { echo "FAIL agent resume install"; tail "$setup"; exit 1; }
 sbx bash "$repo/scripts/apply-claude-guard.sh" >>"$setup" 2>&1 || { echo "FAIL claude guard install"; tail "$setup"; exit 1; }
 sbx bash "$repo/scripts/apply-codex-guard.sh" >>"$setup" 2>&1 || { echo "FAIL codex guard install"; tail "$setup"; exit 1; }
 : >>"$CX/config.toml"
@@ -120,6 +124,11 @@ expect "fixture: installed (guard entries, identity env, links)" bash -c "
   jq -e '.env.JARVIS_AGENT_IDENTITY != null' '$root/settings.installed' >/dev/null &&
   [ -e '$CFG/claude-guard.applied.json' ] && [ -e '$CFG/hooks/claude-guard.py' ] && [ -e '$CX/agent-identity.applied.json' ] &&
   [ -L '$H/.agents' ] && [ -L '$H/.claude/CLAUDE.md' ] && [ -L '$CX/AGENTS.md' ]"
+expect "fixture: agent resume installed (files, zshrc line, Claude Code and Codex hooks)" bash -c "
+  [ -f '$H/.config/agent-resume/agent_resume.py' ] && [ -f '$H/.config/agent-resume/agent-resume.zsh' ] &&
+  grep -q 'agent-resume.zsh' '$H/.zshrc' && grep -q 'MY_ZSH_SETTING' '$H/.zshrc' &&
+  jq -e '[.hooks[][].hooks[].command | select(contains(\"agent-resume/agent_resume.py\"))] | length == 5' '$root/settings.installed' >/dev/null &&
+  jq -e '[.hooks[][].hooks[].command | select(contains(\"agent-resume/agent_resume.py\"))] | length == 4' '$CX/hooks.json' >/dev/null"
 
 # --- dry run (the default) -----------------------------------------------------------------------
 log="$root/dry.log"
@@ -131,6 +140,10 @@ expect "dry run: it names the settings edit, the hooks, a skill link, ~/.agents 
   grep -q 'would remove  $CFG/hooks/jarvis-session-notes.py' '$log' && grep -q 'would remove  $H/.agents' '$log' &&
   grep -q 'would remove  $H/.claude/CLAUDE.md' '$log' && grep -q 'would remove  $CX/AGENTS.md' '$log' &&
   grep -q 'would run  bash .*apply-agent-identity.sh --unapply  ' '$log' && grep -q 'would run  bash .*apply-agent-identity.sh --unapply --codex' '$log'"
+expect "dry run: it names the resume hooks, the zshrc line and both installed files" bash -c "
+  grep -q 'would edit  $CX/hooks.json' '$log' && grep -q 'would edit  $H/.zshrc' '$log' &&
+  grep -q 'would remove  $H/.config/agent-resume/agent_resume.py' '$log' && grep -q 'would remove  $H/.config/agent-resume/agent-resume.zsh' '$log' &&
+  grep -c 'would edit  $CFG/settings.json' '$log' | grep -q 2"
 expect "dry run: it says what it would not touch" bash -c "
   grep -q 'left     $H/.claude/skills/foreign' '$log' && grep -q 'left     $H/.claude/skills/$skill' '$log' &&
   grep -q 'left     $CFG/settings.json.guard-backup' '$log'"
@@ -154,7 +167,7 @@ sbx bash "$uninstall" --remove >"$log" 2>&1; rc=$?
 expect "remove: exit 0" test "$rc" = 0
 expect "remove: no guard deny rule is left except the person's own two" q "(.permissions.deny | sort) == ([\"$shared_rule\", \"$mine_rule\"] | sort)"
 expect "remove: the person's rule, env and other keys remain" q '.env.MY_VAR == "kept" and .theme == "dark"'
-expect "remove: guard hooks, auto-mode rules and ask rules are gone" q '(.hooks // {}) == {} and (.autoMode // {}) == {} and ((.permissions.ask // []) | length) == 0'
+expect "remove: guard and resume hooks are gone, the person's own Stop hook stays alone" q '.hooks == {Stop: [{hooks: [{type: "command", command: "echo my-own-stop-hook"}]}]} and (.autoMode // {}) == {} and ((.permissions.ask // []) | length) == 0'
 expect "remove: identity env is gone" q '(.env | keys) == ["MY_VAR"]'
 expect "remove: the guard record and the three copied hooks are gone" bash -c "
   [ ! -e '$CFG/claude-guard.applied.json' ] && [ ! -e '$CFG/hooks/claude-guard.py' ] &&
@@ -176,6 +189,14 @@ expect "remove: the disableBypassPermissionsMode notice is printed" grep -q "^le
 expect "remove: the identity backup is not listed as kept (step 3 overwrites it)" bash -c "! grep -q 'agent-identity-backup  (backup kept' '$log'"
 expect "remove: the new backup is reported as left" grep -q "^left     $CFG/settings.json.uninstall-backup" "$log"
 expect "remove: the Codex guard, which the issue leaves out, is untouched" bash -c "[ -e '$CX/hooks/jarvis-guard.py' ] && [ -e '$CX/hooks.json' ]"
+expect "remove: Codex's hooks.json lost only the resume handlers" bash -c "
+  jq -e '[.. | strings | select(contains(\"agent-resume/agent_resume.py\"))] | length == 0' '$CX/hooks.json' >/dev/null &&
+  jq -e '[.. | strings | select(contains(\"/hooks/jarvis-guard.py\"))] | length > 0' '$CX/hooks.json' >/dev/null"
+expect "remove: the resume files are gone" bash -c "[ ! -e '$H/.config/agent-resume/agent_resume.py' ] && [ ! -e '$H/.config/agent-resume/agent-resume.zsh' ]"
+expect "remove: the zshrc keeps the person's line and loses the resume line and its comment" bash -c "
+  grep -qx 'export MY_ZSH_SETTING=1' '$H/.zshrc' && ! grep -q 'agent-resume' '$H/.zshrc'"
+expect "remove: the resume backups are kept and reported" bash -c "
+  [ -e '$CX/hooks.json.agent-resume-backup' ] && grep -q 'left     $H/.zshrc.agent-resume-backup' '$log' && grep -q 'left     $CFG/settings.json.agent-resume-backup' '$log'"
 expect "remove: the checkout is untouched (status, HEAD)" test "$(repo_state)" = "$repo_before"
 expect "remove: ~/.Jarvis itself is still the link to the checkout" test "$(readlink "$H/.Jarvis")" = "$repo"
 expect "remove: the real home was never named in the output" bash -c "! grep -qF '$real_home/.claude' '$log' || [ '$real_home' = '$H' ]"
@@ -391,6 +412,58 @@ mrun --remove
   [ "$(readlink "$H/.gemini/config/AGENTS.md")" = "$H/elsewhere/AGENTS.md" ] &&
   logg "^left     $H/.gemini/config/AGENTS\.md  (points at"; } &&
   ok "agy foreign symlink: reported as left and kept" || bad "agy foreign symlink" "$log"
+
+# --- agent resume ---------------------------------------------------------------------------
+# rmini <name>: a sandbox with only agent resume installed (a zshrc of the person's own first).
+rmini() {
+  mini "$1" nobridge
+  printf 'export MINE=1\n' >"$H/.zshrc"
+  sbx bash "$repo/scripts/apply-agent-resume.sh" >>"$root/$1.setup" 2>&1 || echo "FAIL rmini $1: resume"
+}
+has_resume() { jq -e '[.. | strings | select(contains("agent-resume/agent_resume.py"))] | length > 0' "$1" >/dev/null; }
+
+rmini r1; mrun --remove
+{ [ "$rc" = 0 ] && ! has_resume "$CFG/settings.json" && [ ! -e "$H/.config/agent-resume/agent_resume.py" ] && ! grep -q agent-resume "$H/.zshrc" &&
+  grep -qx 'export MINE=1' "$H/.zshrc" && [ -e "$CFG/settings.json.agent-resume-backup" ] && has_resume "$CFG/settings.json.agent-resume-backup"; } &&
+  ok "R1 resume alone: handlers, zshrc line and files go; the backups hold the previous content" || bad "R1" "$log"
+mrun --remove
+{ [ "$rc" = 0 ] && logg "no agent-resume hook in $CFG/settings.json" && logg "no line naming agent-resume.zsh"; } &&
+  ok "R1 a second run finds nothing and exits 0" || bad "R1 second run" "$log"
+
+rmini r2; echo '# mine' >>"$H/.config/agent-resume/agent_resume.py"; ln -sf "$repo/.agents/agent-resume/agent-resume.zsh" "$root/r2.zsh.copy"
+rm "$H/.config/agent-resume/agent-resume.zsh"; ln -s "$root/r2.zsh.copy" "$H/.config/agent-resume/agent-resume.zsh"
+mrun --remove
+{ [ "$rc" = 0 ] && [ -f "$H/.config/agent-resume/agent_resume.py" ] && [ -L "$H/.config/agent-resume/agent-resume.zsh" ] &&
+  logg "^left     $H/.config/agent-resume/agent_resume.py  (not byte-identical" && logg "^left     $H/.config/agent-resume/agent-resume.zsh  (not byte-identical"; } &&
+  ok "R2 an edited file and a link are left and reported, not removed" || bad "R2" "$log"
+
+rmini r3; printf 'source "%s/.config/agent-resume/agent-resume.zsh"   # mine\n' "$H" >>"$H/.zshrc"; zbefore=$(fsum "$H/.zshrc")
+mrun --remove
+{ [ "$rc" = 0 ] && [ "$(fsum "$H/.zshrc")" = "$zbefore" ] && logg "^left     $H/.zshrc  (names agent-resume.zsh in a line that is not" &&
+  ! has_resume "$CFG/settings.json"; } &&
+  ok "R3 a zshrc line that is not exactly the installer's is left, the hooks still go" || bad "R3" "$log"
+
+rmini r4; jq '.hooks.Stop[0].hooks += [{type: "command", command: "echo theirs"}]' "$CFG/settings.json" >"$root/r4.s" && cp "$root/r4.s" "$CFG/settings.json"
+mrun --remove
+{ [ "$rc" = 0 ] && jq -e '.hooks.Stop == [{hooks: [{type: "command", command: "echo theirs"}]}] and (.hooks.SessionStart // []) == []' "$CFG/settings.json" >/dev/null; } &&
+  ok "R4 a group shared with someone else's handler keeps theirs; a group left empty goes" || bad "R4" "$log"
+
+rmini r5; echo old >"$CFG/settings.json.agent-resume-backup"
+mrun --remove
+{ [ "$rc" = 1 ] && logg "^PROBLEM  $CFG/settings.json.agent-resume-backup already exists" && has_resume "$CFG/settings.json" &&
+  [ "$(cat "$CFG/settings.json.agent-resume-backup")" = old ] && [ -f "$H/.config/agent-resume/agent_resume.py" ] &&
+  logg "^left     $H/.config/agent-resume/agent_resume.py  (a hooks file above still runs it"; } &&
+  ok "R5 a taken backup path: exit 1, PROBLEM, the handlers, the backup and the file they run all stay" || bad "R5" "$log"
+
+rmini r6; printf 'x{' >"$CFG/settings.json"; sbefore=$(fsum "$CFG/settings.json")
+mrun --remove
+{ [ "$rc" = 1 ] && logg "^PROBLEM  $CFG/settings.json is not a JSON object" && [ "$(fsum "$CFG/settings.json")" = "$sbefore" ]; } &&
+  ok "R6 settings.json not JSON: exit 1, PROBLEM, file unchanged" || bad "R6" "$log"
+
+rmini r7; mrun --dry-run
+{ [ "$rc" = 0 ] && logg "^would edit  $CFG/settings.json" && logg "^would edit  $H/.zshrc" && has_resume "$CFG/settings.json" &&
+  [ -e "$H/.config/agent-resume/agent_resume.py" ] && grep -q agent-resume "$H/.zshrc" && [ ! -e "$CFG/settings.json.agent-resume-backup" ]; } &&
+  ok "R7 dry run: names the edits, changes nothing, writes no backup" || bad "R7" "$log"
 
 echo
 if [ "$fails" = 0 ]; then echo "uninstall: all passed"; else echo "uninstall: $fails FAILED"; exit 1; fi

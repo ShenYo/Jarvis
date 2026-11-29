@@ -16,7 +16,7 @@ set -uo pipefail
 for v in $(compgen -e | grep -E '^(GIT_CONFIG_|GIT_AUTHOR_|GIT_COMMITTER_)'); do unset "$v"; done
 unset GIT_SSH_COMMAND GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GH_CONFIG_DIR GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN \
   GITHUB_ENTERPRISE_TOKEN GH_HOST JARVIS_AGENT_IDENTITY JARVIS_REQUIRE_AGENT_IDENTITY CODEX_HOME CLAUDE_CONFIG_DIR \
-  XDG_CONFIG_HOME JARVIS_AGENT_IDENTITY_FILE
+  XDG_CONFIG_HOME JARVIS_AGENT_IDENTITY_FILE ZDOTDIR AGENT_RESUME_HOME
 
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 script="${BOOTSTRAP:-$repo/scripts/bootstrap.sh}"
@@ -59,6 +59,11 @@ sandbox() {
   mkdir -p "$h"
   git clone -q --local "$repo" "$h/.Jarvis" >"$root/$1.clone" 2>&1 || { echo "sandbox $1: clone failed"; cat "$root/$1.clone"; exit 1; }
   cp "$script" "$h/.Jarvis/scripts/bootstrap.sh"
+  # The clone holds what is committed; the agent-resume files and the doctor that checks them are copied from
+  # the working tree, so the cases run against what is being changed, committed or not.
+  mkdir -p "$h/.Jarvis/.agents/agent-resume"
+  cp "$repo"/.agents/agent-resume/* "$h/.Jarvis/.agents/agent-resume/"
+  cp "$repo/scripts/apply-agent-resume.sh" "$repo/scripts/doctor.sh" "$h/.Jarvis/scripts/"
 }
 
 # run <name> [args]: the script in that sandbox; sets $code and $log.
@@ -107,6 +112,11 @@ expect "Skills are linked for Claude Code" test -L "$h/.claude/skills/tdd"
 expect "the personal instructions are linked" test -L "$h/.claude/CLAUDE.md"
 expect "the Claude Code guard was applied" test -f "$h/.claude/hooks/claude-guard.py"
 expect "the Codex guard was applied" test -f "$cx/hooks/jarvis-guard.py"
+expect "agent resume was applied" has '^done  Agent resume: applied'
+expect "agent resume: both files are installed" test -f "$h/.config/agent-resume/agent_resume.py" -a -f "$h/.config/agent-resume/agent-resume.zsh"
+expect "agent resume: the zshrc sources it" grep -q 'agent-resume.zsh' "$h/.zshrc"
+expect "agent resume: Claude Code and Codex hooks are written" bash -c "jq -e '.hooks.Stop' '$h/.claude/settings.json' >/dev/null && jq -e '.hooks.Stop' '$cx/hooks.json' >/dev/null && grep -q agent_resume.py '$cx/hooks.json'"
+expect "agent resume: the guard still reads as installed beside it" env HOME="$h" bash "$h/.Jarvis/scripts/apply-claude-guard.sh" --check
 expect "it did not go on to the end" hasnot '^bootstrap: stages 1 and 2 are done'
 expect "it never asked for the machine account" hasnot 'STOP.*identity'
 expect "no identity config was written" test ! -e "$h/.Jarvis/config-local/agent-identity"
@@ -126,6 +136,7 @@ run resume
 expect "exit 0" test "$code" = 0
 expect "it says stages 1 and 2 are done" has '^bootstrap: stages 1 and 2 are done'
 expect "Codex's trust is reported" has '^ok    Codex guard is installed and Codex trusts it'
+expect "agent resume is reported installed" has '^ok    Agent resume is installed'
 expect "stage 3 is named optional and not demanded" has 'stage 3, the agent identity'
 
 echo "== a second run changes nothing"
@@ -220,7 +231,7 @@ expect "the run completes" test "$code" = 0
 echo "== stage order: no guard is applied or checked before the bridge has linked the Skills"
 sandbox order
 mkdir -p "$h/.claude" "$cx"
-for g in apply-claude-guard apply-codex-guard; do
+for g in apply-agent-resume apply-claude-guard apply-codex-guard; do
   mv "$h/.Jarvis/scripts/$g.sh" "$h/.Jarvis/scripts/$g.real.sh"
   {
     echo '#!/usr/bin/env bash'
@@ -232,6 +243,9 @@ rm -f "$root/guard-calls.log"
 run order
 expect "the guards were reached" test -s "$root/guard-calls.log"
 expect "every guard call came after the bridge" nobefore
+expect "agent resume was reached" grep -q 'bridged apply-agent-resume' "$root/guard-calls.log"
+resume_first() { [ "$(grep -n 'apply-agent-resume' "$root/guard-calls.log" | head -1 | cut -d: -f1)" -lt "$(grep -n 'apply-claude-guard' "$root/guard-calls.log" | head -1 | cut -d: -f1)" ]; }
+expect "agent resume comes before the Claude Code guard (the guard keeps its entries last)" resume_first
 
 # What the bridge refuses (sync-personal-skills.sh --check says CONFLICT or SHADOWED) is a stop, found
 # before anything is written. MISSING and DANGLING are not: a normal run repairs them.

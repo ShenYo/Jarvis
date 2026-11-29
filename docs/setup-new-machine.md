@@ -257,6 +257,26 @@ machine and per person: it names that machine's repositories and trusted
 services, so do not copy it from another machine. It is not stored in
 `guard.json`, and `apply-claude-guard.sh` neither writes nor overwrites it.
 
+### Agent resume
+
+Still stage 2. Agent resume makes a herdr-core terminal whose agent was lost in a
+reboot or a core restart resume that agent's session by itself
+([Agent resume](./agent-resume.md)):
+
+```sh
+bash ~/.Jarvis/scripts/apply-agent-resume.sh
+```
+
+It copies two files into `~/.config/agent-resume`, adds one `source` line to
+`~/.zshrc`, and merges its hooks into `~/.claude/settings.json` and, when Codex
+is set up, `~/.codex/hooks.json`. Codex runs those hooks only after you trust
+them: open `/hooks` in Codex and trust the agent-resume entries. Shells started
+before this step are not tracked; open a new one.
+
+Check: `bash ~/.Jarvis/scripts/apply-agent-resume.sh --check` prints
+`already installed` and exits 0. `bootstrap.sh` runs this step before the
+guards, because the Claude Code guard keeps its own hook entries last.
+
 ## 5. Set up the agent identity
 
 Stage 3, optional.
@@ -414,6 +434,7 @@ stage a row belongs to; skip the rows of a stage you did not do.
 | `git -C ~/.Jarvis config --get core.hooksPath` | `.githooks` | 1 |
 | `bash ~/.Jarvis/scripts/apply-claude-guard.sh --check` | `already carry the guard` | 2 |
 | `bash ~/.Jarvis/scripts/apply-codex-guard.sh --check` | `already carry the guard`, then `trust: OK - Codex trusts the Jarvis guard entry` | 2 |
+| `bash ~/.Jarvis/scripts/apply-agent-resume.sh --check` | `already installed` | 2 |
 | `bash ~/.Jarvis/scripts/apply-agent-identity.sh --check` | `state: applied`, `Next: nothing — the identity is already applied; a new Claude Code session uses it`, `all checks passed` | 3 only |
 | `bash ~/.Jarvis/scripts/apply-agent-identity.sh --check --codex` | `state: applied`, `Next: nothing — the identity is already applied; a new Codex session uses it`, `all checks passed` | 3 only |
 

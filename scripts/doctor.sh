@@ -9,6 +9,7 @@
 #                   and in the working tree (git status of .agents/skills is empty)
 #   claude-guard    apply-claude-guard.sh --check     the installed guard is the repo's
 #   codex-guard     apply-codex-guard.sh --check      same for Codex, and Codex trusts it
+#   agent-resume    apply-agent-resume.sh --check     the installed resume files, zshrc line and hooks are the repo's
 #   dup-skills      Skill names this machine offers Claude Code from more than one provider: personal
 #                   Skills, enabled plugins, and the Skills Anthropic syncs to ~/.claude (read from disk)
 #   dup-codex       the same for Codex: ~/.codex/skills and its .system Skills
@@ -56,7 +57,7 @@ esac
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd) || exit 2
 for f in sync-personal-skills.sh scripts/check-skill-lock.sh scripts/apply-claude-guard.sh \
-         scripts/apply-codex-guard.sh scripts/apply-agent-identity.sh; do
+         scripts/apply-codex-guard.sh scripts/apply-agent-identity.sh scripts/apply-agent-resume.sh; do
   [ -f "$here/$f" ] || { echo "doctor: $here/$f is missing" >&2; exit 2; }
 done
 
@@ -293,6 +294,10 @@ if [ -d "$codex_home" ]; then
 else
   result skipped codex-guard "Codex is not set up ($codex_home does not exist)"
 fi
+
+check agent-resume "the resume files, the zshrc line and the agent hooks are installed" \
+  "bash $here/scripts/apply-agent-resume.sh   (Codex runs a new hook only after you trust it in /hooks)" plain \
+  bash "$here/scripts/apply-agent-resume.sh" --check
 
 # A Skill name offered by two providers costs context twice and lets the wrong copy trigger. The name is the
 # `name:` of the SKILL.md frontmatter, else its directory name. Only what is on disk is read: personal Skills,
