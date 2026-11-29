@@ -228,22 +228,20 @@ Run this checklist on your real `HOME` after applying the guard to confirm live 
 | `pwd` | Allowed | | |
 | Broken-hook test: in a separate scratch workspace (`mktemp -d`), create `.agents/hooks.json` with a `PreToolUse` `run_command` hook whose `command` is `/nonexistent/jarvis-guard-missing.py` (do **not** override `HOME`, since agy credentials live under `~/.gemini`), start `agy` interactively there (or open it in IDE), and request `git status` | Refused (hook error, fail closed) | | |
 
-5. Clean up the throwaway directories when finished. To undo **only** the agy guard (leaving Claude Code, Codex, the Skill bridge, and the agent identity untouched), choose either:
-   - Restore the backup (`hooks.json.guard-backup` or the step-1 `hooks.json.manual-backup`) and remove the copied hook:
+5. Clean up the throwaway directories when finished. To undo **only** the agy guard (leaving Claude Code, Codex, the Skill bridge, and the agent identity untouched), remove only the `"jarvis-guard"` group and then the copied hook:
 
-     ```sh
-     cp -p ~/.gemini/config/hooks.json.guard-backup ~/.gemini/config/hooks.json
-     rm -f ~/.gemini/config/hooks/jarvis-guard.py
-     ```
+   ```sh
+   f=$(realpath ~/.gemini/config/hooks.json) &&
+     tmp=$(mktemp "$f.XXXXXX") &&
+     if cp -p "$f" "$tmp" && jq 'del(."jarvis-guard")' "$f" >"$tmp" && mv "$tmp" "$f"; then
+       rm -f ~/.gemini/config/hooks/jarvis-guard.py
+     else
+       rm -f "$tmp"
+       false
+     fi
+   ```
 
-   - Or strip only `"jarvis-guard"` from `~/.gemini/config/hooks.json` safely via a temporary file, then remove the copied hook:
-
-     ```sh
-     tmp=$(mktemp ~/.gemini/config/hooks.json.XXXXXX) &&
-       jq 'del(."jarvis-guard")' ~/.gemini/config/hooks.json >"$tmp" &&
-       mv "$tmp" ~/.gemini/config/hooks.json
-     rm -f ~/.gemini/config/hooks/jarvis-guard.py
-     ```
+   Resolving the link first keeps a dotfiles symlink intact and preserves its file mode; chaining the steps ensures `jarvis-guard.py` is removed only after `hooks.json` is rewritten cleanly (if `jq` fails, the temporary file is removed and both `hooks.json` and `jarvis-guard.py` stay untouched). The `.guard-backup` and step-1 `.manual-backup` files are manual recovery aids only — do not blindly restore them, because they may predate later `herdr` or `orca-status` changes, and `.manual-backup` may already hold `jarvis-guard`.
 
    Do **not** run `scripts/uninstall.sh --remove` just to undo the agy guard: `uninstall.sh` removes everything Jarvis installed (the Claude Code guard, the Skill bridge, and the agent identity) in addition to the agy guard.
 
