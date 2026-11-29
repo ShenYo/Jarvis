@@ -2052,6 +2052,9 @@ def run():
         if not isinstance(command, str):
             emit("deny", GUARD + ": toolCall.args.CommandLine was missing or not a string, so the command was not checked.")
             return
+        if "cwd" in data and not isinstance(data["cwd"], str):
+            emit("deny", GUARD + ": top-level cwd was not a string, so the command was not checked.")
+            return
         base_cwd = data.get("cwd") or os.getcwd()
         arg_cwd = args.get("Cwd")
         if isinstance(arg_cwd, str) and arg_cwd:

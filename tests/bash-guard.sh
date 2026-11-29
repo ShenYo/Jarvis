@@ -1473,7 +1473,19 @@ probe_agy_raw deny "missing args" '{"toolCall":{"name":"run_command"}}'
 probe_agy_raw deny "args not object" '{"toolCall":{"name":"run_command","args":"x"}}'
 probe_agy_raw deny "missing CommandLine (renamed key)" '{"toolCall":{"name":"run_command","args":{"commandLine":"git push --force"}}}'
 probe_agy_raw deny "CommandLine not string" '{"toolCall":{"name":"run_command","args":{"CommandLine":123}}}'
-probe_agy_raw deny "runtime exception path (non-string cwd + relative Cwd, kills g_nowatchdog)" '{"toolCall":{"name":"run_command","args":{"CommandLine":"git status","Cwd":"sub"}},"cwd":123}'
+probe_agy_raw deny "top-level cwd not string (ls)" '{"toolCall":{"name":"run_command","args":{"CommandLine":"ls"}},"cwd":5}'
+probe_agy_raw deny "top-level cwd not string with relative Cwd" '{"toolCall":{"name":"run_command","args":{"CommandLine":"git status","Cwd":"sub"}},"cwd":123}'
+# Runtime exception inside run() (os.getcwd() in a removed directory) is caught by main() -> deny, exit 0 (kills g_nowatchdog).
+total=$((total + 1))
+gone="$root/agy-gone-cwd"; mkdir -p "$gone"
+out=$( (cd "$gone" && rmdir "$gone" && printf '{"toolCall":{"name":"run_command","args":{"CommandLine":"ls"}}}' | perl -e 'alarm 5; exec @ARGV' "$py" -I "$hook" --agy) ); rc=$?
+got=$(printf '%s' "$out" | jq -r '.decision // empty' 2>/dev/null)
+if [ "$rc" = 0 ] && [ "$got" = deny ]; then
+  printf 'ok   %-5s [agy] runtime exception path (deleted cwd, kills g_nowatchdog)\n' "deny"
+else
+  printf 'FAIL [agy] runtime exception path (deleted cwd, kills g_nowatchdog) rc=%s want=deny got=%s\n' "$rc" "${got:-allow}"
+  fails=$((fails + 1))
+fi
 
 echo
 if [ "$fails" -gt 0 ]; then echo "$fails of $total failed (sandboxes: $root)"; exit 1; fi
