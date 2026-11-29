@@ -426,6 +426,7 @@ rmini r1; mrun --remove
 { [ "$rc" = 0 ] && ! has_resume "$CFG/settings.json" && [ ! -e "$H/.config/agent-resume/agent_resume.py" ] && ! grep -q agent-resume "$H/.zshrc" &&
   grep -qx 'export MINE=1' "$H/.zshrc" && [ -e "$CFG/settings.json.agent-resume-backup" ] && has_resume "$CFG/settings.json.agent-resume-backup"; } &&
   ok "R1 resume alone: handlers, zshrc line and files go; the backups hold the previous content" || bad "R1" "$log"
+expect "R1 the zshrc is back to the person's own bytes, the installer's blank line gone too" test "$(cat "$H/.zshrc"; echo x)" = "$(printf 'export MINE=1\nx')"
 mrun --remove
 { [ "$rc" = 0 ] && logg "no agent-resume hook in $CFG/settings.json" && logg "no line naming agent-resume.zsh"; } &&
   ok "R1 a second run finds nothing and exits 0" || bad "R1 second run" "$log"
@@ -442,6 +443,9 @@ mrun --remove
 { [ "$rc" = 0 ] && [ "$(fsum "$H/.zshrc")" = "$zbefore" ] && logg "^left     $H/.zshrc  (names agent-resume.zsh in a line that is not" &&
   ! has_resume "$CFG/settings.json"; } &&
   ok "R3 a zshrc line that is not exactly the installer's is left, the hooks still go" || bad "R3" "$log"
+{ [ -f "$H/.config/agent-resume/agent_resume.py" ] && [ -f "$H/.config/agent-resume/agent-resume.zsh" ] &&
+  logg "^left     $H/.config/agent-resume/agent-resume.zsh  (the .zshrc above still sources it"; } &&
+  ok "R3 and the two installed files stay, reported left, because that line still sources them" || bad "R3 files" "$log"
 
 rmini r4; jq '.hooks.Stop[0].hooks += [{type: "command", command: "echo theirs"}]' "$CFG/settings.json" >"$root/r4.s" && cp "$root/r4.s" "$CFG/settings.json"
 mrun --remove
@@ -464,6 +468,36 @@ rmini r7; mrun --dry-run
 { [ "$rc" = 0 ] && logg "^would edit  $CFG/settings.json" && logg "^would edit  $H/.zshrc" && has_resume "$CFG/settings.json" &&
   [ -e "$H/.config/agent-resume/agent_resume.py" ] && grep -q agent-resume "$H/.zshrc" && [ ! -e "$CFG/settings.json.agent-resume-backup" ]; } &&
   ok "R7 dry run: names the edits, changes nothing, writes no backup" || bad "R7" "$log"
+
+# R8: a zshrc of the person's own that already sources the installed file (the installer appended nothing).
+mini r8 nobridge; printf 'export MINE=1\nsource "%s/.config/agent-resume/agent-resume.zsh"\n' "$H" >"$H/.zshrc"
+sbx bash "$repo/scripts/apply-agent-resume.sh" >>"$root/r8.setup" 2>&1
+mrun --remove
+{ [ "$rc" = 0 ] && [ -f "$H/.config/agent-resume/agent_resume.py" ] && [ -f "$H/.config/agent-resume/agent-resume.zsh" ] &&
+  logg "^left     $H/.zshrc  (names agent-resume.zsh" && logg "^left     $H/.config/agent-resume/agent_resume.py  (the .zshrc above still sources it" &&
+  ! has_resume "$CFG/settings.json"; } &&
+  ok "R8 the person's own source line: it is left and so are both files, no 'no such file' at the next shell" || bad "R8" "$log"
+
+# R9: AGENT_RESUME_HOME that does not end in agent-resume: the handlers are recognised and go, the files go.
+mini r9 nobridge; printf 'export MINE=1\n' >"$H/.zshrc"
+sbx env AGENT_RESUME_HOME="$H/ar" bash "$repo/scripts/apply-agent-resume.sh" >>"$root/r9.setup" 2>&1
+n_before=$(jq '[.. | strings | select(contains("/ar/agent_resume.py"))] | length' "$CFG/settings.json")
+AGENT_RESUME_HOME="$H/ar" mrun --remove
+{ [ "$n_before" = 5 ] && [ "$rc" = 0 ] && ! jq -e '[.. | strings | select(contains("agent_resume.py"))] | length > 0' "$CFG/settings.json" >/dev/null &&
+  [ ! -e "$H/ar/agent_resume.py" ] && [ ! -e "$H/ar/agent-resume.zsh" ] && ! grep -q agent-resume "$H/.zshrc"; } &&
+  ok "R9 AGENT_RESUME_HOME=<home>/ar: five handlers installed, all taken out, files and line gone" || bad "R9 ($n_before handlers)" "$log"
+
+# R10: a Codex hooks.json the installer created stays, as an empty object.
+rmini r10; rm -f "$CX/hooks.json"; sbx bash "$repo/scripts/apply-agent-resume.sh" >>"$root/r10.setup" 2>&1
+mrun --remove
+{ [ "$rc" = 0 ] && jq -e '. == {}' "$CX/hooks.json" >/dev/null; } &&
+  ok "R10 a Codex hooks.json the installer created stays as {}" || bad "R10" "$log"
+
+# R11: the closing line names the state directory by XDG_STATE_HOME.
+rmini r11
+XDG_STATE_HOME="$H/xdg-state" mrun --dry-run
+{ [ "$rc" = 0 ] && logg "the saved agent sessions ($H/xdg-state/agent-resume)"; } &&
+  ok "R11 the saved sessions are named under XDG_STATE_HOME" || bad "R11" "$log"
 
 echo
 if [ "$fails" = 0 ]; then echo "uninstall: all passed"; else echo "uninstall: $fails FAILED"; exit 1; fi

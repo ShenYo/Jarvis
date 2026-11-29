@@ -16,7 +16,8 @@
 #      and Interrupt, when that directory exists.
 #
 # The settings files belong to the person and to other tools. A handler is this
-# script's when its command names agent-resume/agent_resume.py; only those are
+# script's when its command contains `agent_resume.py" hook ` (the file's name,
+# the closing quote of its path, the word hook), wherever AGENT_RESUME_HOME is; only those are
 # replaced, by one group first in each event's list (the Claude Code guard keeps
 # its own entries last), and a group left empty by removing one goes. Every
 # other entry stays as it is, in its order. Codex runs a new or changed hook only after the person
@@ -49,7 +50,9 @@ zshrc="${ZDOTDIR:-$HOME}/.zshrc"
 claude_settings="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"
 codex_home="${CODEX_HOME:-$HOME/.codex}"
 codex_hooks="$codex_home/hooks.json"
-marker="agent-resume/agent_resume.py"
+# What every handler of ours contains, wherever AGENT_RESUME_HOME is:
+# `... "<dir>/agent_resume.py" hook <app>`; earlier versions wrote the same shape.
+marker='agent_resume.py" hook '
 files=(agent_resume.py agent-resume.zsh)
 
 for f in "${files[@]}"; do
@@ -80,6 +83,23 @@ write_file() {
   mv "$tmp" "$path"
 }
 
+# ---- 0  validate everything before anything is written ---------------------------------------
+# A hooks file the merge cannot handle must stop the run before the copied files,
+# the zshrc line or the other hooks file change.
+check_hooks_file() { # check_hooks_file <file>
+  local real
+  real=$(resolve "$1")
+  [ -e "$real" ] || return 0
+  jq -e 'type == "object"' "$real" >/dev/null 2>&1 ||
+    die "$real is not a JSON object; fix it by hand first, nothing was changed"
+  jq -e '(.hooks == null) or ((.hooks | type) == "object" and (.hooks | to_entries | all(.value | type == "array")))' "$real" >/dev/null 2>&1 ||
+    die "$real: \"hooks\" must be an object whose every value is an array; fix it by hand first, nothing was changed"
+}
+check_hooks_file "$claude_settings"
+check_hooks_file "$codex_hooks"
+zshrc_real=$(resolve "$zshrc")
+[ -d "$(dirname "$zshrc_real")" ] || die "$(dirname "$zshrc_real") does not exist, so $zshrc cannot be written; nothing was changed"
+
 # ---- 1  the files ----------------------------------------------------------------------------
 for f in "${files[@]}"; do
   if ! cmp -s "$src/$f" "$dest/$f"; then
@@ -93,7 +113,6 @@ done
 
 # ---- 2  the shell ----------------------------------------------------------------------------
 source_line="[[ -f \"$dest/agent-resume.zsh\" ]] && source \"$dest/agent-resume.zsh\""
-zshrc_real=$(resolve "$zshrc")
 if ! grep -q 'agent-resume\.zsh' "$zshrc_real" 2>/dev/null; then
   pending+=("source agent-resume.zsh from $zshrc")
   if [ "$check" -eq 0 ]; then

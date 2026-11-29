@@ -6,7 +6,7 @@ State: one JSON file per terminal, $XDG_STATE_HOME/agent-resume/<terminal id>.js
   mark <shell pid> <command line>   zsh preexec, when an agent is launched
   hook <app>                        agent hook: SessionStart, UserPromptSubmit, Stop, Interrupt, Notification (JSON on stdin)
   pending <shell pid>               zsh startup: print "<cwd>\\n<command>" to resume
-  gc                                drop files of terminals that are gone
+  gc                                drop files of terminals that are finished or long gone
 Never prints anything in `hook`: SessionStart stdout becomes agent context.
 """
 import json
@@ -66,7 +66,7 @@ def session_from_argv(app, argv):
             return a.split("=", 1)[1]
         if app == "codex" and a == "resume" and nxt and not nxt.startswith("-"):
             return nxt
-        if app == "agy" and a == "--conversation" and nxt and not nxt.startswith("-"):
+        if app == "agy" and a in ("--conversation", "-r") and nxt and not nxt.startswith("-"):
             return nxt
         if app == "agy" and a.startswith("--conversation="):
             return a.split("=", 1)[1]
@@ -174,20 +174,29 @@ def cmd_hook(app):
         cur = {}
     # Turn state: a prompt starts a turn; Stop, an interrupt or an idle
     # notification ends it. A reboot mid-turn leaves busy=True behind.
+    # A compaction fires SessionStart in the middle of a turn: it keeps busy.
     event = data.get("hook_event_name") or "SessionStart"
+    source = data.get("source")
     if event == "UserPromptSubmit":
         busy = True
     elif event in ("Stop", "StopFailure", "Interrupt", "Notification"):
         busy = False
-    elif event == "SessionStart":
+    elif event == "SessionStart" and source != "compact":
         busy = False
     else:
         busy = bool(cur.get("busy"))
-    cwd = data.get("cwd") if isinstance(data.get("cwd"), str) else None
+    # The folder a session was started in is where it is found again: only a
+    # session's start takes the payload's cwd, later events keep the record's.
+    payload_cwd = data.get("cwd") if isinstance(data.get("cwd"), str) else None
+    starts = event == "SessionStart" and source in ("startup", "resume", "clear")
+    if cur.get("cwd") and not starts:
+        cwd = cur["cwd"]
+    else:
+        cwd = payload_cwd or cur.get("cwd") or os.getcwd()
     save(addr, {
         "app": app,
         "session": session,
-        "cwd": cwd or cur.get("cwd") or os.getcwd(),
+        "cwd": cwd,
         "created_ms": info.get("created_ms"),
         "busy": busy,
         "updated": int(time.time()),
@@ -211,19 +220,40 @@ def cmd_pending(shell_pid):
         print(cmd)
 
 
+GC_KEEP_SECONDS = 7 * 24 * 3600
+
+
 def cmd_gc():
+    """Delete the record of a terminal herdr-core says is finished or exited,
+    and of one it does not list at all once the record is a week old. A terminal
+    that is merely not live yet (recovery restores them one by one) stays."""
     listing = hc("ls", "--all", "--json")
-    if not listing or "terminals" not in listing:
+    if not listing or not isinstance(listing.get("terminals"), list):
         return
-    live = {t.get("address") for t in listing["terminals"] if t.get("state") == "live"}
+    states = {t.get("address"): t.get("state") for t in listing["terminals"]}
     try:
         names = os.listdir(STATE)
     except FileNotFoundError:
         return
+    now = time.time()
     for name in names:
-        if name.endswith(".json") and name[:-5] not in live:
+        if not name.endswith(".json"):
+            continue
+        addr = name[:-5]
+        if addr in states:
+            gone = states[addr] in ("finished", "exited")
+        else:
+            rec = load(addr)
+            updated = rec.get("updated") if isinstance(rec, dict) else None
+            if not isinstance(updated, (int, float)) or isinstance(updated, bool):
+                try:
+                    updated = os.path.getmtime(path_of(addr))
+                except OSError:
+                    continue
+            gone = now - updated > GC_KEEP_SECONDS
+        if gone:
             try:
-                os.remove(os.path.join(STATE, name))
+                os.remove(path_of(addr))
             except OSError:
                 pass
 

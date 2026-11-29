@@ -15,8 +15,16 @@
 # the root shell itself, which is the case "the agent is the terminal's own".
 # The negative case reports a pid no process has.
 #
-# APPLY=<path> and PY=<path> run another installer or runtime, e.g. a mutant,
-# to show the cases fail without the behaviour they guard.
+# APPLY=<path>, PY=<path> and ZSH_SRC=<path> run another installer, runtime or zsh
+# file (put the matching agent_resume.py beside the zsh file), e.g. a mutant, to
+# show the cases fail without the behaviour they guard.
+#
+# Part 3 sources agent-resume.zsh in a real interactive zsh on a pty. The zsh file
+# acts only when the shell's parent process is herdr-core, so tests/agent-resume-pty.c
+# is compiled here into an executable named herdr-core: it opens the pty, starts
+# `zsh -i` on it as its child, types the case's script and prints what the shell
+# printed. A copy named notcore is the parent that must be ignored. Without zsh or
+# a C compiler those cases print "skipped: <why>" and are not failures.
 #
 # Sandboxes are left under the printed directory rather than removed: the
 # guard on this machine refuses recursive deletion, and a test that has to
@@ -27,6 +35,7 @@ repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 apply="${APPLY:-$repo/scripts/apply-agent-resume.sh}"
 py="${PY:-$repo/.agents/agent-resume/agent_resume.py}"
 zsh_src="$repo/.agents/agent-resume/agent-resume.zsh"
+zsh_run_src="${ZSH_SRC:-$zsh_src}"
 py_src="$repo/.agents/agent-resume/agent_resume.py"
 root=$(mktemp -d "${TMPDIR:-/tmp}/agent-resume-test.XXXXXX")
 echo "sandboxes: $root"
@@ -49,7 +58,7 @@ same() { # name, actual, expected
 # ======================================================================================
 # Part 1: the installer
 # ======================================================================================
-marker='agent-resume/agent_resume.py'
+marker='agent_resume.py" hook '
 sandbox() { n=$((n + 1)); dir="$root/$n"; home="$dir/home"; mkdir -p "$home"; cs="$home/.claude/settings.json"; cx="$home/.codex/hooks.json"; zr="$home/.zshrc"; dest="$home/.config/agent-resume"; }
 run() { env HOME="$home" bash "$apply" "$@" >"$dir/out" 2>&1; }
 snapshot() { (cd "$home" && find . \( -type f -o -type l -o -type d \) | sort | while read -r f; do
@@ -112,7 +121,7 @@ check "foreign: exit 0" test "$rc" = 0
 check "foreign: non-hook keys are unchanged" bash -c "[ \"\$(jq -cS 'del(.hooks)' '$cs')\" = \"\$(jq -cS 'del(.hooks)' '$dir/settings.before')\" ]"
 check "foreign: PreToolUse is unchanged" bash -c "[ \"\$(jq -c .hooks.PreToolUse '$cs')\" = \"\$(jq -c .hooks.PreToolUse '$dir/settings.before')\" ]"
 check "foreign: ours comes first, their two Stop groups follow in order and unchanged" bash -c "
-  jq -e --slurpfile b '$dir/settings.before' '.hooks.Stop[1:3] == \$b[0].hooks.Stop and (.hooks.Stop | length) == 3 and (.hooks.Stop[0].hooks[0].command | contains(\"agent-resume/agent_resume.py\"))' '$cs' >/dev/null"
+  jq -e --slurpfile b '$dir/settings.before' '.hooks.Stop[1:3] == \$b[0].hooks.Stop and (.hooks.Stop | length) == 3 and (.hooks.Stop[0].hooks[0].command | contains(\"agent_resume.py\\\" hook \"))' '$cs' >/dev/null"
 check "foreign: Codex's other key and its Stop group are unchanged" bash -c "
   jq -e --slurpfile b '$dir/hooks.before' '.other == \$b[0].other and .hooks.Stop[1] == \$b[0].hooks.Stop[0] and (.hooks.Stop | length) == 2' '$cx' >/dev/null"
 check "foreign: still one handler of ours per event" claude_events_ok
@@ -134,7 +143,7 @@ sandbox; mkdir -p "$home/.claude"
 cat >"$cs" <<'EOF'
 {"hooks": {"Stop": [
   {"hooks": [{"type": "command", "command": "echo before"}]},
-  {"hooks": [{"type": "command", "command": "python3 /old/place/agent-resume/agent_resume.py hook claude", "timeout": 99}]},
+  {"hooks": [{"type": "command", "command": "/usr/bin/python3 -I \"/old/place/agent-resume/agent_resume.py\" hook claude", "timeout": 99}]},
   {"hooks": [{"type": "command", "command": "echo after"}]}]}}
 EOF
 run; rc=$?
@@ -149,10 +158,10 @@ check "replace: then --check is exit 0" test "$rc" = 0
 sandbox; mkdir -p "$home/.claude"
 cat >"$cs" <<'EOF'
 {"hooks": {
-  "PreCompact": [{"hooks": [{"type": "command", "command": "python3 /x/agent-resume/agent_resume.py hook claude"}]}],
+  "PreCompact": [{"hooks": [{"type": "command", "command": "/usr/bin/python3 -I \"$HOME/.config/agent-resume/agent_resume.py\" hook claude"}]}],
   "PostToolUse": [
-    {"hooks": [{"type": "command", "command": "echo theirs"}, {"type": "command", "command": "python3 /x/agent-resume/agent_resume.py hook claude"}]},
-    {"hooks": [{"type": "command", "command": "python3 /x/agent-resume/agent_resume.py hook claude"}]},
+    {"hooks": [{"type": "command", "command": "echo theirs"}, {"type": "command", "command": "/usr/bin/python3 -I \"/x/agent-resume/agent_resume.py\" hook claude"}]},
+    {"hooks": [{"type": "command", "command": "/usr/bin/python3 -I \"/y/ar/agent_resume.py\" hook claude"}]},
     {"hooks": [{"type": "command", "command": "echo theirs too"}]}]}}
 EOF
 run; rc=$?
@@ -222,6 +231,45 @@ check "drift: a run puts the repository's copy back" bash -c "[ $rc = 0 ] && cmp
 run --bogus; rc=$?
 check "usage: an unknown flag exits 2" test "$rc" = 2
 
+# 10. The marker does not depend on the folder name: AGENT_RESUME_HOME=<home>/ar, applied three times,
+#     leaves one group per event and --check exit 0; a handler of an older version is replaced too.
+sandbox; mkdir -p "$home/.claude" "$home/.codex"
+for i in 1 2 3; do env HOME="$home" AGENT_RESUME_HOME="$dir/ar" bash "$apply" >"$dir/out" 2>&1; done
+env HOME="$home" AGENT_RESUME_HOME="$dir/ar" bash "$apply" --check >"$dir/out" 2>&1; rc=$?
+check "marker: three runs with AGENT_RESUME_HOME=<home>/ar leave one group per event" bash -c "
+  [ \"\$(jq '[.hooks[][]] | length' '$cs')\" = 5 ] && [ \"\$(jq '[.hooks[][]] | length' '$cx')\" = 4 ]"
+check "marker: --check is exit 0 and says already installed" bash -c "[ $rc = 0 ] && grep -q 'already installed' '$dir/out'"
+sandbox; mkdir -p "$home/.claude"
+cat >"$cs" <<'EOS'
+{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "/usr/bin/python3 -I \"/somewhere/else/agent_resume.py\" hook claude"}]}]}}
+EOS
+run; rc=$?
+check "marker: an older handler from any folder is replaced, not duplicated" bash -c "[ $rc = 0 ] && [ \"\$(jq '.hooks.Stop | length' '$cs')\" = 1 ] && jq -e '.hooks.Stop[0].hooks[0].command | contains(\"$dest/agent_resume.py\")' '$cs' >/dev/null"
+
+# 11. A hooks file the merge cannot handle: exit 2, the file named, and nothing at all is written
+#     (not the copied files, not the zshrc, not the other hooks file).
+for body in '{"hooks": []}' '{"hooks": "x"}' '{"hooks": {"Stop": "x"}}' '{"hooks": {"Stop": {"a": 1}}}'; do
+  for which in claude codex; do
+    sandbox; mkdir -p "$home/.claude" "$home/.codex"; printf 'export MINE=1\n' >"$zr"
+    if [ $which = claude ]; then bad=$cs; good=$cx; else bad=$cx; good=$cs; fi
+    printf '%s\n' "$body" >"$bad"; echo '{"theme": "dark"}' >"$good"
+    before=$(snapshot)
+    run; rc=$?
+    check "bad hooks shape ($which $body): exit 2, names the file, no copied files" bash -c "[ $rc = 2 ] && grep -qF '$bad' '$dir/out' && [ ! -e '$dest' ]"
+    check "bad hooks shape ($which $body): the whole sandbox is as before" test "$(snapshot)" = "$before"
+  done
+done
+sandbox; mkdir -p "$home/.claude"; echo '{"hooks": null}' >"$cs"
+run; rc=$?
+check "hooks: null is fine" bash -c "[ $rc = 0 ] && [ \"\$(jq '.hooks.Stop | length' '$cs')\" = 1 ]"
+
+# 12. A zshrc whose folder does not exist: exit 2 with a message, nothing written.
+sandbox; mkdir -p "$home/.claude"
+before=$(snapshot)
+env HOME="$home" ZDOTDIR="$dir/no/such/dir" bash "$apply" >"$dir/out" 2>&1; rc=$?
+check "zshrc folder missing: exit 2, a message naming the folder, nothing written" bash -c "[ $rc = 2 ] && grep -q 'no/such/dir' '$dir/out'"
+check "zshrc folder missing: the sandbox is as before" test "$(snapshot)" = "$before"
+
 # ======================================================================================
 # Part 2: the runtime
 # ======================================================================================
@@ -282,6 +330,9 @@ same "session_from_argv codex resume X"    "$(pyrun "m.session_from_argv('codex'
 same "session_from_argv codex resume --last" "$(pyrun "m.session_from_argv('codex', ['resume', '--last'])")" "None"
 same "session_from_argv codex alone"       "$(pyrun "m.session_from_argv('codex', [])")" "None"
 same "session_from_argv agy --conversation X" "$(pyrun "m.session_from_argv('agy', ['--conversation', 'X'])")" "X"
+same "session_from_argv agy -r X (an alias of --conversation)" "$(pyrun "m.session_from_argv('agy', ['-r', 'X'])")" "X"
+same "session_from_argv agy -r with no id" "$(pyrun "m.session_from_argv('agy', ['-r'])")" "None"
+same "session_from_argv: claude's -r is not agy's" "$(pyrun "m.session_from_argv('codex', ['-r', 'X'])")" "None"
 same "session_from_argv agy --conversation=X" "$(pyrun "m.session_from_argv('agy', ['--conversation=X'])")" "X"
 same "session_from_argv: another app's flag does not count" "$(pyrun "m.session_from_argv('codex', ['--resume', 'X'])")" "None"
 
@@ -317,6 +368,7 @@ rm -f "$state"
 # mark: the zsh preexec calls it with the command line.
 (cd "$root" && python3 -I "$py" mark 4242 'claude --resume sess-9 --model x')
 check "mark: an agent launched by the root shell is remembered with its session" q '.app == "claude" and .session == "sess-9" and .busy == false and .created_ms == 1000 and (.cwd | length > 0)' "$state"
+same "mark: records the folder the shell is in" "$(jq -r .cwd "$state")" "$(cd "$root" && pwd -P)"
 rm -f "$state"
 python3 -I "$py" mark 4242 'ls -la'
 check "mark: a command that is not an agent is ignored" test ! -e "$state"
@@ -363,6 +415,32 @@ same "hook: an unknown event leaves busy true as it was" "$(busy)" true
 hook codex "$(ev Stop codex-sess)" >/dev/null
 check "hook: the app and the new session replace the old" q '.app == "codex" and .session == "codex-sess" and .busy == false' "$state"
 
+# A compaction fires SessionStart in the middle of a turn: busy and the folder stay.
+hook claude "$(ev UserPromptSubmit)" >/dev/null
+hook claude "$(jq -nc '{hook_event_name: "SessionStart", session_id: "sess-1", source: "compact", cwd: "/work/elsewhere"}')" >/dev/null
+same "hook: SessionStart with source compact keeps busy true" "$(busy)" true
+same "hook: SessionStart with source compact keeps the folder" "$(jq -r .cwd "$state")" "/work/hooked"
+out=$(python3 -I "$py" pending 4242)
+same "hook: after a compaction mid-turn, pending still carries the [auto-resume] prompt" "$out" "$(printf '/work/hooked\nclaude --resume sess-1 %s' "$cp_quoted")"
+for src in startup resume clear; do
+  hook claude "$(ev UserPromptSubmit)" >/dev/null
+  hook claude "$(jq -nc --arg s "$src" '{hook_event_name: "SessionStart", session_id: "sess-1", source: $s, cwd: ("/work/new-" + $s)}')" >/dev/null
+  same "hook: SessionStart $src sets busy false" "$(busy)" false
+  same "hook: SessionStart $src takes the payload's folder" "$(jq -r .cwd "$state")" "/work/new-$src"
+done
+
+# cwd: only a session's start takes the payload's folder; every other event keeps the record's.
+hook claude "$(jq -nc '{hook_event_name: "SessionStart", session_id: "sess-1", source: "startup", cwd: "/work/start"}')" >/dev/null
+for e in UserPromptSubmit Stop StopFailure Interrupt Notification SomethingElse; do
+  hook claude "$(jq -nc --arg e "$e" '{hook_event_name: $e, session_id: "sess-1", cwd: "/work/after-cd"}')" >/dev/null
+  same "hook: $e keeps the folder the session started in" "$(jq -r .cwd "$state")" "/work/start"
+done
+hook claude "$(jq -nc '{hook_event_name: "SessionStart", session_id: "sess-1", cwd: "/work/after-cd"}')" >/dev/null
+same "hook: a SessionStart with no source keeps the folder" "$(jq -r .cwd "$state")" "/work/start"
+rm -f "$state"
+hook claude "$(jq -nc '{hook_event_name: "Stop", session_id: "sess-1", cwd: "/work/first-seen"}')" >/dev/null
+same "hook: a record with no folder takes the payload's, on any event" "$(jq -r .cwd "$state")" "/work/first-seen"
+
 # A state file of another terminal incarnation (created_ms differs) is replaced, not merged.
 write_state claude old-sess /old/dir 555 true
 hook claude "$(jq -nc '{hook_event_name: "SessionStart", session_id: "new"}')" >/dev/null
@@ -379,16 +457,143 @@ check "hook: a payload with no session_id writes nothing" test ! -e "$state"
 hook claude 'not json' >/dev/null
 check "hook: a payload that is not JSON writes nothing" test ! -e "$state"
 
-# gc: files of terminals that are not live go; live ones stay.
-printf '{"terminals": [{"address": "term-1", "state": "live"}, {"address": "term-2", "state": "exited"}]}\n' >"$FAKE_HC_LS"
+# Real process trees: root bash -> [zsh] -> agent -> sh -> hook. The agent is a small python script that
+# runs the hook through `sh -c`, as an agent runs a hook command.
+cat >"$root/tree-agent.py" <<'EOS'
+import subprocess, sys
+sys.exit(subprocess.run(["sh", "-c", 'python3 -I "$1" hook claude; exit $?', "_", sys.argv[1]]).returncode)
+EOS
+tree() { # <direct|nested> <json>: nested puts a zsh between the root and the agent
+  : >"$rootpid"; rm -f "$state"
+  if [ "$1" = direct ]; then
+    FAKE_HC_PIDFILE="$rootpid" bash -c 'echo $$ >"$1"; printf "%s" "$2" | python3 -I "$3" "$4"; rc=$?; exit $rc' _ "$rootpid" "$2" "$root/tree-agent.py" "$py"
+  else
+    FAKE_HC_PIDFILE="$rootpid" bash -c 'echo $$ >"$1"; printf "%s" "$2" | zsh -c "python3 -I \"\$0\" \"\$1\"; exit \$?" "$3" "$4"; rc=$?; exit $rc' _ "$rootpid" "$2" "$root/tree-agent.py" "$py"
+  fi
+}
+if command -v zsh >/dev/null 2>&1; then
+  tree direct "$(ev UserPromptSubmit)"
+  check "hook tree: root -> agent -> sh -> hook records the agent" q '.session == "sess-1" and .busy == true' "$state"
+  tree nested "$(ev UserPromptSubmit)"
+  check "hook tree: root -> zsh -> agent -> sh -> hook (an agent nested in a shell) writes nothing" test ! -e "$state"
+else
+  echo "skipped: hook tree cases need zsh, which is not installed"
+fi
+
+# gc: only a terminal herdr-core says is finished or exited, or one it does not list and whose
+# record is over a week old, loses its file. A terminal not live yet (being recovered) keeps it.
+now=$(date +%s)
+printf '{"terminals": [{"address": "term-1", "state": "live"}, {"address": "term-2", "state": "exited"}, {"address": "term-4", "state": "finished"}, {"address": "term-5", "state": "starting"}, {"address": "term-6", "state": "restoring"}]}\n' >"$FAKE_HC_LS"
 d="$XDG_STATE_HOME/agent-resume"
-for t in term-1 term-2 term-3; do echo '{}' >"$d/$t.json"; done
+gcrec() { jq -n --argjson u "$2" '{app: "claude", session: "s", cwd: "/", created_ms: 1, busy: false, updated: $u}' >"$d/$1.json"; }
+for t in term-1 term-2 term-4 term-5 term-6; do gcrec $t "$now"; done
+gcrec term-3 "$now"                              # not listed, fresh: a terminal not recovered yet
+gcrec term-7 "$((now - 8 * 86400))"              # not listed, over a week old
+gcrec term-8 "$((now - 6 * 86400))"              # not listed, under a week old
+echo '{}' >"$d/term-10.json"                     # not listed, no "updated": its file is fresh
 python3 -I "$py" gc
-check "gc: the live terminal's file stays, the exited and the unknown go" bash -c "[ -f '$d/term-1.json' ] && [ ! -e '$d/term-2.json' ] && [ ! -e '$d/term-3.json' ]"
+for t in term-1 term-3 term-5 term-6 term-8 term-10; do check "gc: $t stays" test -f "$d/$t.json"; done
+for t in term-2 term-4 term-7; do check "gc: $t goes" test ! -e "$d/$t.json"; done
 echo 'garbage' >"$FAKE_HC_LS"
-echo '{}' >"$d/term-9.json"
+echo '{}' >"$d/term-9.json"; gcrec term-11 "$((now - 30 * 86400))"
 python3 -I "$py" gc
-check "gc: when hc gives no answer, nothing is deleted" test -f "$d/term-9.json"
+check "gc: when hc gives no answer, nothing is deleted" bash -c "[ -f '$d/term-9.json' ] && [ -f '$d/term-11.json' ]"
+printf '{"terminals": []}\n' >"$FAKE_HC_LS"
+python3 -I "$py" gc
+check "gc: an empty listing still deletes only the week-old unlisted record" bash -c "[ ! -e '$d/term-11.json' ] && [ -f '$d/term-9.json' ]"
+
+
+# ======================================================================================
+# Part 3: agent-resume.zsh in a real interactive zsh on a pty, under a herdr-core parent
+# ======================================================================================
+zsh_skip=""
+command -v zsh >/dev/null 2>&1 || zsh_skip="zsh is not installed"
+[ -z "$zsh_skip" ] && ! command -v cc >/dev/null 2>&1 && zsh_skip="no C compiler (cc) to build the herdr-core stand-in"
+if [ -z "$zsh_skip" ]; then
+  mkdir -p "$root/pty"
+  cc -o "$root/pty/herdr-core" "$repo/tests/agent-resume-pty.c" -lutil >"$root/pty/cc.log" 2>&1 ||
+    cc -o "$root/pty/herdr-core" "$repo/tests/agent-resume-pty.c" >>"$root/pty/cc.log" 2>&1 ||
+    zsh_skip="the herdr-core stand-in (tests/agent-resume-pty.c) did not compile: $(tail -1 "$root/pty/cc.log")"
+fi
+if [ -n "$zsh_skip" ]; then
+  echo "skipped: the agent-resume.zsh cases (root-shell gate, record on launch, precmd clear, line-init resume): $zsh_skip"
+else
+  cp "$root/pty/herdr-core" "$root/pty/notcore"
+  # The probe that tells whether the zsh file registered its hooks.
+  zprobe='print -r -- "HOOKS[${preexec_functions}|${precmd_functions}]"'
+  # A fake claude: logs where and how it was started, and what the state file held while it ran.
+  cat >"$root/bin/claude" <<'EOS'
+#!/bin/sh
+printf '%s|%s\n' "$(pwd -P)" "$*" >>"$ZT_CLAUDE_LOG"
+[ -f "$ZT_STATE" ] && cp "$ZT_STATE" "$ZT_CLAUDE_LOG.state"
+exit 0
+EOS
+  chmod +x "$root/bin/claude"
+  zt=0
+  # zcase <parent: herdr-core|notcore> <script text>: a fresh ZDOTDIR, pid file and logs; the output is in $zdir/out
+  zcase() {
+    zt=$((zt + 1)); zdir="$root/z$zt"; mkdir -p "$zdir/zd" "$zdir/work"
+    zstate="$XDG_STATE_HOME/agent-resume/$HC_TERMINAL_ID.json"
+    rm -f "$zstate" "$zdir/claude.log" "$zdir/claude.log.state"
+    : >"$zdir/pid"
+    printf '%s\n' "PS1='READY> '" '[[ -s $FAKE_HC_PIDFILE ]] || print -r -- $$ >$FAKE_HC_PIDFILE' 'source "$AR_ZSH"' >"$zdir/zd/.zshrc"
+    printf '%s\n' "$2" >"$zdir/script"
+  }
+  zrun() { # <parent>: run the case; exit status in zrc
+    env -i HOME="$zdir" ZDOTDIR="$zdir/zd" PATH="$PATH" TERM=dumb HC_TERMINAL_ID="$HC_TERMINAL_ID" XDG_STATE_HOME="$XDG_STATE_HOME" \
+      FAKE_HC_PIDFILE="$zdir/pid" FAKE_HC_LS="$zdir/ls.json" FAKE_HC_GET="$FAKE_HC_GET" AR_ZSH="$zsh_run_src" \
+      ZT_CLAUDE_LOG="$zdir/claude.log" ZT_STATE="$zstate" \
+      "$root/pty/$1" "$zdir/script" 'READY>' 20 zsh -i -d >"$zdir/out" 2>&1
+    zrc=$?
+  }
+  zwrite() { # app session busy cwd created_ms
+    jq -n --arg a "$1" --arg s "$2" --argjson b "$3" --arg c "$4" --argjson t "$5" \
+      '{app: $a, session: $s, cwd: $c, created_ms: $t, busy: $b, updated: 0}' >"$zstate"
+  }
+  zhas() { grep -qF -- "$1" "$zdir/out"; }
+  printf '{"terminals": [{"address": "term-1", "state": "live"}]}\n' >"$root/ls-live.json"
+  zls() { cp "$root/ls-live.json" "$zdir/ls.json"; }
+
+  # root-shell gate
+  zcase x "$zprobe
+exit"; zls; zrun herdr-core
+check "zsh: a root shell whose parent is herdr-core registers preexec and precmd" bash -c "[ $zrc = 0 ] && grep -qF 'HOOKS[_ar_preexec|_ar_precmd]' '$zdir/out'"
+zcase x "$zprobe
+exit"; zls; zrun notcore
+check "zsh: a shell whose parent is not herdr-core registers nothing" bash -c "[ $zrc = 0 ] && grep -qF 'HOOKS[|]' '$zdir/out'"
+zcase x "exit"; zls; zwrite claude abc true "$zdir/work" 1000; zrun notcore
+check "zsh: and with a record present it resumes nothing and leaves the record" bash -c "[ ! -e '$zdir/claude.log' ] && [ -f '$zstate' ]"
+zcase x "zsh -i -d
+$zprobe
+claude
+exit
+exit"; zls; zrun herdr-core
+check "zsh: a nested interactive zsh registers nothing and records nothing" bash -c "
+  [ $zrc = 0 ] && grep -qF 'HOOKS[|]' '$zdir/out' && [ -e '$zdir/claude.log' ] && [ ! -e '$zdir/claude.log.state' ] && [ ! -e '$zstate' ]"
+
+  # record on launch, clear after a normal exit
+  zcase x "claude --resume sess-7
+exit"; zls; zrun herdr-core
+check "zsh: launching claude records the app and session while it runs" bash -c "
+  [ $zrc = 0 ] && jq -e '.app == \"claude\" and .session == \"sess-7\" and .busy == false and .created_ms == 1000' '$zdir/claude.log.state' >/dev/null"
+check "zsh: precmd clears the record after the agent exits" test ! -e "$zstate"
+
+  # precmd must not clear before any command ran (pending printed nothing), and clears after one
+  zcase x "exit"; zls; zwrite vim abc false "$zdir/work" 1000; zrun herdr-core
+check "zsh: no command ran and pending printed nothing: the record stays" bash -c "[ $zrc = 0 ] && [ -f '$zstate' ]"
+zcase x "true
+exit"; zls; zwrite vim abc false "$zdir/work" 1000; zrun herdr-core
+check "zsh: once a command has run, the next prompt clears the record" bash -c "[ $zrc = 0 ] && [ ! -e '$zstate' ]"
+
+  # line-init runs the resume command
+  zcase x "exit"; zls; zwrite claude abc false "$zdir/work" 1000; zrun herdr-core
+check "zsh: an idle record resumes in its folder with no prompt" bash -c "
+  [ $zrc = 0 ] && [ \"\$(cat '$zdir/claude.log')\" = \"\$(cd '$zdir/work' && pwd -P)|--resume abc\" ]"
+check "zsh: and the record is cleared after the resumed agent exits" test ! -e "$zstate"
+zcase x "exit"; zls; zwrite claude abc true "$zdir/work" 1000; zrun herdr-core
+check "zsh: a busy record resumes with the [auto-resume] prompt" bash -c "
+  [ $zrc = 0 ] && grep -qF -- '--resume abc [auto-resume]' '$zdir/claude.log'"
+fi
 
 echo
 if [ "$fails" -gt 0 ]; then echo "$fails failure(s)"; exit 1; fi

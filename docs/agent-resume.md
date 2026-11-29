@@ -15,22 +15,27 @@ Claude Code tool call starts, never touches the state.
 ## How a session is remembered and cleared
 
 State is one JSON file per terminal, `$XDG_STATE_HOME/agent-resume/<terminal
-id>.json` (default `~/.local/state/agent-resume/`). It holds the app, the
+id>.json` (`XDG_STATE_HOME` defaults to `~/.local/state`). It holds the app, the
 session id, the working directory, the terminal's `created_ms` and whether a turn
 is running.
 
 - **Remembered.** When you launch `claude`, `codex` or `agy` in the terminal's
   root shell, the zsh `preexec` hook records the app and any session id on the
   command line (`claude --resume X`, `codex resume X`, `agy --conversation X`).
-  The agent's own hooks then fill in the real session id, the working directory
-  and the busy flag on every event.
+  The agent's own hooks then fill in the real session id and the busy flag on
+  every event. The working directory is taken when the session starts (`mark`, and
+  a `SessionStart` whose source is `startup`, `resume` or `clear`) and kept after
+  that, because a session is found again from the folder it was started in.
 - **Cleared.** When the agent exits and the shell is back at its prompt, `precmd`
   deletes the file, so a terminal where you simply quit an agent is not resumed.
   A new shell also deletes a file whose `created_ms` differs from the terminal's
   (the address was reused by another terminal), and a background `gc` drops the
-  files of terminals that are no longer live.
+  file of a terminal `hc ls --all --json` lists as `finished` or `exited`, and of
+  one it does not list once the file is a week old. A terminal that is only not
+  live yet (recovery restores them one by one) keeps its file.
 - **Resumed.** A new root shell that finds its terminal's file reads it with
-  `pending`, changes to the saved directory and runs the resume command:
+  `pending`, changes to the saved directory and runs the resume command (`precmd` clears a file only after a command has run in
+  that shell, so a shell whose `pending` printed nothing does not lose it):
   `claude --resume <id>` (else `claude --continue`), `codex resume <id>` (else
   `codex resume --last`), `agy --conversation <id>` (else `agy --continue`).
 
@@ -38,7 +43,8 @@ is running.
 
 A prompt (`UserPromptSubmit`) marks the terminal busy. `Stop`, `StopFailure`,
 `Interrupt` and the idle notification (`Notification`, matcher `idle_prompt`)
-mark it idle, and so does `SessionStart`. A reboot in the middle of a turn
+mark it idle, and so does `SessionStart`, except the one a compaction fires in the
+middle of a turn (`source` is `compact`), which keeps the state as it was. A reboot in the middle of a turn
 therefore leaves `busy` true.
 
 A busy terminal resumes with the continue prompt appended (for agy it goes after
@@ -60,11 +66,14 @@ already right:
 | Hook handlers: `SessionStart`, `UserPromptSubmit`, `Stop`, `StopFailure`, `Notification` (matcher `idle_prompt`) | `${CLAUDE_CONFIG_DIR:-~/.claude}/settings.json` |
 | Hook handlers: `SessionStart`, `UserPromptSubmit`, `Stop`, `Interrupt` | `${CODEX_HOME:-~/.codex}/hooks.json`, only when that directory exists |
 
-A handler is the script's own when its command names
-`agent-resume/agent_resume.py`. Only those are replaced, never duplicated, by
+A handler is the script's own when its command contains
+`agent_resume.py" hook ` (the file's name, the closing quote of its path, the word
+`hook`), whatever `AGENT_RESUME_HOME` is. Only those are replaced, never duplicated, by
 one group placed first in each event's list, and a group they leave empty is
 removed. Every other hook entry and every other key stays as it was, in its
-order. First, because the Claude Code guard keeps its own entries last in each
+order. Before anything is written, both hook files are checked: each must be a JSON
+object whose `hooks` is absent or an object of arrays, and the folder of the zshrc
+must exist; otherwise the script exits 2 naming the file and changes nothing. First, because the Claude Code guard keeps its own entries last in each
 hook list and `apply-claude-guard.sh --check` compares order: a resume group
 after them would make the guard report drift, whichever of the two runs first.
 
@@ -114,5 +123,8 @@ exactly the line the installer writes, and reports `left` for anything else. It
 removes the two installed files only when they are byte-identical to this
 checkout's copies, and leaves them if a hooks file could not be edited, so no hook
 points at a missing file. The saved sessions under
-`~/.local/state/agent-resume` are left alone; delete them by hand if you want
-them gone. See [Uninstall](./uninstall.md).
+`${XDG_STATE_HOME:-~/.local/state}/agent-resume` are left alone; delete them by hand
+if you want them gone. A Codex `hooks.json` the installer created (the Codex
+folder had none) stays as an empty `{}` file; delete it by hand if you want it gone.
+The blank line the installer wrote before its comment goes with the source line,
+and when the source line is `left` the two installed files are left too. See [Uninstall](./uninstall.md).
