@@ -31,6 +31,9 @@ for t in ssh gh; do
   printf '#!/bin/sh\necho "%s $*" >>"%s/net.log"\nexit 1\n' "$t" "$root" >"$root/bin/$t"
   chmod +x "$root/bin/$t"
 done
+# Herdr on this machine must not reach the sandboxes: a PATH folder holding herdr-core is left out, so a
+# case has Herdr only when it puts herdr-core there itself (bootstrap.sh and doctor.sh look on PATH too).
+PATH=$(IFS=:; for d in $PATH; do [ -e "$d/herdr-core" ] || printf '%s:' "$d"; done); PATH=${PATH%:}
 export PATH="$root/bin:$PATH"
 
 fails=0
@@ -182,11 +185,17 @@ fixture resume-absent
 rm -f "$h/.config/agent-resume/agent_resume.py" "$h/.config/agent-resume/agent-resume.zsh"
 run resume-absent
 expect "agent resume not installed: exit 1 and PROBLEM" bash -c "test '$code' = 1 && grep -Eq '^PROBLEM +agent-resume ' '$log'"
-# Without Herdr it is not applicable: skipped, not a PROBLEM, whether or not its files are there.
-rm -f "$h/.local/bin/herdr-core"
+# Without Herdr it is not applicable: with its files absent, skipped, not a PROBLEM. A herdr-core that is
+# there but not executable is no Herdr.
+chmod -x "$h/.local/bin/herdr-core"
 run resume-noherdr
 expect "no Herdr, resume absent: agent-resume skipped naming Herdr, exit 0" bash -c "
   test '$code' = 0 && grep -Eq '^skipped +agent-resume .*no Herdr on this machine' '$log' && ! grep -q '^PROBLEM' '$log'"
+# herdr-core on PATH only (installed with HC_INSTALL_DIR elsewhere) is Herdr: the check runs.
+rm -f "$h/.local/bin/herdr-core"
+mkdir -p "$root/herdr-path"; printf '#!/bin/sh\n' >"$root/herdr-path/herdr-core"; chmod +x "$root/herdr-path/herdr-core"
+runpath="$root/herdr-path:$PATH" run resume-herdrpath
+expect "herdr-core on PATH only: agent-resume is checked (PROBLEM: not installed)" bash -c "grep -Eq '^PROBLEM +agent-resume ' '$log'"
 
 # --- not installed, and partial ----------------------------------------------
 h="$root/empty"; cx="$h/.codex"; mkdir -p "$h"

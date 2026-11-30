@@ -279,9 +279,10 @@ guards, because the Claude Code guard keeps its own hook entries last.
 
 Skip this step on a machine without [Herdr](https://herdr.dev): agent resume
 acts only in herdr-core terminals, and its hooks would start Python on every
-agent event for nothing. `bootstrap.sh` skips it when
-`~/.local/bin/herdr-core` does not exist (`ok    Agent resume skipped: no
-Herdr on this machine`), and `doctor.sh` then reports `agent-resume` as `skipped`.
+agent event for nothing. `bootstrap.sh` skips it when it finds no executable
+`herdr-core`, neither on `PATH` nor at `~/.local/bin/herdr-core`
+(`ok    Agent resume skipped: no Herdr on this machine`), and `doctor.sh` then
+reports `agent-resume` as `skipped`.
 Installed Herdr later? Run `bootstrap.sh` again.
 
 ## 5. Set up the agent identity

@@ -295,13 +295,15 @@ else
   result skipped codex-guard "Codex is not set up ($codex_home does not exist)"
 fi
 
-# Agent resume works only in herdr-core terminals, so bootstrap installs it only where Herdr is.
-if [ -x "$HOME/.local/bin/herdr-core" ]; then
+# Agent resume works only in herdr-core terminals, so bootstrap installs it only where Herdr is; Herdr is
+# found as bootstrap.sh finds it: herdr-core on PATH, else in ~/.local/bin.
+herdr_core=$(command -v herdr-core 2>/dev/null) || herdr_core="$HOME/.local/bin/herdr-core"
+if [ -x "$herdr_core" ]; then
   check agent-resume "the resume files, the zshrc line and the agent hooks are installed" \
     "bash $here/scripts/apply-agent-resume.sh   (Codex runs a new hook only after you trust it in /hooks)" plain \
     bash "$here/scripts/apply-agent-resume.sh" --check
 else
-  result skipped agent-resume "no Herdr on this machine ($HOME/.local/bin/herdr-core does not exist)"
+  result skipped agent-resume "no Herdr on this machine (no executable herdr-core on PATH or in $HOME/.local/bin)"
 fi
 
 # A Skill name offered by two providers costs context twice and lets the wrong copy trigger. The name is the

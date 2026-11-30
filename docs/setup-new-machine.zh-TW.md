@@ -234,7 +234,7 @@ bash ~/.Jarvis/scripts/apply-agent-resume.sh
 `bootstrap.sh` 在 guard 之前執行這一步，因為 Claude Code guard 會把自己的 hook 項目放在最後。
 
 沒有 [Herdr](https://herdr.dev) 的機器跳過這一步：agent resume 只在 herdr-core terminal 裡起作用，它的
-hook 卻會在每個 agent 事件白白啟動一次 Python。`~/.local/bin/herdr-core` 不存在時，`bootstrap.sh` 會跳過
+hook 卻會在每個 agent 事件白白啟動一次 Python。`PATH` 上和 `~/.local/bin/herdr-core` 都找不到可執行的 `herdr-core` 時，`bootstrap.sh` 會跳過
 （`ok    Agent resume skipped: no Herdr on this machine`），`doctor.sh` 也會把 `agent-resume` 報為 `skipped`。
 之後才裝 Herdr？再執行一次 `bootstrap.sh`。
 

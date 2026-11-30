@@ -175,10 +175,12 @@ fi
 # Agent resume goes in before the guard: apply-claude-guard.sh keeps its own entries last in each hook
 # list, so a resume group appended after them would make its --check report drift. Codex's trust of the
 # resume hooks is never read or written here; the person gives it in /hooks (docs/agent-resume.md).
-# It resumes agents in herdr-core terminals only, so without Herdr (no herdr-core where Herdr installs it)
-# it is not installed: its hooks would start Python on every agent event for nothing.
-if [ ! -x "$HOME/.local/bin/herdr-core" ]; then
-  ok "Agent resume skipped: no Herdr on this machine ($HOME/.local/bin/herdr-core does not exist)"
+# It resumes agents in herdr-core terminals only, so without Herdr it is not installed: its hooks would start
+# Python on every agent event for nothing. Herdr is found the way herdr-core finds itself: on PATH, else in
+# ~/.local/bin, where Herdr installs it.
+herdr_core=$(command -v herdr-core 2>/dev/null) || herdr_core="$HOME/.local/bin/herdr-core"
+if [ ! -x "$herdr_core" ]; then
+  ok "Agent resume skipped: no Herdr on this machine (no executable herdr-core on PATH or in $HOME/.local/bin)"
 elif bash "$here/scripts/apply-agent-resume.sh" --check >/dev/null 2>&1; then
   ok "Agent resume is installed"
 else

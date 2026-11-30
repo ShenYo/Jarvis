@@ -27,6 +27,9 @@ echo "sandboxes: $root"
 # ssh and gh: never the real ones (doctor's identity check would use them). Each fails.
 mkdir -p "$root/bin"
 for t in ssh gh; do printf '#!/bin/sh\nexit 1\n' >"$root/bin/$t"; chmod +x "$root/bin/$t"; done
+# Herdr on this machine must not reach the sandboxes: a PATH folder holding herdr-core is left out, so a
+# case has Herdr only when it puts herdr-core there itself (bootstrap.sh and doctor.sh look on PATH too).
+PATH=$(IFS=:; for d in $PATH; do [ -e "$d/herdr-core" ] || printf '%s:' "$d"; done); PATH=${PATH%:}
 export PATH="$root/bin:$PATH"
 
 fails=0
@@ -246,6 +249,13 @@ trust "$cx"
 run noherdr2
 expect "resuming completes with exit 0" test "$code" = 0
 expect "the skip is reported again" has '^ok    Agent resume skipped: no Herdr on this machine'
+mkdir -p "$h/.local/bin"; printf '#!/bin/sh\n' >"$h/.local/bin/herdr-core"   # there, but not executable
+run noherdr3
+expect "a herdr-core that is not executable is no Herdr" has '^ok    Agent resume skipped: no Herdr on this machine'
+rm -f "$h/.local/bin/herdr-core"
+mkdir -p "$root/herdr-path"; printf '#!/bin/sh\n' >"$root/herdr-path/herdr-core"; chmod +x "$root/herdr-path/herdr-core"
+RUNPATH="$root/herdr-path:$PATH" run herdrpath
+expect "herdr-core on PATH only (HC_INSTALL_DIR elsewhere) is Herdr: agent resume applied" has '^done  Agent resume: applied'
 
 echo "== stage order: no guard is applied or checked before the bridge has linked the Skills"
 sandbox order
