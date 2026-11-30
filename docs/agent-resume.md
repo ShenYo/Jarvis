@@ -49,9 +49,10 @@ never sees a half-written record.
   deletes the file, so a terminal where you simply quit an agent is not resumed.
   A new shell also deletes a file whose `created_ms` differs from the terminal's
   (the address was reused by another terminal), and a background `gc` drops the
-  file of a terminal `hc ls --all --json` lists as `finished` or `exited`, and of
-  one it does not list once the file is a week old. A terminal that is only not
-  live yet (recovery restores them one by one) keeps its file.
+  file of a terminal `hc ls --all --json` lists as `finished` or `exited` — or
+  does not list at all — only once the record has been idle for over a week. A
+  live or recovering terminal always keeps its file, and an accidentally closed
+  tab's record remains recoverable for seven days.
 - **Resumed.** A new root shell that finds its terminal's file reads it with
   `pending`, changes to the saved directory and runs the resume command (`precmd` clears a file only after a command has run in
   that shell, so a shell whose `pending` printed nothing does not lose it).

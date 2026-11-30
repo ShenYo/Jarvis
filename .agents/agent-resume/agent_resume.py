@@ -248,9 +248,10 @@ GC_KEEP_SECONDS = 7 * 24 * 3600
 
 
 def cmd_gc():
-    """Delete the record of a terminal herdr-core says is finished or exited,
-    and of one it does not list at all once the record is a week old. A terminal
-    that is merely not live yet (recovery restores them one by one) stays."""
+    """Delete the record of a terminal that is finished, exited, or not listed
+    once the record has been idle for over a week. A live or recovering terminal
+    always keeps its record, and a recently closed terminal's record stays for a
+    week so an accidentally closed tab's session id can still be recovered."""
     listing = hc("ls", "--all", "--json")
     if not listing or not isinstance(listing.get("terminals"), list):
         return
@@ -266,18 +267,16 @@ def cmd_gc():
         addr = name[:-5]
         if not ADDR_RE.fullmatch(addr):
             continue
-        if addr in states:
-            gone = states[addr] in ("finished", "exited")
-        else:
-            rec = load(addr)
-            updated = rec.get("updated") if isinstance(rec, dict) else None
-            if not isinstance(updated, (int, float)) or isinstance(updated, bool):
-                try:
-                    updated = os.path.getmtime(path_of(addr))
-                except OSError:
-                    continue
-            gone = now - updated > GC_KEEP_SECONDS
-        if gone:
+        if addr in states and states[addr] not in ("finished", "exited"):
+            continue
+        rec = load(addr)
+        updated = rec.get("updated") if isinstance(rec, dict) else None
+        if not isinstance(updated, (int, float)) or isinstance(updated, bool):
+            try:
+                updated = os.path.getmtime(path_of(addr))
+            except OSError:
+                continue
+        if now - updated > GC_KEEP_SECONDS:
             try:
                 os.remove(path_of(addr))
             except OSError:
