@@ -569,20 +569,24 @@ done
 (cd "$root" && HC_TERMINAL_ID='a.b-c_1' XDG_STATE_HOME="$st3" python3 -I "$py" mark 4242 'claude --resume y')
 check "terminal id: a valid id with a dot, dash and underscore is remembered" test -f "$st3/agent-resume/a.b-c_1.json"
 
-# gc: only a terminal herdr-core says is finished or exited, or one it does not list and whose
-# record is over a week old, loses its file. A terminal not live yet (being recovered) keeps it.
+# gc: a terminal herdr-core says is finished or exited, or one it does not list,
+# loses its file only once the record has been idle for over a week. A live or
+# recovering terminal always keeps its file.
 now=$(date +%s)
-printf '{"terminals": [{"address": "term-1", "state": "live"}, {"address": "term-2", "state": "exited"}, {"address": "term-4", "state": "finished"}, {"address": "term-5", "state": "starting"}, {"address": "term-6", "state": "restoring"}]}\n' >"$FAKE_HC_LS"
+printf '{"terminals": [{"address": "term-1", "state": "live"}, {"address": "term-2", "state": "exited"}, {"address": "term-4", "state": "finished"}, {"address": "term-5", "state": "starting"}, {"address": "term-6", "state": "restoring"}, {"address": "term-12", "state": "exited"}, {"address": "term-13", "state": "finished"}]}\n' >"$FAKE_HC_LS"
 d="$XDG_STATE_HOME/agent-resume"
 gcrec() { jq -n --argjson u "$2" '{app: "claude", session: "s", cwd: "/", created_ms: 1, busy: false, updated: $u}' >"$d/$1.json"; }
-for t in term-1 term-2 term-4 term-5 term-6; do gcrec $t "$now"; done
+gcrec term-1 "$((now - 10 * 86400))"             # live, even if idle over a week: stays
+for t in term-2 term-4 term-5 term-6; do gcrec $t "$now"; done
 gcrec term-3 "$now"                              # not listed, fresh: a terminal not recovered yet
 gcrec term-7 "$((now - 8 * 86400))"              # not listed, over a week old
 gcrec term-8 "$((now - 6 * 86400))"              # not listed, under a week old
 echo '{}' >"$d/term-10.json"                     # not listed, no "updated": its file is fresh
+gcrec term-12 "$((now - 8 * 86400))"             # exited, over a week old
+gcrec term-13 "$((now - 8 * 86400))"             # finished, over a week old
 python3 -I "$py" gc
-for t in term-1 term-3 term-5 term-6 term-8 term-10; do check "gc: $t stays" test -f "$d/$t.json"; done
-for t in term-2 term-4 term-7; do check "gc: $t goes" test ! -e "$d/$t.json"; done
+for t in term-1 term-2 term-3 term-4 term-5 term-6 term-8 term-10; do check "gc: $t stays" test -f "$d/$t.json"; done
+for t in term-7 term-12 term-13; do check "gc: $t goes" test ! -e "$d/$t.json"; done
 echo 'garbage' >"$FAKE_HC_LS"
 echo '{}' >"$d/term-9.json"; gcrec term-11 "$((now - 30 * 86400))"
 python3 -I "$py" gc
