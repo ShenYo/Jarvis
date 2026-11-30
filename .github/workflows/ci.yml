@@ -41,6 +41,11 @@ jobs:
         run: bash tests/codex-guard.sh
       - name: The agy guard installs beside other hooks and refuses at the checkpoints
         run: bash tests/agy-guard.sh
+      - name: zsh, which the agent-resume tests run in a pty (ubuntu has none; macOS has it)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y zsh
+      - name: Agent resume installs beside other hooks and resumes only what it should
+        run: bash tests/agent-resume.sh
       - name: The agent identity script checks a machine and writes only when it passes
         run: bash tests/agent-identity.sh
       - name: The Git hooks refuse what they should

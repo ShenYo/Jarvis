@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Remove what the Jarvis installers added to this machine, and nothing else.
 #
-# It is the inverse of apply-claude-guard.sh, sync-personal-skills.sh and
-# apply-agent-identity.sh, in this order:
+# It is the inverse of apply-claude-guard.sh, sync-personal-skills.sh,
+# apply-agent-identity.sh and apply-agent-resume.sh, in this order:
 #   1  the guard: the entries the record claude-guard.applied.json lists leave
 #      settings.json (rules the person wrote stay, even one equal to a guard
 #      rule: one occurrence of each listed entry goes), then the record and the
@@ -22,6 +22,19 @@
 #      -- each only when it is a link that resolves into this checkout
 #   3  the identity: apply-agent-identity.sh --unapply (and --unapply --codex),
 #      only for a runtime whose agent-identity.applied.json exists
+#   4  agent resume: the hook handlers whose command contains
+#      `agent_resume.py" hook ` leave $CLAUDE_CONFIG_DIR/settings.json and
+#      $CODEX_HOME/hooks.json (a group they leave empty goes; every other entry
+#      stays; the file is first copied to <file>.agent-resume-backup, which must
+#      not exist yet); the source line leaves ${ZDOTDIR:-$HOME}/.zshrc only when
+#      it is exactly the line apply-agent-resume.sh writes (with the comment line
+#      above it, and the blank line the installer put before that), else it is
+#      "left", and then so are the two installed files, which that line still
+#      sources; agent_resume.py and agent-resume.zsh under
+#      $AGENT_RESUME_HOME (default ~/.config/agent-resume) go only when
+#      byte-identical to this checkout's copies. The saved sessions under
+#      ${XDG_STATE_HOME:-~/.local/state}/agent-resume are left alone. A Codex
+#      hooks.json the installer created stays, as an empty `{}`.
 #
 # It never touches this checkout, a .guard-backup file (they are listed), a link
 # that points elsewhere (reported, left), or an entry it did not add. It deletes
@@ -378,7 +391,136 @@ if [ -e "$claude_home/agent-identity.require.json" ]; then
   echo "         Turn it off first with: bash $ident --unrequire"
 fi
 
+# --- 4. agent resume -------------------------------------------------------------
 echo ""
-echo "left alone: this checkout ($here), the Codex guard (scripts/apply-codex-guard.sh), and anything above marked 'left'. See docs/uninstall.md."
+echo "== agent resume =="
+resume_dest="${AGENT_RESUME_HOME:-$HOME/.config/agent-resume}"
+resume_zshrc="${ZDOTDIR:-$HOME}/.zshrc"
+resume_marker='agent_resume.py" hook '
+resume_src="$here/.agents/agent-resume"
+resume_names=(agent_resume.py agent-resume.zsh)
+# What apply-agent-resume.sh appends to the zshrc: this comment line, then this source line.
+resume_comment='# Resume agents in herdr-core terminals after a reboot (Jarvis: docs/agent-resume.md)'
+resume_line="[[ -f \"$resume_dest/agent-resume.zsh\" ]] && source \"$resume_dest/agent-resume.zsh\""
+
+# resume_write replaces a file after copying it to <file>.agent-resume-backup, whose path must be free
+# (resume_backup_taken) and which stays; it reports the way the guard's settings edit does.
+resume_backup_taken() { [ -e "$1.agent-resume-backup" ] || [ -L "$1.agent-resume-backup" ]; }
+# It runs in this shell (feed it with a process substitution, not a pipe), so a skip can set
+# resume_hooks_left and fail; it returns 1 when it wrote nothing.
+resume_mode() { stat -c '%a' "$1" 2>/dev/null || stat -f '%Lp' "$1"; }  # GNU, else BSD/macOS; `stat -f` is not GNU's
+resume_write() { # <real file> <note> <old cksum>; new content on stdin
+  local f=$1 note=$2 sum=$3 tmp
+  tmp=$(mktemp "$f.XXXXXX")
+  cat >"$tmp"
+  if [ "$(cksum <"$f" 2>/dev/null || echo absent)" != "$sum" ]; then
+    rm -f "$tmp"
+    printf 'PROBLEM  %s changed while this ran; nothing was written. Run it again.\n' "$f" >&2; fail=1; return 1
+  fi
+  cp -p "$f" "$f.agent-resume-backup"
+  chmod "$(resume_mode "$f")" "$tmp"
+  mv "$tmp" "$f"
+  printf 'edited   %s  (%s; previous copy: %s)\n' "$f" "$note" "$f.agent-resume-backup"
+}
+
+# the hook handlers
+resume_hooks_left=0   # a hooks file still runs agent_resume.py: then its file must stay, or the hook fails
+resume_keep=""        # why the two installed files stay, when one of the pieces that use them stays
+resume_hooks() { # <file> <label>
+  local file=$1 label=$2 real cur new sum
+  real=$(follow "$file")
+  if [ ! -e "$real" ]; then echo "no $file: no $label hooks to take out"; return 0; fi
+  if ! jq -e 'type == "object"' "$real" >/dev/null 2>&1; then
+    printf 'PROBLEM  %s is not a JSON object; fix it by hand. Its agent-resume hooks are left in place.\n' "$real" >&2; fail=1
+    left "$real" "not a JSON object; $label agent-resume hooks left"; resume_hooks_left=1; return 0
+  fi
+  cur=$(cat "$real"); sum=$(cksum <"$real")
+  new=$(jq --arg m "$resume_marker" '
+    def own: ((.command // "") | contains($m));
+    def has_own: ((.hooks // []) | any(own));
+    if (.hooks | type) != "object" then . else
+      .hooks as $h |
+      .hooks = ($h | with_entries(
+        .value as $v |
+        if ($v | type) != "array" then .
+        else ($v | map(if has_own then (.hooks |= map(select(own | not))) | select((.hooks | length) > 0) else . end)) as $n |
+             if ($n | length) == 0 and ($v | length) > 0 then empty else .value = $n end end)) |
+      if .hooks == {} and $h != {} then del(.hooks) else . end
+    end' <<<"$cur")
+  if [ "$(jq -S . <<<"$cur")" = "$(jq -S . <<<"$new")" ]; then
+    echo "no agent-resume hook in $real; nothing to take out"; return 0
+  fi
+  if resume_backup_taken "$real"; then
+    printf 'PROBLEM  %s already exists; this run would overwrite it. Move it away, then run this again. The %s hooks are left in place.\n' \
+      "$real.agent-resume-backup" "$label" >&2; fail=1
+    left "$real" "agent-resume hooks left; backup path taken"; resume_hooks_left=1; return 0
+  fi
+  if [ "$act" = 1 ]; then
+    resume_write "$real" "agent-resume hooks taken out" "$sum" < <(jq . <<<"$new") ||
+      { left "$real" "agent-resume hooks left; the file changed while this ran"; resume_hooks_left=1; }
+  else
+    printf 'would edit  %s  (take out the %s handlers that run agent_resume.py; every other entry stays; previous copy would go to %s)\n' \
+      "$real" "$label" "$real.agent-resume-backup"
+  fi
+}
+resume_hooks "$settings" "Claude Code"
+if [ -d "$codex_home" ]; then resume_hooks "$codex_home/hooks.json" "Codex"; else echo "no $codex_home: Codex agent-resume hooks skipped"; fi
+[ "$resume_hooks_left" = 1 ] && resume_keep="a hooks file above still runs it, so it stays; fix that, then run this again"
+
+# the source line: a line that only mentions the file in a comment does not source it (as in the installer)
+resume_src_re='^[[:space:]]*[^#[:space:]].*agent-resume\.zsh'
+resume_real_zshrc=$(follow "$resume_zshrc")
+if [ ! -e "$resume_real_zshrc" ]; then
+  echo "no $resume_zshrc: no source line to take out"
+elif ! grep -qE "$resume_src_re" "$resume_real_zshrc"; then
+  echo "no line naming agent-resume.zsh in $resume_real_zshrc; nothing to take out"
+else
+  # Every line naming agent-resume.zsh must be the installer's exact line; the comment above it goes with it.
+  other=$(grep -E "$resume_src_re" "$resume_real_zshrc" | grep -vxF "$resume_line" || true)
+  if [ -n "$other" ]; then
+    left "$resume_real_zshrc" "names agent-resume.zsh in a line that is not the one apply-agent-resume.sh writes; remove it by hand"
+    resume_keep=${resume_keep:-"the .zshrc above still sources it, so it stays; fix that, then run this again"}
+  elif resume_backup_taken "$resume_real_zshrc"; then
+    printf 'PROBLEM  %s already exists; this run would overwrite it. Move it away, then run this again. The source line is left in place.\n' \
+      "$resume_real_zshrc.agent-resume-backup" >&2; fail=1
+    left "$resume_real_zshrc" "source line left; backup path taken"
+    resume_keep=${resume_keep:-"the .zshrc above still sources it, so it stays; fix that, then run this again"}
+  elif [ "$act" = 1 ]; then
+    resume_sum=$(cksum <"$resume_real_zshrc")
+    resume_write "$resume_real_zshrc" "the agent-resume source line taken out" "$resume_sum" < <(
+      awk -v line="$resume_line" -v comment="$resume_comment" '
+        { buf[NR] = $0 }
+        END { for (i = 1; i <= NR; i++) {
+                if (buf[i] == line) {
+                  if (n > 0 && out[n] == comment) { n--; if (n > 0 && out[n] == "") n-- }
+                  continue }
+                out[++n] = buf[i] }
+              for (i = 1; i <= n; i++) print out[i] }' "$resume_real_zshrc") ||
+      { left "$resume_real_zshrc" "source line left; the file changed while this ran"
+        resume_keep=${resume_keep:-"the .zshrc above still sources it, so it stays; fix that, then run this again"}; }
+  else
+    printf 'would edit  %s  (take out the agent-resume source line apply-agent-resume.sh wrote; previous copy would go to %s)\n' \
+      "$resume_real_zshrc" "$resume_real_zshrc.agent-resume-backup"
+  fi
+fi
+
+# the two installed files
+for f in "${resume_names[@]}"; do
+  d="$resume_dest/$f"
+  if [ ! -e "$d" ] && [ ! -L "$d" ]; then continue; fi
+  if [ -n "$resume_keep" ]; then
+    left "$d" "$resume_keep"
+  elif [ -f "$d" ] && [ ! -L "$d" ] && cmp -s "$d" "$resume_src/$f"; then
+    do_rm "$d" "copied by apply-agent-resume.sh, identical to this checkout's $f"
+  else
+    left "$d" "not byte-identical to this checkout's $f (edited, a link, or not copied by the installer); delete it by hand if you want it gone"
+  fi
+done
+for b in "$real_settings.agent-resume-backup" "$(follow "$codex_home/hooks.json").agent-resume-backup" "$resume_real_zshrc.agent-resume-backup"; do
+  if [ -e "$b" ] || [ -L "$b" ]; then left "$b" "backup kept; delete it yourself when you no longer need it"; fi
+done
+
+echo ""
+echo "left alone: this checkout ($here), the Codex guard (scripts/apply-codex-guard.sh), the saved agent sessions (${XDG_STATE_HOME:-~/.local/state}/agent-resume), and anything above marked 'left'. See docs/uninstall.md."
 [ "$act" = 1 ] || echo "That was a dry run. To do it: bash $here/scripts/uninstall.sh --remove"
 exit "$fail"

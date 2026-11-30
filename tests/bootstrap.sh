@@ -16,7 +16,7 @@ set -uo pipefail
 for v in $(compgen -e | grep -E '^(GIT_CONFIG_|GIT_AUTHOR_|GIT_COMMITTER_)'); do unset "$v"; done
 unset GIT_SSH_COMMAND GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GH_CONFIG_DIR GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN \
   GITHUB_ENTERPRISE_TOKEN GH_HOST JARVIS_AGENT_IDENTITY JARVIS_REQUIRE_AGENT_IDENTITY CODEX_HOME CLAUDE_CONFIG_DIR \
-  XDG_CONFIG_HOME JARVIS_AGENT_IDENTITY_FILE
+  XDG_CONFIG_HOME JARVIS_AGENT_IDENTITY_FILE ZDOTDIR AGENT_RESUME_HOME
 
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 script="${BOOTSTRAP:-$repo/scripts/bootstrap.sh}"
@@ -27,6 +27,9 @@ echo "sandboxes: $root"
 # ssh and gh: never the real ones (doctor's identity check would use them). Each fails.
 mkdir -p "$root/bin"
 for t in ssh gh; do printf '#!/bin/sh\nexit 1\n' >"$root/bin/$t"; chmod +x "$root/bin/$t"; done
+# Herdr on this machine must not reach the sandboxes: a PATH folder holding herdr-core is left out, so a
+# case has Herdr only when it puts herdr-core there itself (bootstrap.sh and doctor.sh look on PATH too).
+PATH=$(IFS=:; for d in $PATH; do [ -e "$d/herdr-core" ] || printf '%s:' "$d"; done); PATH=${PATH%:}
 export PATH="$root/bin:$PATH"
 
 fails=0
@@ -59,7 +62,15 @@ sandbox() {
   mkdir -p "$h"
   git clone -q --local "$repo" "$h/.Jarvis" >"$root/$1.clone" 2>&1 || { echo "sandbox $1: clone failed"; cat "$root/$1.clone"; exit 1; }
   cp "$script" "$h/.Jarvis/scripts/bootstrap.sh"
+  # The clone holds what is committed; the agent-resume files and the doctor that checks them are copied from
+  # the working tree, so the cases run against what is being changed, committed or not.
+  mkdir -p "$h/.Jarvis/.agents/agent-resume"
+  cp "$repo"/.agents/agent-resume/* "$h/.Jarvis/.agents/agent-resume/"
+  cp "$repo/scripts/apply-agent-resume.sh" "$repo/scripts/doctor.sh" "$h/.Jarvis/scripts/"
 }
+
+# herdr: Herdr is installed in the sandbox (herdr-core where Herdr puts it), so agent resume applies.
+herdr() { mkdir -p "$h/.local/bin" && printf '#!/bin/sh\n' >"$h/.local/bin/herdr-core" && chmod +x "$h/.local/bin/herdr-core"; }
 
 # run <name> [args]: the script in that sandbox; sets $code and $log.
 run() {
@@ -97,6 +108,7 @@ expect "the Claude Code home was not created" test ! -e "$h/.claude"
 
 echo "== after the person step, stage 1 and 2 run and the script stops at Codex's trust"
 mkdir -p "$h/.claude" "$cx"      # the person installed and started Claude Code and Codex
+herdr                            # and Herdr
 run clean
 expect "stops with exit 3 at 'trust the guard in Codex'" stopped
 expect "the stop names the step" stopline 'trust the guard in Codex'
@@ -107,6 +119,11 @@ expect "Skills are linked for Claude Code" test -L "$h/.claude/skills/tdd"
 expect "the personal instructions are linked" test -L "$h/.claude/CLAUDE.md"
 expect "the Claude Code guard was applied" test -f "$h/.claude/hooks/claude-guard.py"
 expect "the Codex guard was applied" test -f "$cx/hooks/jarvis-guard.py"
+expect "agent resume was applied" has '^done  Agent resume: applied'
+expect "agent resume: both files are installed" test -f "$h/.config/agent-resume/agent_resume.py" -a -f "$h/.config/agent-resume/agent-resume.zsh"
+expect "agent resume: the zshrc sources it" grep -q 'agent-resume.zsh' "$h/.zshrc"
+expect "agent resume: Claude Code and Codex hooks are written" bash -c "jq -e '.hooks.Stop' '$h/.claude/settings.json' >/dev/null && jq -e '.hooks.Stop' '$cx/hooks.json' >/dev/null && grep -q agent_resume.py '$cx/hooks.json'"
+expect "agent resume: the guard still reads as installed beside it" env HOME="$h" bash "$h/.Jarvis/scripts/apply-claude-guard.sh" --check
 expect "it did not go on to the end" hasnot '^bootstrap: stages 1 and 2 are done'
 expect "it never asked for the machine account" hasnot 'STOP.*identity'
 expect "no identity config was written" test ! -e "$h/.Jarvis/config-local/agent-identity"
@@ -126,6 +143,7 @@ run resume
 expect "exit 0" test "$code" = 0
 expect "it says stages 1 and 2 are done" has '^bootstrap: stages 1 and 2 are done'
 expect "Codex's trust is reported" has '^ok    Codex guard is installed and Codex trusts it'
+expect "agent resume is reported installed" has '^ok    Agent resume is installed'
 expect "stage 3 is named optional and not demanded" has 'stage 3, the agent identity'
 
 echo "== a second run changes nothing"
@@ -243,10 +261,33 @@ run hpglobal
 expect "the local value is .githooks" test "$(git -C "$h/.Jarvis" config --local --get core.hooksPath)" = .githooks
 expect "the run completes" test "$code" = 0
 
+echo "== without Herdr, agent resume is skipped and nothing of it is written"
+sandbox noherdr
+mkdir -p "$h/.claude" "$cx"
+run noherdr
+expect "the skip is reported with the reason" has '^ok    Agent resume skipped: no Herdr on this machine'
+expect "it was not applied" hasnot 'Agent resume: applied'
+expect "no resume files were installed" test ! -e "$h/.config/agent-resume"
+expect "the zshrc does not source it" bash -c "! grep -qs agent-resume '$h/.zshrc'"
+expect "no hook runs agent_resume.py" bash -c "! grep -qs agent_resume.py '$h/.claude/settings.json' '$cx/hooks.json'"
+expect "the guards were still applied" test -f "$h/.claude/hooks/claude-guard.py" -a -f "$cx/hooks/jarvis-guard.py"
+trust "$cx"
+run noherdr2
+expect "resuming completes with exit 0" test "$code" = 0
+expect "the skip is reported again" has '^ok    Agent resume skipped: no Herdr on this machine'
+mkdir -p "$h/.local/bin"; printf '#!/bin/sh\n' >"$h/.local/bin/herdr-core"   # there, but not executable
+run noherdr3
+expect "a herdr-core that is not executable is no Herdr" has '^ok    Agent resume skipped: no Herdr on this machine'
+rm -f "$h/.local/bin/herdr-core"
+mkdir -p "$root/herdr-path"; printf '#!/bin/sh\n' >"$root/herdr-path/herdr-core"; chmod +x "$root/herdr-path/herdr-core"
+RUNPATH="$root/herdr-path:$PATH" run herdrpath
+expect "herdr-core on PATH only (HC_INSTALL_DIR elsewhere) is Herdr: agent resume applied" has '^done  Agent resume: applied'
+
 echo "== stage order: no guard is applied or checked before the bridge has linked the Skills"
 sandbox order
 mkdir -p "$h/.claude" "$cx"
-for g in apply-claude-guard apply-codex-guard; do
+herdr
+for g in apply-agent-resume apply-claude-guard apply-codex-guard; do
   mv "$h/.Jarvis/scripts/$g.sh" "$h/.Jarvis/scripts/$g.real.sh"
   {
     echo '#!/usr/bin/env bash'
@@ -258,6 +299,9 @@ rm -f "$root/guard-calls.log"
 run order
 expect "the guards were reached" test -s "$root/guard-calls.log"
 expect "every guard call came after the bridge" nobefore
+expect "agent resume was reached" grep -q 'bridged apply-agent-resume' "$root/guard-calls.log"
+resume_first() { [ "$(grep -n 'apply-agent-resume' "$root/guard-calls.log" | head -1 | cut -d: -f1)" -lt "$(grep -n 'apply-claude-guard' "$root/guard-calls.log" | head -1 | cut -d: -f1)" ]; }
+expect "agent resume comes before the Claude Code guard (the guard keeps its entries last)" resume_first
 
 # What the bridge refuses (sync-personal-skills.sh --check says CONFLICT or SHADOWED) is a stop, found
 # before anything is written. MISSING and DANGLING are not: a normal run repairs them.

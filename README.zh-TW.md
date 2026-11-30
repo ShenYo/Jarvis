@@ -38,7 +38,7 @@ Jarvis 處理四個相關情境：
 
 | Layer | Owns | Does not own |
 | --- | --- | --- |
-| **Jarvis** | 這台機器的 canonical 個人 Skills、bridge script，以及個人 Skill 的 provenance；以 `~/.claude/CLAUDE.md`、`~/.codex/AGENTS.md` 與 `~/.gemini/config/AGENTS.md` 連結的個人指示；複製進 `~/.claude/settings.json` 的 [Claude Code guard](./docs/guard.md#claude-code-guard) | 某個專案的 `.agents/`、專案政策，或其他任何個人設定 |
+| **Jarvis** | 這台機器的 canonical 個人 Skills、bridge script，以及個人 Skill 的 provenance；以 `~/.claude/CLAUDE.md`、`~/.codex/AGENTS.md` 與 `~/.gemini/config/AGENTS.md` 連結的個人指示；複製進 `~/.claude/settings.json` 的 [Claude Code guard](./docs/guard.md#claude-code-guard)；安裝進 `~/.config/agent-resume`、`~/.zshrc` 與 Claude Code、Codex hook 檔的 [agent resume](./docs/agent-resume.md) | 某個專案的 `.agents/`、專案政策，或其他任何個人設定 |
 | **Friday** | 一份經審查、consumer 可以 pin 並採用的共享 baseline | 這台機器的個人目錄，或某個 consumer 的衝突處理 |
 | **Consumer project** | 它自己的 `.agents/` seed、overlays、整合、測試，以及已記錄的 Friday provenance | Jarvis 的個人 Skills，或 Friday 的 vendor payload |
 
@@ -70,6 +70,10 @@ runner 或別人的筆電上沒有這個 repository 的副本。因此專案所�
   人工審核的關卡詢問，包括可能帶出 tag 的 push 之前。
 - **Codex guard。** 同一個 guard 以 user-level 的 Codex hook 執行；因為 Codex 無法詢問，
   Claude Code 會詢問的地方，它一律拒絕（[Codex](./docs/guard.md#codex)）。
+- **Agent resume。** 重開機或 herdr-core 重啟之後，agent（Claude Code、Codex、agy）
+  遺失的 terminal 會自己接回那個 agent 的 session；如果它在 turn 中途被切斷，會帶著
+  `[auto-resume]` prompt 接回（[Agent resume](./docs/agent-resume.md)）。Bootstrap 只在
+  有 Herdr 的機器上安裝它。
 - **Git hooks 與 CI。** 三道[本機 hook](./docs/git-hooks.md) 在這個 clone 裡執行。
   [`CI`](.github/workflows/ci.yml) workflow 在每個 pull request 上執行，它的四項檢查
   （Linux 與 macOS 上的測試、Skills 檢查、secret 掃描）在 `main` 上是必要的。
@@ -144,6 +148,7 @@ Codex。接下來是 guard 與 agent identity；[在新機器上設定](./docs/s
 | [讓機器保持最新](./docs/keep-machine-current.zh-TW.md) | Jarvis 有變動，已經導入的機器要跟上：列出各種情境，以及每個情境的步驟。 |
 | [Architecture](./docs/architecture.md) | 想了解版面配置與 symlink 鏈如何運作、哪些內容由 CLI 管理，以及 bridge 不能證明什麼。 |
 | [Guard](./docs/guard.md) | 想知道 Claude Code 與 Codex 的 guard 拒絕什麼，或要打開 agent-identity 開關。 |
+| [Agent resume](./docs/agent-resume.md) | 想知道重開機後遺失的 agent session 如何接回、它安裝了什麼，或如何移除。 |
 | [Agent identity](./docs/agent-identity.md) | 需要 agent 的 GitHub 帳號的參考資料：建立、設定檔、檢查、Codex 與已知限制。 |
 | [Maintenance](./docs/maintenance.md) | 新增、更新、移除或驗證 Skill，或 bridge 出了問題。 |
 | [Local Git hooks](./docs/git-hooks.md) | hook 拒絕了某件事，或你要修改其中一個。 |
