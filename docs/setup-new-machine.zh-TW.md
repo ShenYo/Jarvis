@@ -170,15 +170,17 @@ canonical-name entry 會被回報為 `CONFLICT`（entry、它指向哪裡、預�
 
 Stage 2。
 
-套用 guard：`bash ~/.Jarvis/scripts/apply-claude-guard.sh` 與
-`bash ~/.Jarvis/scripts/apply-codex-guard.sh`。
+套用 guard：`bash ~/.Jarvis/scripts/apply-claude-guard.sh`、
+`bash ~/.Jarvis/scripts/apply-codex-guard.sh`，以及
+`bash ~/.Jarvis/scripts/apply-agy-guard.sh`（`~/.gemini/config` 存在時）。
 
 ```sh
 bash ~/.Jarvis/scripts/apply-claude-guard.sh
 bash ~/.Jarvis/scripts/apply-codex-guard.sh
+bash ~/.Jarvis/scripts/apply-agy-guard.sh   # ~/.gemini/config 存在時
 ```
 
-每支腳本都把自己的檔案複製進 `~/.claude` 或 `~/.codex`（有設 `$CODEX_HOME` 就用它），並把被取代的內容
+每支腳本都把自己的檔案複製進 `~/.claude`、`~/.codex`（有設 `$CODEX_HOME` 就用它）或 `~/.gemini/config`，並把被取代的內容
 留成 `.guard-backup`。Claude Code 的 guard 在下一個 session 生效。guard 拒絕什麼，見
 [Guard](./guard.md)。
 
@@ -189,10 +191,10 @@ Codex 要等你信任這支 hook 才會執行它。啟動 Codex，打開 `/hooks
 bash ~/.Jarvis/scripts/apply-codex-guard.sh --trust
 ```
 
-檢查：兩支腳本加 `--check` 都以 0 離開，而 `--trust` 印出
+檢查：每支腳本加 `--check` 都以 0 離開，而 `--trust` 印出
 `trust: OK - Codex trusts the Jarvis guard entry` 並以 0 離開。
 
-**Person-only：** 在 Codex 的 `/hooks` 裡信任這支 hook。`bootstrap.sh` 會套用兩個 guard，然後停在這裡，直到
+**Person-only：** 在 Codex 的 `/hooks` 裡信任這支 hook。`bootstrap.sh` 會先套用各個 guard（包含 `~/.gemini/config` 存在時的 agy guard），然後停在這裡，直到
 `--trust` 成功。
 
 選用，而且 person-only：告訴 Claude Code 的 auto-mode classifier 這台機器信任哪些 repository。在 Claude Code 裡，從

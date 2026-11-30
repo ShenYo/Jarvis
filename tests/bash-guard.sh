@@ -1405,6 +1405,89 @@ unset GH_CONFIG_DIR
 export CODEX_HOME="$no_codex"
 reset_stub
 
+echo "-- agy mode: toolCall/run_command format, ask becomes deny, malformed JSON denies"
+probe_agy() { # expected, command, [cwd], [args_cwd]
+  local want=$1 cmd=$2 dir=${3:-$feat} acwd=${4-} label=$2 got out rc
+  if [ "$#" -ge 4 ]; then
+    label="$cmd (args.Cwd=${acwd:-<empty>}, cwd=$(basename "$dir"))"
+    jq -n --arg c "$cmd" --arg d "$dir" --arg ac "$acwd" '{toolCall:{id:"t1",name:"run_command",args:{CommandLine:$c,Cwd:$ac}},cwd:$d,hookEventName:"PreToolUse"}' >"$root/agy-in.json"
+  else
+    jq -n --arg c "$cmd" --arg d "$dir" '{toolCall:{id:"t1",name:"run_command",args:{CommandLine:$c}},cwd:$d,hookEventName:"PreToolUse"}' >"$root/agy-in.json"
+  fi
+  out=$(perl -e 'alarm 5; exec @ARGV' "$py" -I "$hook" --agy <"$root/agy-in.json"); rc=$?
+  if [ "$rc" = 142 ]; then
+    got=hang
+  else
+    got=$(printf '%s' "$out" | jq -r '.decision // empty')
+    got=${got:-allow}
+  fi
+  total=$((total + 1))
+  if [ "$got" = "$want" ]; then
+    printf 'ok   %-5s [agy] %s\n' "$want" "${label//$'\n'/⏎}"
+  else
+    printf 'FAIL [agy] want %s got %s: %s\n' "$want" "$got" "${label//$'\n'/⏎}"
+    fails=$((fails + 1))
+  fi
+}
+probe_agy deny "git push --force origin feat/x"
+probe_agy deny "git reset --hard HEAD~1"
+probe_agy deny "rm -r $root/sandbox/foo"
+probe_agy deny "git commit --no-verify -m x"
+probe_agy deny "gh pr merge 1"
+probe_agy deny "git push origin main" "$onmain"
+probe_agy allow "git status"
+probe_agy allow "ls -la"
+# Phase 5 identity is not on for agy yet, even if Claude's switch is set in the environment.
+JARVIS_REQUIRE_AGENT_IDENTITY=1 probe_agy allow "git push origin feat/x" "$feat"
+# toolCall.args.Cwd overrides top-level cwd when it is a non-empty string, and relative Cwd joins onto cwd.
+probe_agy deny "git push origin HEAD" "$feat" "$onmain"
+probe_agy allow "git push origin HEAD" "$onmain" "$feat"
+probe_agy deny "git push origin HEAD" "$onmain" ""
+probe_agy allow "git push origin HEAD" "$root" "feat"
+probe_agy deny "git push origin HEAD" "$feat" "../onmain"
+# Empty CommandLine string is allowed cleanly.
+probe_agy allow "" "$feat"
+# Unexpected payload shapes and exception paths fail closed with deny and exit 0.
+probe_agy_raw() { # expected, label, raw_json
+  local want=$1 label=$2 raw=$3 out rc got
+  total=$((total + 1))
+  out=$(printf '%s' "$raw" | perl -e 'alarm 5; exec @ARGV' "$py" -I "$hook" --agy); rc=$?
+  got=$(printf '%s' "$out" | jq -r '.decision // empty' 2>/dev/null)
+  got=${got:-allow}
+  if [ "$rc" = 0 ] && [ "$got" = "$want" ]; then
+    printf 'ok   %-5s [agy] %s\n' "$want" "$label"
+  else
+    printf 'FAIL [agy] %s rc=%s want=%s got=%s\n' "$label" "$rc" "$want" "$got"
+    fails=$((fails + 1))
+  fi
+}
+probe_agy_raw deny "malformed json" '{not json'
+probe_agy_raw deny "top-level array" '[]'
+probe_agy_raw deny "top-level null" 'null'
+probe_agy_raw deny "top-level string" '"x"'
+probe_agy_raw deny "empty object (missing toolCall)" '{}'
+probe_agy_raw deny "toolCall not object" '{"toolCall":"x"}'
+probe_agy_raw deny "non-run_command with CommandLine (kills g_noname)" '{"toolCall":{"name":"other_tool","args":{"CommandLine":"git status"}}}'
+probe_agy_raw deny "view_file toolCall" '{"toolCall":{"name":"view_file","args":{"AbsolutePath":"/tmp/x"}}}'
+probe_agy_raw deny "missing args" '{"toolCall":{"name":"run_command"}}'
+probe_agy_raw deny "args not object" '{"toolCall":{"name":"run_command","args":"x"}}'
+probe_agy_raw deny "missing CommandLine (renamed key)" '{"toolCall":{"name":"run_command","args":{"commandLine":"git push --force"}}}'
+probe_agy_raw deny "CommandLine not string" '{"toolCall":{"name":"run_command","args":{"CommandLine":123}}}'
+probe_agy_raw deny "top-level cwd not string (ls)" '{"toolCall":{"name":"run_command","args":{"CommandLine":"ls"}},"cwd":5}'
+probe_agy_raw allow "no top-level cwd" '{"toolCall":{"name":"run_command","args":{"CommandLine":"ls"}}}'
+probe_agy_raw deny "top-level cwd not string with relative Cwd" '{"toolCall":{"name":"run_command","args":{"CommandLine":"git status","Cwd":"sub"}},"cwd":123}'
+# Runtime exception inside run() (os.getcwd() in a removed directory) is caught by main() -> deny, exit 0 (kills g_nowatchdog).
+total=$((total + 1))
+gone="$root/agy-gone-cwd"; mkdir -p "$gone"
+out=$( (cd "$gone" && rmdir "$gone" && printf '{"toolCall":{"name":"run_command","args":{"CommandLine":"ls"}}}' | perl -e 'alarm 5; exec @ARGV' "$py" -I "$hook" --agy) ); rc=$?
+got=$(printf '%s' "$out" | jq -r '.decision // empty' 2>/dev/null)
+if [ "$rc" = 0 ] && [ "$got" = deny ]; then
+  printf 'ok   %-5s [agy] runtime exception path (deleted cwd, kills g_nowatchdog)\n' "deny"
+else
+  printf 'FAIL [agy] runtime exception path (deleted cwd, kills g_nowatchdog) rc=%s want=deny got=%s\n' "$rc" "${got:-allow}"
+  fails=$((fails + 1))
+fi
+
 echo
 if [ "$fails" -gt 0 ]; then echo "$fails of $total failed (sandboxes: $root)"; exit 1; fi
 echo "all $total passed"

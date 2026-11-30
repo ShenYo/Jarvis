@@ -39,6 +39,8 @@ jobs:
         run: bash tests/bash-guard.sh
       - name: The Codex guard installs beside other hooks and refuses at the checkpoints
         run: bash tests/codex-guard.sh
+      - name: The agy guard installs beside other hooks and refuses at the checkpoints
+        run: bash tests/agy-guard.sh
       - name: zsh, which the agent-resume tests run in a pty (ubuntu has none; macOS has it)
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y zsh
