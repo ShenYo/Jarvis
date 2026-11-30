@@ -15,6 +15,14 @@ It acts only in a herdr-core terminal: `HC_TERMINAL_ID` must be set, and the
 shell's parent process must be `herdr-core`. A nested shell, such as the one a
 Claude Code tool call starts, never touches the state.
 
+So it is for machines that run [Herdr](https://herdr.dev). `bootstrap.sh`
+installs it only when `~/.local/bin/herdr-core`, where Herdr installs
+herdr-core, exists, and otherwise prints `ok    Agent resume skipped: no Herdr on
+this machine`; `doctor.sh` then reports `agent-resume` as `skipped`, not as a
+problem. Without Herdr its hooks would only start Python on every agent event,
+and Codex would ask you to trust hooks that never do anything.
+`apply-agent-resume.sh` itself installs wherever it is run.
+
 The terminal id becomes a file name, so only `^[A-Za-z0-9_-][A-Za-z0-9._-]*$` is
 accepted, by `agent_resume.py` and by `agent-resume.zsh` alike; any other
 `HC_TERMINAL_ID` (`../x`, a name with a space or a newline) does nothing at all.
@@ -116,7 +124,7 @@ bash ~/.Jarvis/scripts/apply-agent-resume.sh --check
 It changes nothing. Exit 0 means everything is installed (`already installed`),
 1 means applying would change something (each change is listed), 2 means an
 error, such as a `settings.json` that is not a JSON object. `scripts/doctor.sh`
-reports the same check as `agent-resume`.
+reports the same check as `agent-resume`, or `skipped` when Herdr is not installed.
 
 ## Codex trust
 

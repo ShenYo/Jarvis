@@ -84,7 +84,8 @@ In place:
 - **Agent resume.** After a reboot or a herdr-core restart, a terminal whose
   agent (Claude Code, Codex, agy) was lost resumes that agent's session by
   itself, with an `[auto-resume]` prompt when it was cut off mid-turn
-  ([Agent resume](./docs/agent-resume.md)).
+  ([Agent resume](./docs/agent-resume.md)). Bootstrap installs it only on a
+  machine with Herdr.
 - **Git hooks and CI.** The three [local hooks](./docs/git-hooks.md) run in this
   clone. The [`CI`](.github/workflows/ci.yml) workflow runs on every pull
   request, and its four checks (the tests on Linux and macOS, the Skills

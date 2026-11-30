@@ -64,6 +64,8 @@ fixture() {
   mkdir -p "$h"
   ln -s "$repo" "$h/.Jarvis"
   [ "${2:-}" = nocodex ] || mkdir -p "$cx"
+  # Herdr is installed (herdr-core where Herdr puts it), so the agent-resume check runs.
+  mkdir -p "$h/.local/bin"; printf '#!/bin/sh\n' >"$h/.local/bin/herdr-core"; chmod +x "$h/.local/bin/herdr-core"
   HOME="$h" CODEX_HOME="$cx" bash "$repo/sync-personal-skills.sh" >"$root/$1.setup" 2>&1 || { echo "fixture $1: bridge failed"; sed 's/^/  /' "$root/$1.setup"; }
   # Resume first: the guard's merge puts its own entries last in a list, so a resume group appended after
   # them would make apply-claude-guard.sh --check report drift.
@@ -180,6 +182,11 @@ fixture resume-absent
 rm -f "$h/.config/agent-resume/agent_resume.py" "$h/.config/agent-resume/agent-resume.zsh"
 run resume-absent
 expect "agent resume not installed: exit 1 and PROBLEM" bash -c "test '$code' = 1 && grep -Eq '^PROBLEM +agent-resume ' '$log'"
+# Without Herdr it is not applicable: skipped, not a PROBLEM, whether or not its files are there.
+rm -f "$h/.local/bin/herdr-core"
+run resume-noherdr
+expect "no Herdr, resume absent: agent-resume skipped naming Herdr, exit 0" bash -c "
+  test '$code' = 0 && grep -Eq '^skipped +agent-resume .*no Herdr on this machine' '$log' && ! grep -q '^PROBLEM' '$log'"
 
 # --- not installed, and partial ----------------------------------------------
 h="$root/empty"; cx="$h/.codex"; mkdir -p "$h"

@@ -233,6 +233,11 @@ bash ~/.Jarvis/scripts/apply-agent-resume.sh
 檢查：`bash ~/.Jarvis/scripts/apply-agent-resume.sh --check` 印出 `already installed` 並以 0 離開。
 `bootstrap.sh` 在 guard 之前執行這一步，因為 Claude Code guard 會把自己的 hook 項目放在最後。
 
+沒有 [Herdr](https://herdr.dev) 的機器跳過這一步：agent resume 只在 herdr-core terminal 裡起作用，它的
+hook 卻會在每個 agent 事件白白啟動一次 Python。`~/.local/bin/herdr-core` 不存在時，`bootstrap.sh` 會跳過
+（`ok    Agent resume skipped: no Herdr on this machine`），`doctor.sh` 也會把 `agent-resume` 報為 `skipped`。
+之後才裝 Herdr？再執行一次 `bootstrap.sh`。
+
 ## 5. 設定 agent identity
 
 Stage 3，選用。
@@ -361,7 +366,7 @@ bash ~/.Jarvis/scripts/apply-agent-identity.sh --require
 | `git -C ~/.Jarvis config --get core.hooksPath` | `.githooks` | 1 |
 | `bash ~/.Jarvis/scripts/apply-claude-guard.sh --check` | `already carry the guard` | 2 |
 | `bash ~/.Jarvis/scripts/apply-codex-guard.sh --check` | `already carry the guard`，接著是 `trust: OK - Codex trusts the Jarvis guard entry` | 2 |
-| `bash ~/.Jarvis/scripts/apply-agent-resume.sh --check` | `already installed` | 2 |
+| `bash ~/.Jarvis/scripts/apply-agent-resume.sh --check` | `already installed`（只在有 Herdr 時） | 2 |
 | `bash ~/.Jarvis/scripts/apply-agent-identity.sh --check` | `state: applied`、`Next: nothing — the identity is already applied; a new Claude Code session uses it`、`all checks passed` | 只有 3 |
 | `bash ~/.Jarvis/scripts/apply-agent-identity.sh --check --codex` | `state: applied`、`Next: nothing — the identity is already applied; a new Codex session uses it`、`all checks passed` | 只有 3 |
 

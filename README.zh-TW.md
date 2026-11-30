@@ -72,7 +72,8 @@ runner 或別人的筆電上沒有這個 repository 的副本。因此專案所�
   Claude Code 會詢問的地方，它一律拒絕（[Codex](./docs/guard.md#codex)）。
 - **Agent resume。** 重開機或 herdr-core 重啟之後，agent（Claude Code、Codex、agy）
   遺失的 terminal 會自己接回那個 agent 的 session；如果它在 turn 中途被切斷，會帶著
-  `[auto-resume]` prompt 接回（[Agent resume](./docs/agent-resume.md)）。
+  `[auto-resume]` prompt 接回（[Agent resume](./docs/agent-resume.md)）。Bootstrap 只在
+  有 Herdr 的機器上安裝它。
 - **Git hooks 與 CI。** 三道[本機 hook](./docs/git-hooks.md) 在這個 clone 裡執行。
   [`CI`](.github/workflows/ci.yml) workflow 在每個 pull request 上執行，它的四項檢查
   （Linux 與 macOS 上的測試、Skills 檢查、secret 掃描）在 `main` 上是必要的。

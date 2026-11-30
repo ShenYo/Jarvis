@@ -24,7 +24,7 @@
 # Result words, one at the start of each line so they can be grepped:
 #   ok          the check passed
 #   PROBLEM     the check failed; the lines after it name the fix
-#   skipped     not applicable here (Codex not installed; identity not configured: optional)
+#   skipped     not applicable here (Codex or Herdr not installed; identity not configured: optional)
 #   UNVERIFIED  could not be established by a static check, or passed with a warning; also a Skill name
 #               offered twice, which a static check cannot prove the agent shows twice, and which only a
 #               person can resolve (remove the vendored Skill, or disable a plugin)
@@ -295,9 +295,14 @@ else
   result skipped codex-guard "Codex is not set up ($codex_home does not exist)"
 fi
 
-check agent-resume "the resume files, the zshrc line and the agent hooks are installed" \
-  "bash $here/scripts/apply-agent-resume.sh   (Codex runs a new hook only after you trust it in /hooks)" plain \
-  bash "$here/scripts/apply-agent-resume.sh" --check
+# Agent resume works only in herdr-core terminals, so bootstrap installs it only where Herdr is.
+if [ -x "$HOME/.local/bin/herdr-core" ]; then
+  check agent-resume "the resume files, the zshrc line and the agent hooks are installed" \
+    "bash $here/scripts/apply-agent-resume.sh   (Codex runs a new hook only after you trust it in /hooks)" plain \
+    bash "$here/scripts/apply-agent-resume.sh" --check
+else
+  result skipped agent-resume "no Herdr on this machine ($HOME/.local/bin/herdr-core does not exist)"
+fi
 
 # A Skill name offered by two providers costs context twice and lets the wrong copy trigger. The name is the
 # `name:` of the SKILL.md frontmatter, else its directory name. Only what is on disk is read: personal Skills,

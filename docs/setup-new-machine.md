@@ -277,6 +277,13 @@ Check: `bash ~/.Jarvis/scripts/apply-agent-resume.sh --check` prints
 `already installed` and exits 0. `bootstrap.sh` runs this step before the
 guards, because the Claude Code guard keeps its own hook entries last.
 
+Skip this step on a machine without [Herdr](https://herdr.dev): agent resume
+acts only in herdr-core terminals, and its hooks would start Python on every
+agent event for nothing. `bootstrap.sh` skips it when
+`~/.local/bin/herdr-core` does not exist (`ok    Agent resume skipped: no
+Herdr on this machine`), and `doctor.sh` then reports `agent-resume` as `skipped`.
+Installed Herdr later? Run `bootstrap.sh` again.
+
 ## 5. Set up the agent identity
 
 Stage 3, optional.
@@ -434,7 +441,7 @@ stage a row belongs to; skip the rows of a stage you did not do.
 | `git -C ~/.Jarvis config --get core.hooksPath` | `.githooks` | 1 |
 | `bash ~/.Jarvis/scripts/apply-claude-guard.sh --check` | `already carry the guard` | 2 |
 | `bash ~/.Jarvis/scripts/apply-codex-guard.sh --check` | `already carry the guard`, then `trust: OK - Codex trusts the Jarvis guard entry` | 2 |
-| `bash ~/.Jarvis/scripts/apply-agent-resume.sh --check` | `already installed` | 2 |
+| `bash ~/.Jarvis/scripts/apply-agent-resume.sh --check` | `already installed` (only with Herdr) | 2 |
 | `bash ~/.Jarvis/scripts/apply-agent-identity.sh --check` | `state: applied`, `Next: nothing — the identity is already applied; a new Claude Code session uses it`, `all checks passed` | 3 only |
 | `bash ~/.Jarvis/scripts/apply-agent-identity.sh --check --codex` | `state: applied`, `Next: nothing — the identity is already applied; a new Codex session uses it`, `all checks passed` | 3 only |
 

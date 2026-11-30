@@ -66,6 +66,9 @@ sandbox() {
   cp "$repo/scripts/apply-agent-resume.sh" "$repo/scripts/doctor.sh" "$h/.Jarvis/scripts/"
 }
 
+# herdr: Herdr is installed in the sandbox (herdr-core where Herdr puts it), so agent resume applies.
+herdr() { mkdir -p "$h/.local/bin" && printf '#!/bin/sh\n' >"$h/.local/bin/herdr-core" && chmod +x "$h/.local/bin/herdr-core"; }
+
 # run <name> [args]: the script in that sandbox; sets $code and $log.
 run() {
   log="$root/$1.log"
@@ -102,6 +105,7 @@ expect "the Claude Code home was not created" test ! -e "$h/.claude"
 
 echo "== after the person step, stage 1 and 2 run and the script stops at Codex's trust"
 mkdir -p "$h/.claude" "$cx"      # the person installed and started Claude Code and Codex
+herdr                            # and Herdr
 run clean
 expect "stops with exit 3 at 'trust the guard in Codex'" stopped
 expect "the stop names the step" stopline 'trust the guard in Codex'
@@ -228,9 +232,25 @@ run hpglobal
 expect "the local value is .githooks" test "$(git -C "$h/.Jarvis" config --local --get core.hooksPath)" = .githooks
 expect "the run completes" test "$code" = 0
 
+echo "== without Herdr, agent resume is skipped and nothing of it is written"
+sandbox noherdr
+mkdir -p "$h/.claude" "$cx"
+run noherdr
+expect "the skip is reported with the reason" has '^ok    Agent resume skipped: no Herdr on this machine'
+expect "it was not applied" hasnot 'Agent resume: applied'
+expect "no resume files were installed" test ! -e "$h/.config/agent-resume"
+expect "the zshrc does not source it" bash -c "! grep -qs agent-resume '$h/.zshrc'"
+expect "no hook runs agent_resume.py" bash -c "! grep -qs agent_resume.py '$h/.claude/settings.json' '$cx/hooks.json'"
+expect "the guards were still applied" test -f "$h/.claude/hooks/claude-guard.py" -a -f "$cx/hooks/jarvis-guard.py"
+trust "$cx"
+run noherdr2
+expect "resuming completes with exit 0" test "$code" = 0
+expect "the skip is reported again" has '^ok    Agent resume skipped: no Herdr on this machine'
+
 echo "== stage order: no guard is applied or checked before the bridge has linked the Skills"
 sandbox order
 mkdir -p "$h/.claude" "$cx"
+herdr
 for g in apply-agent-resume apply-claude-guard apply-codex-guard; do
   mv "$h/.Jarvis/scripts/$g.sh" "$h/.Jarvis/scripts/$g.real.sh"
   {
