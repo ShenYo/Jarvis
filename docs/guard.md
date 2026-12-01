@@ -144,7 +144,7 @@ Unlike Codex, agy has no `/hooks` trust-hash step, and agy 1.5.20 fails closed o
 
 What this does not do (agy 1.5.20 / Antigravity IDE 2.36.0):
 
-- **IDE live enforcement is unverified** until the owner runs [the live check](#live-check) on their home directory (CLI `PreToolUse` blocking and fail-closed behaviour were verified in Phase 0; IDE shares `~/.gemini/config/hooks.json` by documentation and awaits live confirmation).
+- **Live enforcement was checked once, by hand.** The owner ran [the live check](#live-check) on 2026-11-30 in both `agy` CLI 1.5.20 and Antigravity IDE 2.36.0: every row matched, and the broken hook failed closed. No automated test runs agy itself, so rerun the check after an agy update.
 - **Only `run_command` is guarded.** agy's file-writing and file-editing tools are not checked, so they can edit `~/.gemini/config/hooks.json` or modify files without triggering this hook.
 - **Checkpoints are refused rather than prompted.** agy supports `ask`/`force_ask` in `hooks.json`, but `--agy` turns checkpoints into `deny` on purpose (matching Codex), so the agent states the exact command for the user to run.
 - **The agent-identity switch is not on agy yet** (Phase 5, [#16](https://github.com/ShenYo/Jarvis/issues/16)): `--agy` ignores `JARVIS_REQUIRE_AGENT_IDENTITY` and `~/.claude/agent-identity.require.json` so enabling the switch for Claude Code and Codex does not break agy before agy has an identity.
