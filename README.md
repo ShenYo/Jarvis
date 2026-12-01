@@ -19,7 +19,7 @@ upstream merges cleanly into it.
 
 Support: macOS and Claude Code first. Codex is pending; agy (CLI 1.5.18 and
 Antigravity IDE 2.24.0) has personal instructions and native Skills discovery
-(`~/.agents/skills/`), with guard and identity pending; Gemini CLI is out of
+(`~/.agents/skills/`), with identity pending; Gemini CLI is out of
 scope. Linux and Windows are not supported.
 
 ## What it solves

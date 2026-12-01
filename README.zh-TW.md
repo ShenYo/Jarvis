@@ -18,7 +18,7 @@ upstream 日後能乾淨地 merge 進來。
 
 支援範圍：優先支援 macOS 與 Claude Code。Codex 尚待支援；agy（CLI 1.5.18 與
 Antigravity IDE 2.24.0）已具備個人指示與原生 Skills 探索（`~/.agents/skills/`），
-guard 與 identity 尚待實作；Gemini CLI 不在支援範圍內。不支援 Linux 與 Windows。
+identity 尚待實作；Gemini CLI 不在支援範圍內。不支援 Linux 與 Windows。
 
 ## 它解決的問題
 
