@@ -9,6 +9,7 @@
 #                   and in the working tree (git status of .agents/skills is empty)
 #   claude-guard    apply-claude-guard.sh --check     the installed guard is the repo's
 #   codex-guard     apply-codex-guard.sh --check      same for Codex, and Codex trusts it
+#   agent-resume    apply-agent-resume.sh --check     the installed resume files, zshrc line and hooks are the repo's
 #   agy-guard       apply-agy-guard.sh --check        same for agy
 #   dup-skills      Skill names this machine offers Claude Code from more than one provider: personal
 #                   Skills, enabled plugins, and the Skills Anthropic syncs to ~/.claude (read from disk)
@@ -24,7 +25,7 @@
 # Result words, one at the start of each line so they can be grepped:
 #   ok          the check passed
 #   PROBLEM     the check failed; the lines after it name the fix
-#   skipped     not applicable here (Codex not installed; identity not configured: optional)
+#   skipped     not applicable here (Codex or Herdr not installed; identity not configured: optional)
 #   UNVERIFIED  could not be established by a static check, or passed with a warning; also a Skill name
 #               offered twice, which a static check cannot prove the agent shows twice, and which only a
 #               person can resolve (remove the vendored Skill, or disable a plugin)
@@ -57,7 +58,7 @@ esac
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd) || exit 2
 for f in sync-personal-skills.sh scripts/check-skill-lock.sh scripts/apply-claude-guard.sh \
-         scripts/apply-codex-guard.sh scripts/apply-agy-guard.sh scripts/apply-agent-identity.sh; do
+         scripts/apply-codex-guard.sh scripts/apply-agy-guard.sh scripts/apply-agent-identity.sh scripts/apply-agent-resume.sh; do
   [ -f "$here/$f" ] || { echo "doctor: $here/$f is missing" >&2; exit 2; }
 done
 
@@ -297,6 +298,17 @@ if [ -d "$codex_home" ]; then
     bash "$here/scripts/apply-codex-guard.sh" --check
 else
   result skipped codex-guard "Codex is not set up ($codex_home does not exist)"
+fi
+
+# Agent resume works only in herdr-core terminals, so bootstrap installs it only where Herdr is; Herdr is
+# found as bootstrap.sh finds it: herdr-core on PATH, else in ~/.local/bin.
+herdr_core=$(command -v herdr-core 2>/dev/null) || herdr_core="$HOME/.local/bin/herdr-core"
+if [ -x "$herdr_core" ]; then
+  check agent-resume "the resume files, the zshrc line and the agent hooks are installed" \
+    "bash $here/scripts/apply-agent-resume.sh   (Codex runs a new hook only after you trust it in /hooks)" plain \
+    bash "$here/scripts/apply-agent-resume.sh" --check
+else
+  result skipped agent-resume "no Herdr on this machine (no executable herdr-core on PATH or in $HOME/.local/bin)"
 fi
 
 if [ -d "$HOME/.gemini/config" ]; then

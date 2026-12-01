@@ -3,7 +3,7 @@
 # and a clear stop at each step only a person can do.
 #
 #   stage 1  instructions and Skills   Git hooks path, the bridge (sync-personal-skills.sh)
-#   stage 2  the guard                 apply-claude-guard.sh, apply-agy-guard.sh, apply-codex-guard.sh
+#   stage 2  the guard, agent resume   apply-agent-resume.sh (only with Herdr), apply-claude-guard.sh, apply-agy-guard.sh, apply-codex-guard.sh
 #   stage 3  agent identity            never done here: optional, and it needs a person (see the guide)
 #
 # Run it from the checkout, which must be ~/.Jarvis (the one command a person types first is the
@@ -171,6 +171,24 @@ fi
     "install $missing with your system's package manager" \
     "your own terminal; this script installs no system package" \
     "$worked"
+
+# Agent resume goes in before the guard: apply-claude-guard.sh keeps its own entries last in each hook
+# list, so a resume group appended after them would make its --check report drift. Codex's trust of the
+# resume hooks is never read or written here; the person gives it in /hooks (docs/agent-resume.md).
+# It resumes agents in herdr-core terminals only, so without Herdr it is not installed: its hooks would start
+# Python on every agent event for nothing. Herdr is found the way herdr-core finds itself: on PATH, else in
+# ~/.local/bin, where Herdr installs it.
+herdr_core=$(command -v herdr-core 2>/dev/null) || herdr_core="$HOME/.local/bin/herdr-core"
+if [ ! -x "$herdr_core" ]; then
+  ok "Agent resume skipped: no Herdr on this machine (no executable herdr-core on PATH or in $HOME/.local/bin)"
+elif bash "$here/scripts/apply-agent-resume.sh" --check >/dev/null 2>&1; then
+  ok "Agent resume is installed"
+else
+  run_quiet "Agent resume" bash "$here/scripts/apply-agent-resume.sh"
+  did "Agent resume: applied"
+  show_warnings
+  say "      it works in new shells and new agent sessions; Codex runs its hooks after you trust them in /hooks"
+fi
 
 if bash "$here/scripts/apply-claude-guard.sh" --check >/dev/null 2>&1; then
   ok "Claude Code guard is installed"
