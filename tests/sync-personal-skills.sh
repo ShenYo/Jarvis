@@ -302,6 +302,66 @@ else
   bad "agy: normal run relinks a dangling link (exit $code)" "$root/agy-clean.log"
 fi
 
+# --- Pruning stale bridge links when a canonical Skill is removed ------------
+# Remove one top-level Skill (beta) and one grouped Skill (grp/gamma).
+# --check must report DANGLING and remove nothing; a normal run must prune the
+# stale owned links in both tools and pass a follow-up --check.
+h=$(home prune-removed); run prune-removed
+rm -rf "$h/.Jarvis/.agents/skills/beta" "$h/.Jarvis/.agents/skills/grp"
+before=$(snap "$h"); runc prune-removed; after=$(snap "$h")
+if [ "$code" = 1 ] && [ "$before" = "$after" ] \
+   && grep -q '^DANGLING Claude Code: beta ' "$root/prune-removed.log" \
+   && grep -q '^DANGLING Codex: grp-gamma ' "$root/prune-removed.log"; then
+  ok "prune: --check reports stale links for removed Skills and removes nothing"
+else
+  bad "prune: --check reports stale links for removed Skills (exit $code)" "$root/prune-removed.log"
+fi
+
+run prune-removed
+if [ "$code" = 0 ] \
+   && [ ! -L "$h/.claude/skills/beta" ] && [ ! -L "$h/.claude/skills/grp-gamma" ] \
+   && [ ! -L "$h/.codex/skills/beta" ]  && [ ! -L "$h/.codex/skills/grp-gamma" ] \
+   && [ -L "$h/.claude/skills/alpha" ]  && [ -L "$h/.codex/skills/alpha" ] \
+   && grep -q '^pruned   Claude Code: beta ' "$root/prune-removed.log" \
+   && grep -q '^pruned   Codex: grp-gamma ' "$root/prune-removed.log"; then
+  ok "prune: normal run removes stale bridge links for removed Skills and exits 0"
+else
+  bad "prune: normal run removes stale bridge links for removed Skills (exit $code)" "$root/prune-removed.log"
+fi
+
+runc prune-removed
+if [ "$code" = 0 ] && grep -q '^checks passed:' "$root/prune-removed.log"; then
+  ok "prune: follow-up --check passes after stale links are pruned"
+else
+  bad "prune: follow-up --check passes after stale links are pruned (exit $code)" "$root/prune-removed.log"
+fi
+
+# An absolute owned target ($HOME/.agents/skills/<removed>) is also pruned.
+h=$(home prune-abs); run prune-abs
+ln -sfn "$h/.agents/skills/beta" "$h/.claude/skills/beta"
+rm -rf "$h/.Jarvis/.agents/skills/beta"
+run prune-abs
+if [ "$code" = 0 ] && [ ! -L "$h/.claude/skills/beta" ] && [ ! -L "$h/.codex/skills/beta" ]; then
+  ok "prune: removes stale bridge link with absolute ~/.agents/skills target"
+else
+  bad "prune: removes stale bridge link with absolute ~/.agents/skills target (exit $code)" "$root/prune-abs.log"
+fi
+
+# Foreign dangling links and ".." traversal escapes are NEVER pruned.
+h=$(home prune-foreign); run prune-foreign
+ln -s "$h/nowhere" "$h/.claude/skills/foreign"
+ln -s "../../.agents/skills/../../nowhere" "$h/.codex/skills/escape"
+run prune-foreign
+if [ "$code" = 1 ] \
+   && [ -L "$h/.claude/skills/foreign" ] && [ "$(readlink "$h/.claude/skills/foreign")" = "$h/nowhere" ] \
+   && [ -L "$h/.codex/skills/escape" ]   && [ "$(readlink "$h/.codex/skills/escape")" = "../../.agents/skills/../../nowhere" ] \
+   && grep -q '^DANGLING Claude Code: foreign ' "$root/prune-foreign.log" \
+   && grep -q '^DANGLING Codex: escape ' "$root/prune-foreign.log"; then
+  ok "prune: foreign dangling links and traversal escapes are reported and left untouched"
+else
+  bad "prune: foreign dangling links and traversal escapes left untouched (exit $code)" "$root/prune-foreign.log"
+fi
+
 echo
 if [ "$fails" -gt 0 ]; then echo "$fails of $total failed"; exit 1; fi
 echo "all $total passed"
