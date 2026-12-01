@@ -10,6 +10,12 @@ The reference for the agent identity: why it exists, the config file, the checks
 
 On GitHub, once for all machines, create or reuse the one machine account. Signed in as the owner of each repository, invite it as a collaborator with the Write role (an organization repository asks for the role; on a personal one a collaborator gets write by default), then accept the invitation signed in as the machine account.
 
+Renaming the account keeps its id, its keys and its repository access, but its
+login changes: update `login=` and the `email=` noreply address in the config
+file, then rerun the script (and `--codex`) so the settings carry the new
+values. This machine's account was renamed from `agent-claude-code` to
+`ShenYo-Coding-Agent` on 2026-12-01; the dated records below keep the old name.
+
 ## Why an agent identity
 
 On this machine agents act on GitHub as the owner, so the owner cannot approve
