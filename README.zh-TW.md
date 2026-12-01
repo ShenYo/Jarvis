@@ -17,8 +17,8 @@ canonical copy。
 upstream 日後能乾淨地 merge 進來。
 
 支援範圍：優先支援 macOS 與 Claude Code。Codex 尚待支援；agy（CLI 1.5.18 與
-Antigravity IDE 2.24.0）已具備個人指示與原生 Skills 探索（`~/.agents/skills/`），
-guard 與 identity 尚待實作；Gemini CLI 不在支援範圍內。不支援 Linux 與 Windows。
+Antigravity IDE 2.24.0）已具備個人指示、原生 Skills 探索（`~/.agents/skills/`）與 guard，
+identity 尚待實作；Gemini CLI 不在支援範圍內。不支援 Linux 與 Windows。
 
 ## 它解決的問題
 
@@ -70,6 +70,9 @@ runner 或別人的筆電上沒有這個 repository 的副本。因此專案所�
   人工審核的關卡詢問，包括可能帶出 tag 的 push 之前。
 - **Codex guard。** 同一個 guard 以 user-level 的 Codex hook 執行；因為 Codex 無法詢問，
   Claude Code 會詢問的地方，它一律拒絕（[Codex](./docs/guard.md#codex)）。
+- **agy guard。** 同一個 guard 以 user-level 的 agy hook 在 `run_command` 上執行，Claude Code
+  會詢問的地方，它一律拒絕；owner 已於 2026-11-30 在 agy CLI 1.5.20 與 Antigravity IDE 2.36.0
+  完成 live 驗證（[agy](./docs/guard.md#agy)）。
 - **Agent resume。** 重開機或 herdr-core 重啟之後，agent（Claude Code、Codex、agy）
   遺失的 terminal 會自己接回那個 agent 的 session；如果它在 turn 中途被切斷，會帶著
   `[auto-resume]` prompt 接回（[Agent resume](./docs/agent-resume.md)）。Bootstrap 只在
@@ -89,7 +92,6 @@ runner 或別人的筆電上沒有這個 repository 的副本。因此專案所�
 
 待辦：
 
-- agy guard 的 live 驗證（CLI 1.5.18 與 IDE 2.24.0）。
 - agy 的 agent 身分：[#16](https://github.com/ShenYo/Jarvis/issues/16)。
 - Codex Skill Phase B 整體上仍屬 **UNVERIFIED**；不要從個別探測或 bridge entries 推論
   已經完成。
@@ -147,7 +149,7 @@ Codex。接下來是 guard 與 agent identity；[在新機器上設定](./docs/s
 | [在新機器上設定](./docs/setup-new-machine.zh-TW.md) | 第一次在一台機器上安裝 Jarvis：每一步依序進行，並附檢查。 |
 | [讓機器保持最新](./docs/keep-machine-current.zh-TW.md) | Jarvis 有變動，已經導入的機器要跟上：列出各種情境，以及每個情境的步驟。 |
 | [Architecture](./docs/architecture.md) | 想了解版面配置與 symlink 鏈如何運作、哪些內容由 CLI 管理，以及 bridge 不能證明什麼。 |
-| [Guard](./docs/guard.md) | 想知道 Claude Code 與 Codex 的 guard 拒絕什麼，或要打開 agent-identity 開關。 |
+| [Guard](./docs/guard.md) | 想知道 Claude Code、Codex 與 agy 的 guard 拒絕什麼，或要打開 agent-identity 開關。 |
 | [Agent resume](./docs/agent-resume.md) | 想知道重開機後遺失的 agent session 如何接回、它安裝了什麼，或如何移除。 |
 | [Agent identity](./docs/agent-identity.md) | 需要 agent 的 GitHub 帳號的參考資料：建立、設定檔、檢查、Codex 與已知限制。 |
 | [Maintenance](./docs/maintenance.md) | 新增、更新、移除或驗證 Skill，或 bridge 出了問題。 |

@@ -18,8 +18,8 @@ says what to change. A fork is a one-time snapshot, and there is no promise that
 upstream merges cleanly into it.
 
 Support: macOS and Claude Code first. Codex is pending; agy (CLI 1.5.18 and
-Antigravity IDE 2.24.0) has personal instructions and native Skills discovery
-(`~/.agents/skills/`), with guard and identity pending; Gemini CLI is out of
+Antigravity IDE 2.24.0) has personal instructions, native Skills discovery
+(`~/.agents/skills/`) and the guard, with identity pending; Gemini CLI is out of
 scope. Linux and Windows are not supported.
 
 ## What it solves
@@ -81,6 +81,9 @@ In place:
   checkpoints, including before a push that may carry a tag.
 - **Codex guard.** The same guard runs as a user-level Codex hook, refusing
   where Claude Code would ask, because Codex cannot ask ([Codex](./docs/guard.md#codex)).
+- **agy guard.** The same guard runs as a user-level agy hook on `run_command`,
+  refusing where Claude Code would ask; the owner live-checked it on 2026-11-30
+  in agy CLI 1.5.20 and Antigravity IDE 2.36.0 ([agy](./docs/guard.md#agy)).
 - **Agent resume.** After a reboot or a herdr-core restart, a terminal whose
   agent (Claude Code, Codex, agy) was lost resumes that agent's session by
   itself, with an `[auto-resume]` prompt when it was cut off mid-turn
@@ -104,7 +107,6 @@ In place:
 
 Pending:
 
-- Live check of the agy guard (CLI 1.5.18 and IDE 2.24.0).
 - Agent identity for agy: [#16](https://github.com/ShenYo/Jarvis/issues/16).
 - Codex Skill Phase B as a whole remains **UNVERIFIED**; do not infer
   completion from individual probes or bridge entries.
@@ -167,7 +169,7 @@ step in order, with a check after each.
 | [Setting up a new machine](./docs/setup-new-machine.md) | You are installing Jarvis on a machine for the first time: every step in order, with its check. |
 | [Keeping a machine current](./docs/keep-machine-current.md) | Jarvis has changed and a machine that already has it should catch up: the situations, and the steps for each. |
 | [Architecture](./docs/architecture.md) | You want to know how the layout and the symlink chain work, what is CLI-managed, and what the bridge does not prove. |
-| [Guard](./docs/guard.md) | You want to know what the Claude Code and Codex guards refuse, or to turn the agent-identity switch on. |
+| [Guard](./docs/guard.md) | You want to know what the Claude Code, Codex and agy guards refuse, or to turn the agent-identity switch on. |
 | [Agent resume](./docs/agent-resume.md) | You want to know how a lost agent session resumes after a reboot, what it installs, or how to remove it. |
 | [Agent identity](./docs/agent-identity.md) | You need the reference for the agent's GitHub account: creating it, the config file, the checks, Codex and the known limits. |
 | [Maintenance](./docs/maintenance.md) | You are adding, updating, removing or verifying a Skill, or the bridge misbehaves. |
