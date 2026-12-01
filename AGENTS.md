@@ -38,26 +38,6 @@ here, has no lock entry, and is named in
   canonical copy and the lock entry but not the bridge, so a Skill it installs
   stays invisible until the bridge runs.
 
-## Two vendored Skills replace a project's own guards
-
-Both are upstream's and stay as they are. Before running either in a project,
-look at what that project already has.
-
-**`setup-pre-commit`** runs `npx husky init`, which sets `core.hooksPath` to
-`.husky/_`. In a project whose `core.hooksPath` already points at its own hooks
-(`git config --get core.hooksPath`), those hooks then stop running: the secret
-scan, the message check and the push rules, with no warning and no sign in a
-commit that succeeds. Do not run it there.
-
-**`git-guardrails-claude-code`** writes a `PreToolUse` hook with
-`matcher: "Bash"` into the project's `.claude/settings.json`. Hook sources
-merge, and a block is a veto no source can lift, so it breaks nothing outright.
-But it sets no `onFailure`, so it fails *open*, and it blocks `git push`
-unconditionally, which contradicts the rule that pushing a non-default branch
-is the agent's own call. On this machine the
-[Claude Code guard](./docs/guard.md#claude-code-guard) already covers what it
-offers. Run it only where a project wants its own copy of that guard.
-
 ## The Git hooks are this repository's own
 
 `.githooks/` holds three hooks maintained here, independently of Friday's. To
