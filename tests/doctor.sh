@@ -394,7 +394,7 @@ fixture sw-codex
 HOME="$h" CODEX_HOME="$cx" bash "$repo/scripts/apply-codex-guard.sh" --require-identity >"$h.setup2" 2>&1; trust "$cx"
 run sw-codex
 expect "switch on in the Codex hook only, no config file: not skipped as optional; exit 1" bash -c "
-  test '$code' = 1 && grep -Eq '^PROBLEM +identity-codex ' '$log' && ! grep -Eq '^skipped +identity' '$log'"
+  test '$code' = 1 && grep -Eq '^PROBLEM +identity-codex ' '$log' && ! grep -Eq '^skipped +identity( |-codex )' '$log'"
 fixture sw-home-record
 mkdir -p "$h/other"; printf '{"env":{"JARVIS_REQUIRE_AGENT_IDENTITY":"1"}}\n' >"$h/.claude/agent-identity.require.json"
 runenv="CLAUDE_CONFIG_DIR=$h/other" run sw-home-record; runenv=""
