@@ -2715,19 +2715,19 @@ check "agy wrapper: exported unset function cannot keep GH_TOKEN alive" bash -c 
 mkdir -p "$dir/copy-bin" "$dir/link-bin"
 cp "$awrap" "$dir/copy-bin/agy"; chmod 700 "$dir/copy-bin/agy"
 ln -s "$awrap" "$dir/link-bin/agy"
-wrap_loop=$(perl -e 'alarm 5; exec @ARGV' env -i HOME="$home" \
+wrap_loop=$("$det_py" -I "$root/detach.py" 5 env -i HOME="$home" \
   PATH="$dir/link-bin:$dir/copy-bin:$agy_dir/bin:$home/.local/bin:/usr/bin:/bin" \
   FAKE_AGY_RC=42 "$awrap" ok); wrc=$?
 check "agy wrapper: skips wrapper copies and symlinks on PATH without exec loop (W1/W2)" bash -c "test '$wrc' = 42 && printf '%s\n' \"\$1\" | grep -qxF 'ARG:[ok]'" _ "$wrap_loop"
 
 # empty PATH falls back to ~/.local/bin/agy (also verifies bash 3.2 set -u with empty PATH)
-wrap_empty=$(perl -e 'alarm 5; exec @ARGV' env -i HOME="$home" PATH="" FAKE_AGY_RC=42 "$awrap" fallback); wrc=$?
+wrap_empty=$("$det_py" -I "$root/detach.py" 5 env -i HOME="$home" PATH="" FAKE_AGY_RC=42 "$awrap" fallback); wrc=$?
 check "agy wrapper: empty PATH falls back to ~/.local/bin/agy" bash -c "test '$wrc' = 42 && printf '%s\n' \"\$1\" | grep -qxF 'ARG:[fallback]'" _ "$wrap_empty"
 
 # ~/.local/bin/agy fallback skips a managed wrapper (symlink or copy) and exits 127 when no real agy exists (W7/W9)
 cp "$home/.local/bin/agy" "$dir/real-agy.bak"
 ln -sf "$awrap" "$home/.local/bin/agy"
-wrap_fb=$(perl -e 'alarm 5; exec @ARGV' env -i HOME="$home" PATH="$agy_dir/bin:/usr/bin:/bin" "$awrap" 2>&1); wrc=$?
+wrap_fb=$("$det_py" -I "$root/detach.py" 5 env -i HOME="$home" PATH="$agy_dir/bin:/usr/bin:/bin" "$awrap" 2>&1); wrc=$?
 check "agy wrapper: ~/.local/bin/agy symlink to wrapper is skipped and exits 127 (W7)" bash -c "test '$wrc' = 127 && printf '%s\n' \"\$1\" | grep -q 'could not find the real agy binary'" _ "$wrap_fb"
 rm -f "$home/.local/bin/agy"
 wrap_miss=$(env -i HOME="$home" PATH="$agy_dir/bin:/usr/bin:/bin" "$awrap" 2>&1); wrc=$?
