@@ -65,7 +65,7 @@ codex_ssh_key=~/.ssh/codex_key
 CFG
 chmod 600 "$IDENT"
 for k in agent_key codex_key; do
-  put "$H/.ssh/$k" "FAKE PRIVATE KEY"; chmod 600 "$H/.ssh/$k"; put "$H/.ssh/$k.pub" "ssh-ed25519 AAAAFAKE bot-agent"
+  put "$H/.ssh/$k" "FAKE PRIVATE KEY"; chmod 600 "$H/.ssh/$k"; put "$H/.ssh/$k.pub" "ssh-ed25519 AAAAFAKE_${k} bot-agent"
 done
 st="$H/stub"
 put "$st/ssh.out" "Hi bot-agent! You've successfully authenticated, but GitHub does not provide shell access."; put "$st/ssh.rc" 1

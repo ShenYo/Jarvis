@@ -130,7 +130,7 @@ CFG
   chmod 600 "$identity"
   for k in agent_key codex_key; do
     put "$h/.ssh/$k" "FAKE PRIVATE KEY"; chmod 600 "$h/.ssh/$k"
-    put "$h/.ssh/$k.pub" "ssh-ed25519 AAAAFAKE bot-agent"
+    put "$h/.ssh/$k.pub" "ssh-ed25519 AAAAFAKE_${k} bot-agent"
   done
   put "$st/ssh.out" "Hi bot-agent! You've successfully authenticated, but GitHub does not provide shell access."; put "$st/ssh.rc" 1
   put "$st/gh-agent/auth_status.out" $'github.com\n  \xe2\x9c\x93 Logged in to github.com account bot-agent (keyring)\n  - Active account: true'
@@ -746,7 +746,7 @@ HOME="$h" CODEX_HOME="$cx" bash "$repo/sync-personal-skills.sh" >>"$h.setup" 2>&
 HOME="$h" CODEX_HOME="$cx" bash "$repo/scripts/apply-agy-guard.sh" >>"$h.setup" 2>&1
 printf 'agy_ssh_key=~/.ssh/agy_key\n' >>"$identity"
 put "$h/.ssh/agy_key" "FAKE AGY KEY"; chmod 600 "$h/.ssh/agy_key"
-put "$h/.ssh/agy_key.pub" "ssh-ed25519 AAAAFAKE bot-agent"
+put "$h/.ssh/agy_key.pub" "ssh-ed25519 AAAAFAKE_agy_key bot-agent"
 HOME="$h" CODEX_HOME="$cx" JARVIS_AGENT_IDENTITY_FILE="$identity" STUB_DIR="$stubdir" PATH="$runpath" \
   bash "$repo/scripts/apply-agent-identity.sh" --agy >>"$h.setup" 2>&1 </dev/null
 runpath="$h/.gemini/config/bin:$idpath"

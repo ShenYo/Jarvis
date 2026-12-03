@@ -399,7 +399,7 @@ load_config() { # parse and validate; prints the problems
     if [ "$line_codex_ssh_key" = 0 ]; then
       say MISSING "config key codex_ssh_key (required for --codex) is not in $cfg_file"
       fix "append Codex's key to $cfg_file: printf '%s\\n' $(shq "codex_ssh_key=~/.ssh/id_ed25519_agent_codex_$(host_tag)") >>$(q "$cfg_file")   (or: bash $self --setup --codex)"
-    elif [ "$valid_codex_ssh_key" = 1 ] && [ "$valid_ssh_key" = 1 ] && same_file "$(expand_path "$cfg_codex_ssh_key")" "$(expand_path "$cfg_ssh_key")"; then
+    elif [ "$valid_codex_ssh_key" = 1 ] && [ "$valid_ssh_key" = 1 ] && same_key "$(expand_path "$cfg_codex_ssh_key")" "$(expand_path "$cfg_ssh_key")"; then
       valid_codex_ssh_key=0
       say WRONG "config line $line_codex_ssh_key: codex_ssh_key=$cfg_codex_ssh_key is the same key as ssh_key=$cfg_ssh_key (line $line_ssh_key); Codex's key must be its own, so it can be revoked alone"
       fix "edit line $line_codex_ssh_key of $cfg_file: give codex_ssh_key another path, for example ~/.ssh/id_ed25519_agent_codex_$(host_tag)"
@@ -411,11 +411,11 @@ load_config() { # parse and validate; prints the problems
     if [ "$line_agy_ssh_key" = 0 ]; then
       say MISSING "config key agy_ssh_key (required for --agy) is not in $cfg_file"
       fix "append agy's key to $cfg_file: printf '%s\\n' 'agy_ssh_key=~/.ssh/agy_ed25519' >>$(q "$cfg_file")   (or: bash $self --setup --agy)"
-    elif [ "$valid_agy_ssh_key" = 1 ] && [ "$valid_ssh_key" = 1 ] && same_file "$(expand_path "$cfg_agy_ssh_key")" "$(expand_path "$cfg_ssh_key")"; then
+    elif [ "$valid_agy_ssh_key" = 1 ] && [ "$valid_ssh_key" = 1 ] && same_key "$(expand_path "$cfg_agy_ssh_key")" "$(expand_path "$cfg_ssh_key")"; then
       valid_agy_ssh_key=0
       say WRONG "config line $line_agy_ssh_key: agy_ssh_key=$cfg_agy_ssh_key is the same key as ssh_key=$cfg_ssh_key (line $line_ssh_key); agy's key must be its own, so it can be revoked alone"
       fix "edit line $line_agy_ssh_key of $cfg_file: give agy_ssh_key another path, for example ~/.ssh/agy_ed25519"
-    elif [ "$valid_agy_ssh_key" = 1 ] && [ "$line_codex_ssh_key" != 0 ] && [ "$valid_codex_ssh_key" = 1 ] && same_file "$(expand_path "$cfg_agy_ssh_key")" "$(expand_path "$cfg_codex_ssh_key")"; then
+    elif [ "$valid_agy_ssh_key" = 1 ] && [ "$line_codex_ssh_key" != 0 ] && [ "$valid_codex_ssh_key" = 1 ] && same_key "$(expand_path "$cfg_agy_ssh_key")" "$(expand_path "$cfg_codex_ssh_key")"; then
       valid_agy_ssh_key=0
       say WRONG "config line $line_agy_ssh_key: agy_ssh_key=$cfg_agy_ssh_key is the same key as codex_ssh_key=$cfg_codex_ssh_key (line $line_codex_ssh_key); agy's key must be its own, so it can be revoked alone"
       fix "edit line $line_agy_ssh_key of $cfg_file: give agy_ssh_key another path, for example ~/.ssh/agy_ed25519"
@@ -521,6 +521,14 @@ cfg_author() {
 same_file() { # two expanded paths: equal as text, or the same file on disk
   [ "$1" = "$2" ] && return 0
   [ -e "$1" ] && [ -e "$2" ] && [ "$1" -ef "$2" ]
+}
+same_key() { # two expanded key paths: same file on disk, or same public key blob in <key>.pub
+  same_file "$1" "$2" && return 0
+  [ -f "$1.pub" ] && [ -r "$1.pub" ] && [ -f "$2.pub" ] && [ -r "$2.pub" ] || return 1
+  local k1 k2
+  k1=$(awk 'NF >= 2 && $1 !~ /^#/ { print $2; exit }' "$1.pub" 2>/dev/null)
+  k2=$(awk 'NF >= 2 && $1 !~ /^#/ { print $2; exit }' "$2.pub" 2>/dev/null)
+  [ -n "$k1" ] && [ "$k1" = "$k2" ]
 }
 host_tag() { (hostname -s 2>/dev/null || hostname 2>/dev/null || echo host) | head -n 1 | tr -c 'A-Za-z0-9_\n-' '_'; }
 
@@ -2002,6 +2010,7 @@ fi
 
 unset GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN GH_HOST GIT_CONFIG_PARAMETERS
 unset GIT_CONFIG_COUNT GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE
 for _v in \$(compgen -v GIT_CONFIG_KEY_ 2>/dev/null || true) \$(compgen -v GIT_CONFIG_VALUE_ 2>/dev/null || true); do
   unset "\$_v"
 done
@@ -2139,7 +2148,12 @@ chk_agy_git() {
   build_agy_want
   local gitenv=() kv r list fetch push want_url origins form
   while IFS= read -r kv; do gitenv+=("$kv"); done < <(jq -r 'to_entries[] | "\(.key)=\(.value)"' <<<"$awant")
-  agy_git() { env -u GIT_CONFIG_PARAMETERS "${gitenv[@]}" env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git "$@"; }
+  agy_git() {
+    env -u GIT_CONFIG_PARAMETERS -u GIT_CONFIG_GLOBAL -u GIT_CONFIG_SYSTEM \
+      -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE \
+      -u GIT_OBJECT_DIRECTORY -u GIT_ALTERNATE_OBJECT_DIRECTORIES -u GIT_NAMESPACE \
+      "${gitenv[@]}" git "$@"
+  }
   gitc init -q --bare "$agy_tmp/r.git" 2>/dev/null || { say WRONG "git could not create a scratch repository in $agy_tmp"; fix "check that git works and $agy_tmp is writable"; return; }
   gitc -C "$agy_tmp/r.git" remote add origin https://github.com/placeholder/placeholder.git 2>/dev/null
   list=$(printf '%s' "$cfg_repos" | tr ',' '\n')
@@ -2172,26 +2186,39 @@ do_apply_agy() {
     echo "apply-agent-identity: $agy_wrapper already carries the agent identity"
     return 0
   fi
-  local tmp_rec="" tmp_wrap=""
+  local tmp_rec="" tmp_wrap="" wrote_rec=0
   if [ "$aplan_rec" != none ]; then
-    mkdir -p "$agy_home"
-    tmp_rec=$(mktemp "$agy_record.XXXXXX") || die "cannot create a temporary file beside $agy_record"
+    mkdir -p "$agy_home" || die "cannot create $agy_home; nothing was written"
+    tmp_rec=$(mktemp "$agy_record.XXXXXX") || die "cannot create a temporary file beside $agy_record; nothing was written"
     tmpfiles="$tmpfiles
 $tmp_rec"
-    jq . <<<"$anew_record" >"$tmp_rec"
-    chmod 600 "$tmp_rec"
+    jq . <<<"$anew_record" >"$tmp_rec" || die "cannot write temporary record $tmp_rec; nothing was written"
+    chmod 600 "$tmp_rec" || die "cannot set mode 600 on $tmp_rec; nothing was written"
   fi
   if [ "$aplan_wrap" != none ]; then
-    mkdir -p -m 700 "$(dirname "$agy_wrapper")"
-    tmp_wrap=$(mktemp "$agy_wrapper.XXXXXX") || die "cannot create a temporary file beside $agy_wrapper"
+    mkdir -p -m 700 "$(dirname "$agy_wrapper")" || die "cannot create $(dirname "$agy_wrapper"); nothing was written"
+    tmp_wrap=$(mktemp "$agy_wrapper.XXXXXX") || die "cannot create a temporary file beside $agy_wrapper; nothing was written"
     tmpfiles="$tmpfiles
 $tmp_wrap"
-    printf '%s' "$awrapper_content" >"$tmp_wrap"
-    chmod 700 "$tmp_wrap"
+    printf '%s' "$awrapper_content" >"$tmp_wrap" || die "cannot write temporary wrapper $tmp_wrap; nothing was written"
+    chmod 700 "$tmp_wrap" || die "cannot set mode 700 on $tmp_wrap; nothing was written"
   fi
   # Record first, wrapper second, so a partial write never leaves an unrecorded wrapper.
-  if [ -n "$tmp_rec" ]; then mv "$tmp_rec" "$agy_record"; fi
-  if [ -n "$tmp_wrap" ]; then mv "$tmp_wrap" "$agy_wrapper"; fi
+  if [ -n "$tmp_rec" ]; then
+    if ! mv "$tmp_rec" "$agy_record"; then
+      die "failed to move record to $agy_record; nothing was written ($agy_record and $agy_wrapper were not updated)"
+    fi
+    wrote_rec=1
+  fi
+  if [ -n "$tmp_wrap" ]; then
+    if ! mv "$tmp_wrap" "$agy_wrapper"; then
+      if [ "$wrote_rec" = 1 ]; then
+        die "failed to move wrapper to $agy_wrapper; $agy_record was written, but $agy_wrapper was not written"
+      else
+        die "failed to move wrapper to $agy_wrapper; $agy_wrapper was not written"
+      fi
+    fi
+  fi
   echo "apply-agent-identity: wrote $agy_wrapper (mode 700) and $agy_record (mode 600)"
   echo "apply-agent-identity: prepend $(dirname "$agy_wrapper") to PATH in your shell rc (this script never edits rc files), or invoke $agy_wrapper directly."
   echo "apply-agent-identity: Antigravity IDE stays on the owner's identity."
@@ -2211,9 +2238,18 @@ do_unapply_agy() {
   fi
   local recw recsha
   recw=$(jq -r '.wrapper' <<<"$arec_json"); recsha=$(jq -r '.wrapper_sha256' <<<"$arec_json")
+  if [ "$recw" != "$agy_wrapper" ]; then
+    say WRONG "the record names the wrapper $recw, not $agy_wrapper; refusing to remove it"
+    fix "run with the same AGY_CONFIG_DIR as the apply, or inspect $(q "$agy_record") by hand; nothing was changed"
+    return 1
+  fi
   if [ -e "$recw" ] || [ -L "$recw" ]; then
     if [ -f "$recw" ] && [ ! -L "$recw" ] && [ "$(file_sha256 "$recw" 2>/dev/null)" = "$recsha" ]; then
-      rm -f "$recw"
+      if ! rm -f "$recw" || [ -e "$recw" ] || [ -L "$recw" ]; then
+        say WRONG "could not remove $recw; keeping $agy_record"
+        fix "make $(dirname "$recw") writable, then re-run --unapply --agy"
+        return 1
+      fi
       echo "apply-agent-identity: removed $recw"
     else
       say WRONG "CONFLICT: $recw was changed since this script wrote it (sha256 differs from the record); refusing to remove it"
@@ -2848,7 +2884,7 @@ pause() { # message
 
 validate_codex_key() { # a path for Codex's key: valid, and not the Claude key
   validate_path "$1" || return 1
-  if same_file "$(expand_path "$1")" "$(expand_path "$cfg_ssh_key")"; then
+  if same_key "$(expand_path "$1")" "$(expand_path "$cfg_ssh_key")"; then
     echo "is the same key as ssh_key=$cfg_ssh_key; Codex's key must be its own, so it can be revoked alone"
     return 1
   fi
@@ -2857,11 +2893,11 @@ validate_codex_key() { # a path for Codex's key: valid, and not the Claude key
 
 validate_agy_key() { # a path for agy's key: valid, and not Claude's or Codex's key
   validate_path "$1" || return 1
-  if same_file "$(expand_path "$1")" "$(expand_path "$cfg_ssh_key")"; then
+  if same_key "$(expand_path "$1")" "$(expand_path "$cfg_ssh_key")"; then
     echo "is the same key as ssh_key=$cfg_ssh_key; agy's key must be its own, so it can be revoked alone"
     return 1
   fi
-  if [ -n "${cfg_codex_ssh_key:-}" ] && same_file "$(expand_path "$1")" "$(expand_path "$cfg_codex_ssh_key")"; then
+  if [ -n "${cfg_codex_ssh_key:-}" ] && same_key "$(expand_path "$1")" "$(expand_path "$cfg_codex_ssh_key")"; then
     echo "is the same key as codex_ssh_key=$cfg_codex_ssh_key; agy's key must be its own, so it can be revoked alone"
     return 1
   fi
