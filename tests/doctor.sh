@@ -17,7 +17,7 @@ set -uo pipefail
 for v in $(compgen -e | grep -E '^(GIT_CONFIG_|GIT_AUTHOR_|GIT_COMMITTER_)'); do unset "$v"; done
 unset GIT_SSH_COMMAND GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GH_CONFIG_DIR GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN \
   GITHUB_ENTERPRISE_TOKEN GH_HOST JARVIS_AGENT_IDENTITY JARVIS_REQUIRE_AGENT_IDENTITY CODEX_HOME CLAUDE_CONFIG_DIR \
-  XDG_CONFIG_HOME JARVIS_AGENT_IDENTITY_FILE ZDOTDIR AGENT_RESUME_HOME
+  XDG_CONFIG_HOME JARVIS_AGENT_IDENTITY_FILE
 
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 doctor="${DOCTOR:-$repo/scripts/doctor.sh}"
@@ -31,9 +31,6 @@ for t in ssh gh; do
   printf '#!/bin/sh\necho "%s $*" >>"%s/net.log"\nexit 1\n' "$t" "$root" >"$root/bin/$t"
   chmod +x "$root/bin/$t"
 done
-# Herdr on this machine must not reach the sandboxes: a PATH folder holding herdr-core is left out, so a
-# case has Herdr only when it puts herdr-core there itself (bootstrap.sh and doctor.sh look on PATH too).
-PATH=$(IFS=:; for d in $PATH; do [ -e "$d/herdr-core" ] || printf '%s:' "$d"; done); PATH=${PATH%:}
 export PATH="$root/bin:$PATH"
 
 fails=0
@@ -67,12 +64,7 @@ fixture() {
   mkdir -p "$h"
   ln -s "$repo" "$h/.Jarvis"
   [ "${2:-}" = nocodex ] || mkdir -p "$cx"
-  # Herdr is installed (herdr-core where Herdr puts it), so the agent-resume check runs.
-  mkdir -p "$h/.local/bin"; printf '#!/bin/sh\n' >"$h/.local/bin/herdr-core"; chmod +x "$h/.local/bin/herdr-core"
   HOME="$h" CODEX_HOME="$cx" bash "$repo/sync-personal-skills.sh" >"$root/$1.setup" 2>&1 || { echo "fixture $1: bridge failed"; sed 's/^/  /' "$root/$1.setup"; }
-  # Resume first: the guard's merge puts its own entries last in a list, so a resume group appended after
-  # them would make apply-claude-guard.sh --check report drift.
-  HOME="$h" CODEX_HOME="$cx" bash "$repo/scripts/apply-agent-resume.sh" >>"$root/$1.setup" 2>&1 || echo "fixture $1: agent resume failed"
   HOME="$h" CODEX_HOME="$cx" bash "$repo/scripts/apply-claude-guard.sh" >>"$root/$1.setup" 2>&1 || echo "fixture $1: claude guard failed"
   if [ -d "$cx" ]; then
     HOME="$h" CODEX_HOME="$cx" bash "$repo/scripts/apply-codex-guard.sh" >>"$root/$1.setup" 2>&1 || echo "fixture $1: codex guard failed"
@@ -165,37 +157,11 @@ clear_ident() { identity="" stubdir="" runpath=""; }
 fixture good; run good
 expect "correct setup: exit 0" test "$code" = 0
 expect "correct setup: every check is ok, identity optional" bash -c "
-  for c in bridge skill-lock claude-guard codex-guard agent-resume; do grep -Eq \"^ok +\$c \" '$log' || exit 1; done
+  for c in bridge skill-lock claude-guard codex-guard; do grep -Eq \"^ok +\$c \" '$log' || exit 1; done
   grep -Eq '^skipped +identity .*not configured \\(optional\\)' '$log' && ! grep -q '^PROBLEM' '$log'"
 expect "correct setup: live callback is UNVERIFIED" live
 expect "correct setup: the last line is a summary with a next step" bash -c "tail -1 '$log' | grep -q '^doctor: no problem found.*Next:'"
 expect "correct setup: no network call was made" test ! -e "$root/net.log"
-
-# --- agent resume ------------------------------------------------------------
-# A stale installed copy of the resume runtime is a PROBLEM that names the installer, and the other checks still ran.
-fixture resume-stale
-printf '# drift\n' >>"$h/.config/agent-resume/agent_resume.py"
-run resume-stale
-expect "stale agent resume: exit 1, PROBLEM naming apply-agent-resume.sh, the guards still ok" bash -c "
-  test '$code' = 1 && grep -Eq '^PROBLEM +agent-resume ' '$log' && grep -Eq 'fix: bash .*apply-agent-resume.sh' '$log' &&
-  grep -Eq '^ok +claude-guard ' '$log' && grep -Eq '^ok +codex-guard ' '$log'"
-expect "stale agent resume: doctor wrote nothing (the drift is still there)" bash -c "tail -1 '$h/.config/agent-resume/agent_resume.py' | grep -q '^# drift'"
-# Not installed at all: a machine with the guards but no resume says so.
-fixture resume-absent
-rm -f "$h/.config/agent-resume/agent_resume.py" "$h/.config/agent-resume/agent-resume.zsh"
-run resume-absent
-expect "agent resume not installed: exit 1 and PROBLEM" bash -c "test '$code' = 1 && grep -Eq '^PROBLEM +agent-resume ' '$log'"
-# Without Herdr it is not applicable: with its files absent, skipped, not a PROBLEM. A herdr-core that is
-# there but not executable is no Herdr.
-chmod -x "$h/.local/bin/herdr-core"
-run resume-noherdr
-expect "no Herdr, resume absent: agent-resume skipped naming Herdr, exit 0" bash -c "
-  test '$code' = 0 && grep -Eq '^skipped +agent-resume .*no Herdr on this machine' '$log' && ! grep -q '^PROBLEM' '$log'"
-# herdr-core on PATH only (installed with HC_INSTALL_DIR elsewhere) is Herdr: the check runs.
-rm -f "$h/.local/bin/herdr-core"
-mkdir -p "$root/herdr-path"; printf '#!/bin/sh\n' >"$root/herdr-path/herdr-core"; chmod +x "$root/herdr-path/herdr-core"
-runpath="$root/herdr-path:$PATH" run resume-herdrpath
-expect "herdr-core on PATH only: agent-resume is checked (PROBLEM: not installed)" bash -c "grep -Eq '^PROBLEM +agent-resume ' '$log'"
 
 # --- not installed, and partial ----------------------------------------------
 h="$root/empty"; cx="$h/.codex"; mkdir -p "$h"
@@ -485,8 +451,7 @@ fixture cannot-run
 printf 'this is not json\n' >"$h/.claude/settings.json"
 run cannot-run
 expect "a check that exits 2 (settings.json is not JSON): doctor exits 2 and names the check" bash -c "
-  test '$code' = 2 && grep -Eq '^ERROR +claude-guard ' '$log' && grep -Eq '^ERROR +agent-resume ' '$log' &&
-  tail -1 '$log' | grep -q 'could not run 2 check(s) (first: claude-guard)'"
+  test '$code' = 2 && grep -Eq '^ERROR +claude-guard ' '$log' && tail -1 '$log' | grep -q 'could not run 1 check(s) (first: claude-guard)'"
 expect "a check that exits 2: the other checks still ran" bash -c "grep -Eq '^ok +bridge ' '$log' && grep -Eq '^UNVERIFIED +live-callback ' '$log'"
 
 # --- a Skill changed in the working tree -------------------------------------
@@ -495,8 +460,7 @@ expect "a check that exits 2: the other checks still ran" bash -c "grep -Eq '^ok
 scratch="$root/lockrepo"
 mkdir -p "$scratch/scripts" "$scratch/.agents/skills"
 cp "$repo/scripts/doctor.sh" "$repo/scripts/check-skill-lock.sh" "$repo/scripts/apply-claude-guard.sh" \
-   "$repo/scripts/apply-codex-guard.sh" "$repo/scripts/apply-agy-guard.sh" "$repo/scripts/apply-agent-identity.sh" "$repo/scripts/apply-agent-resume.sh" "$scratch/scripts/"
-mkdir -p "$scratch/.agents/agent-resume"; cp "$repo"/.agents/agent-resume/* "$scratch/.agents/agent-resume/"
+   "$repo/scripts/apply-codex-guard.sh" "$repo/scripts/apply-agy-guard.sh" "$repo/scripts/apply-agent-identity.sh" "$scratch/scripts/"
 cp "$repo/sync-personal-skills.sh" "$scratch/"
 mkdir -p "$scratch/.agents/claude-guard"; cp "$repo"/.agents/claude-guard/* "$scratch/.agents/claude-guard/"
 printf 'name: demo\n' >"$scratch/.agents/skills/SKILL.md" 2>/dev/null; rm -f "$scratch/.agents/skills/SKILL.md"

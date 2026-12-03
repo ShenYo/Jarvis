@@ -42,7 +42,7 @@ Jarvis addresses four related scenarios:
 
 | Layer | Owns | Does not own |
 | --- | --- | --- |
-| **Jarvis** | This machine's canonical personal Skills, bridge script, and personal Skill provenance; the personal instructions linked as `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md` and `~/.gemini/config/AGENTS.md`; the [Claude Code guard](./docs/guard.md#claude-code-guard) it copies into `~/.claude/settings.json`; [agent resume](./docs/agent-resume.md), which it installs into `~/.config/agent-resume`, `~/.zshrc` and the Claude Code and Codex hook files | A project's `.agents/`, project policy, or any other personal setting |
+| **Jarvis** | This machine's canonical personal Skills, bridge script, and personal Skill provenance; the personal instructions linked as `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md` and `~/.gemini/config/AGENTS.md`; the [Claude Code guard](./docs/guard.md#claude-code-guard) it copies into `~/.claude/settings.json` | A project's `.agents/`, project policy, or any other personal setting |
 | **Friday** | A reviewed shared baseline that a consumer may pin and adopt | This machine's personal catalog or a consumer's conflict resolution |
 | **Consumer project** | Its `.agents/` seed, overlays, integrations, tests, and recorded Friday provenance | Jarvis's personal Skills or Friday's vendor payload |
 
@@ -84,12 +84,8 @@ In place:
   where Claude Code would ask, because Codex cannot ask ([Codex](./docs/guard.md#codex)).
 - **agy guard.** The same guard runs as a user-level agy hook on `run_command`,
   refusing where Claude Code would ask; the owner live-checked it on 2026-11-30
-  in agy CLI 1.5.20 and Antigravity IDE 2.36.0 ([agy](./docs/guard.md#agy)).
-- **Agent resume.** After a reboot or a herdr-core restart, a terminal whose
-  agent (Claude Code, Codex, agy) was lost resumes that agent's session by
-  itself, with an `[auto-resume]` prompt when it was cut off mid-turn
-  ([Agent resume](./docs/agent-resume.md)). Bootstrap installs it only on a
-  machine with Herdr.
+  in agy CLI 1.5.20 and Antigravity IDE 2.36.0, and the CLI rows were rerun in
+  agy CLI 1.5.22 on 2026-12-03 ([agy](./docs/guard.md#agy)).
 - **Git hooks and CI.** The three [local hooks](./docs/git-hooks.md) run in this
   clone. The [`CI`](.github/workflows/ci.yml) workflow runs on every pull
   request, and its four checks (the tests on Linux and macOS, the Skills
@@ -173,7 +169,6 @@ step in order, with a check after each.
 | [Keeping a machine current](./docs/keep-machine-current.md) | Jarvis has changed and a machine that already has it should catch up: the situations, and the steps for each. |
 | [Architecture](./docs/architecture.md) | You want to know how the layout and the symlink chain work, what is CLI-managed, and what the bridge does not prove. |
 | [Guard](./docs/guard.md) | You want to know what the Claude Code, Codex and agy guards refuse, or to turn the agent-identity switch on. |
-| [Agent resume](./docs/agent-resume.md) | You want to know how a lost agent session resumes after a reboot, what it installs, or how to remove it. |
 | [Agent identity](./docs/agent-identity.md) | You need the reference for the agent's GitHub account: creating it, the config file, the checks, Codex and the known limits. |
 | [Maintenance](./docs/maintenance.md) | You are adding, updating, removing or verifying a Skill, or the bridge misbehaves. |
 | [Local Git hooks](./docs/git-hooks.md) | A hook refused something, or you are changing one. |

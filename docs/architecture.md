@@ -20,8 +20,7 @@ sync-personal-skills.sh      ensures the Claude bridge directory and
 ```
 
 [`AGENTS.md`](../AGENTS.md) is where an agent is told what it may not touch
-here: most Skills are vendored and belong to an upstream CLI, two of them
-replace a project's own guards if run in the wrong place, and the Git hooks
+here: most Skills are vendored and belong to an upstream CLI, and the Git hooks
 are this repository's own. It keeps only the working rules specific to this
 repository. The general ones, how any agent should work, are in the personal
 instructions, so they apply in every session, not only here. The Git rules
