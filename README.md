@@ -17,11 +17,11 @@ It is meant to be forked and adopted; the [fork checklist](./docs/fork-checklist
 says what to change. A fork is a one-time snapshot, and there is no promise that
 upstream merges cleanly into it.
 
-Support: macOS and Claude Code first. Codex is pending; agy (CLI 1.5.21 and
-Antigravity IDE 2.36.0) has personal instructions, native Skills discovery
-(`~/.agents/skills/`), the guard, and CLI wrapper identity (Antigravity IDE
-stays on the owner's identity); Gemini CLI is out of scope. Linux and Windows
-are not supported.
+Support: macOS and Claude Code first. Codex is pending; agy (CLI 1.5.22,
+identity observed on 1.5.21; Antigravity IDE 2.36.0) has personal instructions,
+native Skills discovery (`~/.agents/skills/`), the guard, and CLI wrapper
+identity (Antigravity IDE stays on the owner's identity); Gemini CLI is out of
+scope. Linux and Windows are not supported.
 
 ## What it solves
 
@@ -94,12 +94,15 @@ In place:
   check, and the secret scan) are required on `main`.
 - **Releases.** Jarvis is versioned from v1.0.0, the first tag; each release's
   notes are in [`CHANGELOG.md`](./CHANGELOG.md) (see [Releases](./docs/releases.md)).
-- **Agent identity.** Claude Code, Codex, and agy CLI (1.5.21, via wrapper) act
-  on GitHub as a machine account of their own, set up per machine, and the guard
-  can refuse a runtime whose identity is not applied (v1.2.0,
-  [#13](https://github.com/ShenYo/Jarvis/issues/13),
-  [#16](https://github.com/ShenYo/Jarvis/issues/16); Antigravity IDE stays on
-  the owner's identity). See [Agent identity](./docs/agent-identity.md).
+- **Agent identity.** Claude Code and Codex act on GitHub as a machine account
+  of their own, set up per machine, and the guard can refuse a runtime whose
+  identity is not applied (v1.2.0,
+  [#13](https://github.com/ShenYo/Jarvis/issues/13)). agy CLI gets the same
+  identity through a wrapper
+  ([#16](https://github.com/ShenYo/Jarvis/issues/16), unreleased; observed on
+  1.5.21), where the guard refuses only overrides inside a wrapped session and
+  `--require-identity` stays off because Antigravity IDE shares `hooks.json` and
+  stays on the owner's identity. See [Agent identity](./docs/agent-identity.md).
 - **Session notes.** Before a compaction, the
   [`session-notes`](./.agents/skills/session-notes/SKILL.md) Skill saves the
   session's working state to one file per session, and two Claude Code hooks

@@ -16,8 +16,8 @@ canonical copy。
 [fork 清單](./docs/fork-checklist.md)說明該改什麼。fork 是一次性的快照，不保證
 upstream 日後能乾淨地 merge 進來。
 
-支援範圍：優先支援 macOS 與 Claude Code。Codex 尚待支援；agy（CLI 1.5.21 與
-Antigravity IDE 2.36.0）已具備個人指示、原生 Skills 探索（`~/.agents/skills/`）、guard
+支援範圍：優先支援 macOS 與 Claude Code。Codex 尚待支援；agy（CLI 1.5.22，身分觀察於
+1.5.21；Antigravity IDE 2.36.0）已具備個人指示、原生 Skills 探索（`~/.agents/skills/`）、guard
 與 CLI wrapper identity（Antigravity IDE 維持 owner 身分）；Gemini CLI 不在支援範圍內。
 不支援 Linux 與 Windows。
 
@@ -80,11 +80,12 @@ runner 或別人的筆電上沒有這個 repository 的副本。因此專案所�
   （Linux 與 macOS 上的測試、Skills 檢查、secret 掃描）在 `main` 上是必要的。
 - **發佈版本。** Jarvis 從 v1.0.0（第一個 tag）開始有版本；每個 release 的說明在
   [`CHANGELOG.md`](./CHANGELOG.md)（見[發佈版本](./docs/releases.md)）。
-- **Agent 身分。** Claude Code、Codex 與 agy CLI（1.5.21，透過 wrapper）以各自設定在
-  每台機器上的 machine account 在 GitHub 上操作，guard 也能拒絕身分沒有套用的 runtime
-  （v1.2.0，[#13](https://github.com/ShenYo/Jarvis/issues/13)、
-  [#16](https://github.com/ShenYo/Jarvis/issues/16)；Antigravity IDE 維持 owner 身分）。
-  見 [Agent identity](./docs/agent-identity.md)。
+- **Agent 身分。** Claude Code 與 Codex 以各自設定在每台機器上的 machine account 在
+  GitHub 上操作，guard 也能拒絕身分沒有套用的 runtime（v1.2.0，[#13](https://github.com/ShenYo/Jarvis/issues/13)）。
+  agy CLI 則透過 wrapper 取得相同身分（[#16](https://github.com/ShenYo/Jarvis/issues/16)，未發佈；
+  觀察於 1.5.21），guard 只在 wrapper 啟動的 session 內拒絕覆寫身分，`--require-identity`
+  維持關閉，因為 Antigravity IDE 共用 `hooks.json` 並維持 owner 身分。見
+  [Agent identity](./docs/agent-identity.md)。
 - **Session notes。** 壓縮之前，
   [`session-notes`](./.agents/skills/session-notes/SKILL.md) Skill 會把 session 的工作狀態
   存進每個 session 一個的檔案，兩個 Claude Code hook 則告訴 agent 什麼時候更新、什麼時候讀回來

@@ -1,10 +1,10 @@
 # Agent identity
 
 > **中文摘要**：這份文件是 agent identity 的參考資料：為什麼要給 agent 自己的 GitHub 帳號、設定檔的
-> 格式、六項檢查、真正執行時寫入什麼、Codex 的機制、已知限制，以及 Codex 使用獨立帳號的做法。
+> 格式、六項檢查、真正執行時寫入什麼、Codex 與 agy 的機制、已知限制，以及 Codex 使用獨立帳號的做法。
 > 一步一步的設定在 `setup-new-machine.md`，guard 的開關在 `guard.md`。
 
-The reference for the agent identity: why it exists, the config file, the checks, what a real run writes, how Codex gets the same identity, and what is not checked. The steps to set it up on a machine are in [Setting up a new machine](./setup-new-machine.md); the guard's switch that makes it mandatory is in [Guard](./guard.md#the-agent-identity-switch).
+The reference for the agent identity: why it exists, the config file, the checks, what a real run writes, how Codex and agy get the same identity, and what is not checked. The steps to set it up on a machine are in [Setting up a new machine](./setup-new-machine.md); the guard's switch that makes it mandatory is in [Guard](./guard.md#the-agent-identity-switch).
 
 ## Creating the machine account
 
@@ -13,8 +13,8 @@ On GitHub, once for all machines, create or reuse the one machine account. Signe
 Renaming the account keeps its id, its keys and its repository access, but its
 login changes: update `login=` and the `email=` noreply address in the config
 file (and `codex_login=` and `codex_email=` if they name the same account), then
-rerun the script (and `--codex`) so the settings carry the new values, and start
-new Claude Code and Codex sessions: a running one keeps the old values. This machine's account was renamed from `agent-claude-code` to
+rerun the script (and `--codex` and `--agy`) so the settings and wrapper carry the new values, and start
+new Claude Code, Codex and agy sessions: a running one keeps the old values. This machine's account was renamed from `agent-claude-code` to
 `ShenYo-Coding-Agent` on 2026-12-01; dated records, below and in
 [`dispatch/codex.md`](./dispatch/codex.md), keep the old name.
 
