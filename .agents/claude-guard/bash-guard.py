@@ -88,7 +88,8 @@ AGY_CHECKPOINT = (
 
 def switch_on():
     """True when this machine requires an agent identity for GitHub writes.
-    agy mode has no agent identity yet (Phase 5), so it returns False.
+    agy mode keeps --require-identity off (hooks.json is shared with Antigravity
+    IDE, which stays on the owner identity), so it returns False.
     Codex mode reads only the hook's --require-identity argument (a whole argument,
     wherever it stands) and ignores the environment. Claude mode reads
     JARVIS_REQUIRE_AGENT_IDENTITY=1 or the record --require leaves (see
@@ -193,9 +194,11 @@ def codex_record_path():
 
 
 def identity_applied():
-    """True when the agent identity is applied here. Under Claude Code that is
-    the marker JARVIS_AGENT_IDENTITY, which scripts/apply-agent-identity.sh
-    writes into the agent's environment after every one of its checks passes.
+    """True when the agent identity is applied here. Under Claude Code and agy
+    CLI that is the marker JARVIS_AGENT_IDENTITY, which scripts/apply-agent-identity.sh
+    writes into the agent's environment after every one of its checks passes
+    (agy CLI inherits its wrapper's environment into PreToolUse hooks; Antigravity
+    IDE does not run through the wrapper, so JARVIS_AGENT_IDENTITY is empty there).
     A Codex hook does not see the environment Codex gives its commands
     (shell_environment_policy.set), so under Codex it is the record that
     `apply-agent-identity.sh --codex` leaves in CODEX_HOME, and nothing else: a
@@ -203,8 +206,6 @@ def identity_applied():
     git has no GIT_CONFIG_COUNT. judge_identity then checks the record with
     codex_record_problems. A GitHub write must really act as that identity,
     whether or not the switch above is on."""
-    if AGY:
-        return False
     if CODEX:
         return os.path.lexists(codex_record_path())
     return bool(os.environ.get("JARVIS_AGENT_IDENTITY", "").strip())
@@ -240,6 +241,9 @@ APPLIED_CHECKED = re.compile(r"^(GH_CONFIG_DIR|GIT_SSH_COMMAND|GIT_CONFIG_COUNT|
 
 
 def applied_record_path():
+    if AGY:
+        home = os.environ.get("AGY_CONFIG_DIR") or os.path.expanduser("~/.gemini/config")
+        return os.path.join(home, "agent-identity.applied.json")
     home = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
     return os.path.join(home, "agent-identity.applied.json")
 
@@ -250,6 +254,7 @@ def applied_env_problems():
     script wrote now differs, which a project's own .claude/settings.json env
     can cause. Empty when it all matches."""
     path = applied_record_path()
+    check_args = "--check --agy" if AGY else "--check"
     try:
         with open(path, encoding="utf-8") as fh:
             applied = json.load(fh).get("env")
@@ -258,15 +263,16 @@ def applied_env_problems():
     except Exception:
         return ["JARVIS_AGENT_IDENTITY is set but %s is missing or unreadable, so the "
                 "identity cannot be verified; run `bash ~/.Jarvis/scripts/apply-agent-identity.sh "
-                "--check`" % path]
+                "%s`" % (path, check_args)]
     differ = [k for k, v in applied.items()
               if APPLIED_CHECKED.match(k) and os.environ.get(k, "") != v]
     differ += [k for k in os.environ
                if k not in applied and re.match(r"^GIT_CONFIG_(COUNT|KEY_[0-9]+|VALUE_[0-9]+)$", k)]
     if differ:
-        return ["the hook's environment differs from the applied identity in %s (a project's "
-                "own .claude/settings.json env can do this); run `bash "
-                "~/.Jarvis/scripts/apply-agent-identity.sh --check`" % ", ".join(sorted(differ))]
+        extra = "" if AGY else " (a project's own .claude/settings.json env can do this)"
+        return ["the hook's environment differs from the applied identity in %s%s; run `bash "
+                "~/.Jarvis/scripts/apply-agent-identity.sh %s`"
+                % (", ".join(sorted(differ)), extra, check_args)]
     return []
 
 

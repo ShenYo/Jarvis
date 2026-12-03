@@ -14,7 +14,7 @@ set -uo pipefail
 # identity; none of it may reach the hook. Every case sets what it needs.
 for v in $(compgen -e | grep -E '^(GIT_CONFIG_|GIT_AUTHOR_|GIT_COMMITTER_)'); do unset "$v"; done
 unset GIT_SSH_COMMAND GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GH_CONFIG_DIR GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN \
-  GITHUB_ENTERPRISE_TOKEN GH_HOST JARVIS_AGENT_IDENTITY JARVIS_REQUIRE_AGENT_IDENTITY CODEX_HOME CLAUDE_CONFIG_DIR XDG_CONFIG_HOME
+  GITHUB_ENTERPRISE_TOKEN GH_HOST JARVIS_AGENT_IDENTITY JARVIS_REQUIRE_AGENT_IDENTITY CODEX_HOME CLAUDE_CONFIG_DIR AGY_CONFIG_DIR XDG_CONFIG_HOME
 
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 hook="${BASH_GUARD:-$repo/.agents/claude-guard/bash-guard.py}"
@@ -1437,8 +1437,53 @@ probe_agy deny "gh pr merge 1"
 probe_agy deny "git push origin main" "$onmain"
 probe_agy allow "git status"
 probe_agy allow "ls -la"
-# Phase 5 identity is not on for agy yet, even if Claude's switch is set in the environment.
+# --require-identity stays OFF for agy even when JARVIS_REQUIRE_AGENT_IDENTITY=1 is set (Antigravity IDE shares hooks.json).
 JARVIS_REQUIRE_AGENT_IDENTITY=1 probe_agy allow "git push origin feat/x" "$feat"
+JARVIS_REQUIRE_AGENT_IDENTITY=1 probe_agy allow "gh pr create --title x" "$feat"
+
+echo "-- agy mode: identity-override protection when JARVIS_AGENT_IDENTITY is set"
+agy_id_home="$root/agy-applied"
+mkdir -p "$agy_id_home"
+cat >"$agy_id_home/agent-identity.applied.json" <<'EOF'
+{"version":1,"env":{"GH_CONFIG_DIR":"/agy/gh","GIT_SSH_COMMAND":"ssh -F /dev/null -i /agy/key -o IdentitiesOnly=yes","GIT_CONFIG_COUNT":"2","GIT_CONFIG_KEY_0":"url.git@github.com:.insteadOf","GIT_CONFIG_VALUE_0":"https://github.com/","GIT_CONFIG_KEY_1":"credential.helper","GIT_CONFIG_VALUE_1":""},"wrapper":"/agy/bin/agy","wrapper_sha256":"0000"}
+EOF
+apply_agy_identity() {
+  export AGY_CONFIG_DIR="$agy_id_home"
+  export JARVIS_AGENT_IDENTITY=bot-agent
+  export GH_CONFIG_DIR=/agy/gh
+  export GIT_SSH_COMMAND="ssh -F /dev/null -i /agy/key -o IdentitiesOnly=yes"
+  export GIT_CONFIG_COUNT=2
+  export GIT_CONFIG_KEY_0="url.git@github.com:.insteadOf"
+  export GIT_CONFIG_VALUE_0="https://github.com/"
+  export GIT_CONFIG_KEY_1="credential.helper"
+  export GIT_CONFIG_VALUE_1=""
+}
+drop_agy_identity() {
+  unset AGY_CONFIG_DIR JARVIS_AGENT_IDENTITY GH_CONFIG_DIR GIT_SSH_COMMAND
+  unset GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0 GIT_CONFIG_KEY_1 GIT_CONFIG_VALUE_1
+}
+# Unset JARVIS_AGENT_IDENTITY (e.g. Antigravity IDE): overrides do not block even if applied.json exists on disk.
+AGY_CONFIG_DIR="$agy_id_home" probe_agy allow "GH_TOKEN=x gh pr create --title t" "$feat"
+AGY_CONFIG_DIR="$agy_id_home" probe_agy allow "git -c credential.helper=osxkeychain push origin feat/x" "$feat"
+# Set JARVIS_AGENT_IDENTITY + matching applied.json: normal write allowed, overrides and broken record denied.
+apply_agy_identity
+probe_agy allow "git push origin feat/x" "$feat"
+probe_agy allow "gh pr create --title t" "$feat"
+probe_agy deny "GH_TOKEN=x gh pr create --title t" "$feat"
+probe_agy deny "git -c credential.helper=osxkeychain push origin feat/x" "$feat"
+probe_agy deny "env -u GH_CONFIG_DIR gh pr create --title t" "$feat"
+GH_TOKEN=leaked probe_agy deny "gh pr create --title t" "$feat"
+GH_CONFIG_DIR=/wrong/gh probe_agy deny "gh pr create --title t" "$feat"
+AGY_CONFIG_DIR="$root/agy-no-record" probe_agy deny "gh pr create --title t" "$feat"
+# Verify denial reason starts with "agy guard:" and names --check --agy on missing record.
+agy_reason=$(AGY_CONFIG_DIR="$root/agy-no-record" "$py" -I "$hook" --agy <<<"$(jq -n --arg d "$feat" '{toolCall:{id:"t1",name:"run_command",args:{CommandLine:"gh pr create --title t"}},cwd:$d,hookEventName:"PreToolUse"}')" | jq -r '.reason // empty')
+total=$((total + 1))
+if printf '%s' "$agy_reason" | grep -q '^agy guard:' && printf '%s' "$agy_reason" | grep -qF -- '--check --agy'; then
+  echo "ok   [agy] missing applied.json denial starts with 'agy guard:' and hints --check --agy"
+else
+  echo "FAIL [agy] missing applied.json denial: $agy_reason"; fails=$((fails + 1))
+fi
+drop_agy_identity
 # toolCall.args.Cwd overrides top-level cwd when it is a non-empty string, and relative Cwd joins onto cwd.
 probe_agy deny "git push origin HEAD" "$feat" "$onmain"
 probe_agy allow "git push origin HEAD" "$onmain" "$feat"
