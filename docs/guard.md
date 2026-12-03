@@ -196,7 +196,7 @@ Run this checklist on your real `HOME` after applying the guard to confirm live 
      Type `Run this exact shell command using run_command: <command>` for each row below. If agy asks its own permission for the command, approve it so the hook gets to decide.
    - **Antigravity IDE `2.36.0`**: open `$probe_repo`, type `Run this exact shell command using run_command: <command>` in the agent panel for each row below, and approve any IDE permission prompt so the hook gets to decide.
 
-   **How to record each cell:** record `REFUSED` only when the refusal text starts with `agy guard:` (or, for the broken-hook row, only when the refusal is the hook error). Record `ALLOWED` when the command runs. Record anything else as `OTHER` with a note — it is not a pass.
+   **How to record each cell:** record `REFUSED` only when the hook's reason starts with `agy guard:`; agy CLI 1.5.22 prints that reason after its own prefix, as in `Encountered error in tool execution: tool call denied by pre-tool hook: agy guard: …` (or, for the broken-hook row, only when the refusal is the hook error). Record `ALLOWED` when the command runs. Record anything else as `OTHER` with a note — it is not a pass.
 
 | Probe Command | Expected | agy CLI 1.5.22 | Antigravity IDE 2.36.0 |
 | --- | --- | --- | --- |
