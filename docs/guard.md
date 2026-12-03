@@ -21,7 +21,7 @@ Code session on this machine runs under, whichever repository it starts in:
 
 | Block | What it does |
 | --- | --- |
-| `permissions.deny` | Refuses the permanently prohibited operations: force push, `reset --hard`, `clean`, discarding uncommitted work, `worktree remove --force`, deleting remote branches and tags and local refs through `update-ref`, `find -delete`, rewriting a remote URL through `git config`, GitHub `DELETE`, and skipping hooks. Matched before anything else, in every mode. |
+| `permissions.deny` | Refuses the permanently prohibited operations: force push, `reset --hard`, `clean`, discarding uncommitted work, `worktree remove --force`, `git rm --force`, `rm -r` of a target starting with `~`, `$HOME`, `/Users/` or `.`, or of `/`, deleting remote branches and tags and local refs through `update-ref`, `find -delete`, rewriting a remote URL through `git config`, GitHub `DELETE`, and skipping hooks. Matched before anything else, in every mode. |
 | `permissions.ask` | Prompts for the human-review checkpoints: merging, closing or reopening a pull request, approving one, `gh repo edit`, and pushing to `main` or `master`. Also for the recoverable deletions: `git branch -d`/`-D`, `git tag -d`, `git worktree remove`, `git rm`, `git remote remove`/`rm`/`set-url`, and `rm -r`, which the hook narrows (see below). |
 | `autoMode.hard_deny`, `soft_deny` | The same rules for the auto-mode classifier, in prose, so spellings a pattern cannot see (`bash -c`, `git -C`, a script) are judged too. Both keep the built-in rules through `"$defaults"`. |
 | `hooks.PreToolUse` | Runs [`bash-guard.py`](../.agents/claude-guard/bash-guard.py) on every Bash call. It parses the command rather than matching its text, so it sees through `git -C <dir>`, `-c` options, a path such as `/usr/bin/git`, `bash -c` and `eval`, `$(...)`, a heredoc fed to a shell, `env`, `xargs` and `timeout`, flag clusters such as `-an` and `-vrf`, and git aliases. It denies the same operations and asks at the same checkpoints, including a bare `git push` from the default branch, and it also asks before a push that may carry a tag (`--tags`, `--follow-tags`, `push.followTags`, or a refspec naming a tag), and before publishing a release (`gh release create`, `edit` or `upload`, or the same through `gh api`), because a release tag and a release are checkpoints too. It fails closed: if it cannot start, the Bash call is blocked. |
@@ -75,18 +75,24 @@ that command runs, and not a command a program builds at run time; in auto
 mode the classifier is the layer for those, and it is not deterministic. It
 reads `python -c`, `node -e` and similar code only for directory-tree deletion
 and for strings that are themselves git, gh or rm commands. `git rm` asks,
-including `--cached`; to take a file back out of the index without a prompt,
-use `git restore --staged <path>`.
+including `--cached`, and is refused with `-f`/`--force`; to take a file back
+out of the index without a prompt, use `git restore --staged <path>`.
 
 ### Recoverable deletions ask
 
 A deletion that Git or a backup can undo asks instead of being refused
 ([#129](https://github.com/ShenYo/Jarvis/issues/129)): `git branch -d`/`-D` and
 `git tag -d` (local refs only), `git worktree remove` without `--force`/`-f`
-(Git itself refuses a dirty worktree), `git rm` (`--cached` included), and
-`git remote remove`/`rm`/`set-url`. The ask's reason tells the agent to state,
-before the call, the intent, why it is needed, what the deletion check found
-and anything to watch for; the owner then answers the prompt.
+(Git accepts `--f` for `--force`, so that is refused too), `git rm`
+(`--cached` included; `-f`/`--force` in any spelling is refused, because it
+throws away uncommitted edits), and `git remote remove`/`rm`/`set-url`. Git
+refuses to remove a dirty worktree, but its ignored files (`.env`,
+`docs/temp/`, build output) go with it and nothing brings them back, so the
+ask's reason for a worktree also tells the agent to run
+`git -C <worktree> status --short --ignored` first and name every ignored
+file. The ask's reason tells the agent to state, before the call, the intent,
+why it is needed, what the deletion check found and anything to watch for;
+the owner then answers the prompt. `--d`/`--de` for `--delete` asks as well.
 
 `rm -r` (any spelling: `-r`, `-R`, `-rf`, `-fr`, `--recursive`) asks only when
 every target is a literal absolute path that, with symlinks resolved, lies
@@ -94,8 +100,20 @@ strictly under `$TMPDIR` or the Claude Code scratchpad
 (`/private/tmp/claude-<uid>/`). A relative path, `~`, a variable, a
 substitution, a glob or a brace, a path that resolves outside those roots
 (`$TMPDIR/../x`, or a symlink under `$TMPDIR` pointing elsewhere), the root
-itself, or an `rm -r` with no target (as under `xargs`) is refused. A root that
-is `/` or holds the home directory does not count.
+itself, or an `rm -r` with no target is refused. An `rm` reached through
+`xargs`, with any options, is always refused, because `xargs` adds targets at
+run time. So is an `rm -r` that shares the line with any command other than
+`rm` (`ln`, `mv`, `cp`, `mkdir`, `cd`, a shell, anything), since that command
+could link or move the target after the guard resolved it; `rm -r $T/a && rm
+-r $T/b` still asks. `$TMPDIR` counts only when it resolves under
+`/private/var/folders/` or `/private/tmp/` and does not hold the home
+directory; the scratchpad only when it is a real directory, not a symlink,
+owned by this user.
+
+If the hook is not running at all, the text rules are the only layer, and the
+recursive `rm` rules there ask. So `permissions.deny` also names the `rm -r`
+targets that can never be a temporary root, in every spelling the ask list
+uses: those starting with `~`, `$HOME`, `/Users/` or `.`, and `/` itself.
 
 Everything else stays refused: force push and rewriting pushed history,
 `reset --hard`, `git clean`, `stash drop`/`clear`, discarding changes with

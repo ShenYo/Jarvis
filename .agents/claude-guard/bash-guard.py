@@ -343,6 +343,8 @@ class Result:
         self.auto_merges = []  # each `gh pr merge --auto` still to be verified
         self.command = ""      # the whole command text, which an auto-merge must be all of
         self.recoverable = False  # an ask is a recoverable deletion: its reason says what to state first
+        self.rm_temp = False   # an rm -r under a temporary root asked
+        self.not_rm = False    # the line runs a simple command other than rm
 
     def github_write(self, what):
         if what not in self.writes:
@@ -805,8 +807,9 @@ def strip_options(name, argv, res):
     return argv, split
 
 
-def unwrap(argv, res):
-    """Strip assignments and wrapper commands; return the real argv."""
+def unwrap(argv, res, seen=None):
+    """Strip assignments and wrapper commands; return the real argv. The
+    wrappers' names are added to `seen` when it is given."""
     while argv:
         m = ASSIGN.match(argv[0])
         if m:
@@ -816,6 +819,8 @@ def unwrap(argv, res):
         name = os.path.basename(argv[0])
         if name not in WRAPPERS:
             return argv
+        if seen is not None:
+            seen.append(name)
         argv, split = strip_options(name, argv[1:], res)
         if split is not None:
             argv = shlex.split(split) + argv  # and unwrap what it split, too
@@ -830,12 +835,17 @@ def analyze_argv(argv, ctx, res, depth, bodies, piped=()):
     while argv and argv[0] in KEYWORDS:
         argv = argv[1:]
     if not argv or argv[0] in ("for", "case", "select", "function"):
+        if argv:
+            res.not_rm = True
         return
     stdin = heredoc_bodies(argv, bodies) + stdin_files(argv, ctx) + list(piped)
-    argv = unwrap(plain_args(argv), res)
+    wrappers = []
+    argv = unwrap(plain_args(argv), res, wrappers)
+    name = os.path.basename(argv[0]) if argv else ""
+    if name != "rm":
+        res.not_rm = True  # anything else in the line could change an rm target first
     if not argv:
         return
-    name = os.path.basename(argv[0])
     args = argv[1:]
 
     if name in ("cd", "pushd", "popd"):
@@ -877,7 +887,7 @@ def analyze_argv(argv, ctx, res, depth, bodies, piped=()):
     elif name == "gh":
         analyze_gh(args, ctx, res, stdin)
     elif name == "rm":
-        analyze_rm(args, res)
+        analyze_rm(args, res, "xargs" in wrappers)
     elif name == "find":
         analyze_find(args, ctx, res, depth, bodies)
 
@@ -1318,10 +1328,12 @@ def stash_rule(o, directory, res):
 
 def worktree_rule(o, directory, res):
     if o.pos[:1] and o.pos[0] == "remove":
-        if "f" in o.short or has_long(o, "--force", 4):
+        if "f" in o.short or has_long(o, "--force", 3):  # Git takes --f for --force
             res.no("git worktree remove --force deletes a worktree with uncommitted work")
         else:
-            res.undoable("git worktree remove deletes a clean worktree")
+            res.undoable("git worktree remove deletes a clean worktree and its ignored files; "
+                         "first run git -C <worktree> status --short --ignored and name every "
+                         "ignored file in your message, since nothing brings those back")
 
 
 def checkout_rule(o, directory, res):
@@ -1346,12 +1358,12 @@ def switch_rule(o, directory, res):
 
 
 def branch_rule(o, directory, res):
-    if "d" in o.short or "D" in o.short or has_long(o, "--delete", 5):
+    if "d" in o.short or "D" in o.short or has_long(o, "--delete", 3):
         res.undoable("git branch -d/-D deletes a local branch")
 
 
 def tag_rule(o, directory, res):
-    if "d" in o.short or has_long(o, "--delete", 5):
+    if "d" in o.short or has_long(o, "--delete", 3):
         res.undoable("git tag -d deletes a local tag")
 
 
@@ -1368,6 +1380,9 @@ def symbolic_ref_rule(o, directory, res):
 
 
 def rm_rule(o, directory, res):
+    if "f" in o.short or has_long(o, "--force", 3):
+        res.no("git rm --force deletes uncommitted edits, which nothing brings back")
+        return
     res.undoable("git rm deletes tracked files (to unstage only, use git restore --staged <path>)")
 
 
@@ -1977,26 +1992,39 @@ def read_small(path, cwd=None):
 
 # --- rm, find -----------------------------------------------------------------
 
-def analyze_rm(args, res):
+def analyze_rm(args, res, xargs=False):
     o = parse(args)
     if "r" in o.short or "R" in o.short or has_long(o, "--recursive", 5):
-        if o.pos and all(temporary_path(t) for t in o.pos):
+        if xargs:
+            res.no("rm -r under xargs deletes targets the guard cannot see")
+        elif o.pos and all(temporary_path(t) for t in o.pos):
             res.undoable("rm -r deletes a directory tree under the temporary directory")
+            res.rm_temp = True
         else:
             res.no("rm -r deletes a directory tree outside the temporary directory (only literal "
                    "absolute paths under $TMPDIR or the Claude Code scratchpad may be asked for)")
 
 
 def temporary_roots():
-    """$TMPDIR and the Claude Code scratchpad, symlinks resolved. A root that
-    is / or holds the home directory is not a temporary one."""
+    """$TMPDIR and the Claude Code scratchpad, symlinks resolved. $TMPDIR
+    counts only under /private/var/folders/ or /private/tmp/ and when it does
+    not hold the home directory; the scratchpad only as a real directory,
+    not a symlink, owned by this user."""
     home = os.path.realpath(os.path.expanduser("~"))
     roots = []
-    for r in (os.environ.get("TMPDIR") or "", "/private/tmp/claude-%d" % os.getuid()):
-        if os.path.isabs(r):
-            r = os.path.realpath(r)
-            if r != os.sep and not (home + os.sep).startswith(r.rstrip(os.sep) + os.sep):
-                roots.append(r)
+    tmp = os.environ.get("TMPDIR") or ""
+    if os.path.isabs(tmp):
+        r = os.path.realpath(tmp)
+        if (r.startswith(("/private/var/folders/", "/private/tmp/"))
+                and not (home + os.sep).startswith(r.rstrip(os.sep) + os.sep)):
+            roots.append(r)
+    scratch = "/private/tmp/claude-%d" % os.getuid()
+    try:
+        st = os.lstat(scratch)
+    except OSError:
+        st = None
+    if st and stat.S_ISDIR(st.st_mode) and st.st_uid == os.getuid():
+        roots.append(scratch)
     return roots
 
 
@@ -2037,6 +2065,9 @@ def decide(command, cwd):
     except Exception as exc:  # unparseable: fail closed only where it matters
         if SUSPECT.search(command):
             res.no("the guard could not parse the command (%s: %s)" % (type(exc).__name__, exc))
+    if res.rm_temp and res.not_rm:
+        res.no("rm -r shares the line with another command, which could move or link its "
+               "target before it runs (run the rm -r on its own)")
     res.judge_identity()
     if res.auto_merges and not (res.deny or res.unset or res.hijack):
         for form in res.auto_merges:

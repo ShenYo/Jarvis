@@ -1446,6 +1446,47 @@ TMPDIR="$tmpd" probe deny 'rm -r build'
 TMPDIR="$tmpd" probe deny 'ls | xargs rm -rf'
 TMPDIR="$tmpd" probe deny "rm -r $tmpd/keep && git push --force origin feat/x"
 TMPDIR=/ probe deny 'rm -r /etc/x'
+# Review round 1 of PR #131.
+TMPDIR="$tmpd" probe deny 'git worktree remove --f ../wt'
+TMPDIR="$tmpd" probe deny 'git worktree remove --fo ../wt'
+TMPDIR="$tmpd" probe deny 'git worktree remove ../wt --for'
+TMPDIR="$tmpd" probe ask 'git branch --d old'
+TMPDIR="$tmpd" probe ask 'git branch --de old'
+TMPDIR="$tmpd" probe ask 'git tag --d v1'
+TMPDIR="$tmpd" probe deny 'git rm -f old.txt'
+TMPDIR="$tmpd" probe deny 'git rm -rf olddir'
+TMPDIR="$tmpd" probe deny 'git rm -fr olddir'
+TMPDIR="$tmpd" probe deny 'git rm --f old.txt'
+TMPDIR="$tmpd" probe deny 'git rm --force old.txt'
+TMPDIR="$tmpd" probe deny 'git rm -r --cached --force old.txt'
+TMPDIR="$tmpd" probe ask 'git rm -r olddir'
+# xargs supplies targets at run time, so rm under it is always refused.
+TMPDIR="$tmpd" probe deny "echo ~ | xargs rm -r $tmpd/keep"
+TMPDIR="$tmpd" probe deny "xargs -a list rm -r $tmpd/keep"
+TMPDIR="$tmpd" probe deny "find ~ -maxdepth 0 -print0 | xargs -0 rm -r $tmpd/keep"
+TMPDIR="$tmpd" probe deny "printf '../../../x' | xargs -I Q rm -r $tmpd/keep/Q"
+TMPDIR="$tmpd" probe deny "xargs rm -r $tmpd/keep"
+TMPDIR="$tmpd" probe deny "xargs -n1 rm -r $tmpd/keep < list"
+# Another command in the line could link or move the target before rm runs.
+TMPDIR="$tmpd" probe deny "ln -s ~ $tmpd/new && rm -r $tmpd/new/real"
+TMPDIR="$tmpd" probe deny "mkdir $tmpd/n && ln -s ~ $tmpd/n/y && rm -r $tmpd/n/y/real"
+TMPDIR="$tmpd" probe deny "ln -sfn ~ $tmpd/keep; rm -r $tmpd/keep/"
+TMPDIR="$tmpd" probe deny "mv ~/real $tmpd/moved && rm -r $tmpd/moved"
+TMPDIR="$tmpd" probe deny "cd $tmpd && rm -r $tmpd/keep"
+TMPDIR="$tmpd" probe deny "bash -c 'rm -r $tmpd/keep'"
+TMPDIR="$tmpd" probe ask "rm -r $tmpd/a && rm -r $tmpd/b"
+TMPDIR="$tmpd" probe ask "sudo rm -r $tmpd/keep"
+# A substitution inside a target is not literal.
+TMPDIR="$tmpd" probe deny "rm -r $tmpd/keep/\$(cat list)"
+TMPDIR="$tmpd" probe deny "rm -r $tmpd/keep/\`cat list\`"
+TMPDIR="$tmpd" probe deny "rm -r $tmpd/keep/\$(rm -r $tmpd/a)"
+# A relative target is refused even when the guard itself runs under $TMPDIR.
+cd "$tmpd/keep"
+TMPDIR="$tmpd" probe deny 'rm -r build' "$tmpd/keep"
+cd "$repo"
+# $TMPDIR counts only under /private/var/folders or /private/tmp, and not when it holds HOME.
+TMPDIR=/etc probe deny 'rm -r /etc/x'
+TMPDIR="$root" probe deny "rm -r $root/x"
 # The ask reason tells the agent what to state before the call.
 total=$((total + 1))
 jq -n --arg c 'git branch -d old' --arg d "$feat" '{tool_name: "Bash", tool_input: {command: $c}, cwd: $d}' >"$root/in.json"
@@ -1455,6 +1496,15 @@ case "$why" in
     echo "ok   ask reason names intent, why, the deletion check and what to watch for" ;;
   *) echo "FAIL ask reason does not name what to state first: $why"; fails=$((fails + 1)) ;;
 esac
+# A worktree removal's reason asks for the ignored files, which go with it.
+total=$((total + 1))
+jq -n --arg c 'git worktree remove ../wt' --arg d "$feat" '{tool_name: "Bash", tool_input: {command: $c}, cwd: $d}' >"$root/in.json"
+why=$("$py" -I "$hook" <"$root/in.json" | jq -r '.hookSpecificOutput.permissionDecisionReason')
+case "$why" in
+  *"ignored files"*"status --short --ignored"*"name every ignored file"*)
+    echo "ok   worktree remove reason asks for git status --short --ignored" ;;
+  *) echo "FAIL worktree remove reason does not ask for the ignored files: $why"; fails=$((fails + 1)) ;;
+esac
 hook_args="--codex"
 TMPDIR="$tmpd" probe deny 'git branch -d old'
 TMPDIR="$tmpd" probe deny 'git tag -d v1'
@@ -1462,6 +1512,9 @@ TMPDIR="$tmpd" probe deny 'git worktree remove ../wt'
 TMPDIR="$tmpd" probe deny 'git rm old.txt'
 TMPDIR="$tmpd" probe deny 'git remote remove upstream'
 TMPDIR="$tmpd" probe deny "rm -r $tmpd/build"
+TMPDIR="$tmpd" probe deny 'git branch --d old'
+TMPDIR="$tmpd" probe deny 'git tag --d v1'
+TMPDIR="$tmpd" probe deny 'git rm --cached secrets.env'
 hook_args=""
 
 echo "-- agy mode: toolCall/run_command format, ask becomes deny, malformed JSON denies"
@@ -1493,6 +1546,7 @@ probe_agy deny "git reset --hard HEAD~1"
 probe_agy deny "rm -r $root/sandbox/foo"
 TMPDIR="$tmpd" probe_agy deny "rm -r $tmpd/build"
 TMPDIR="$tmpd" probe_agy deny "git branch -d old"
+TMPDIR="$tmpd" probe_agy deny "git branch --de old"
 probe_agy deny "git commit --no-verify -m x"
 probe_agy deny "gh pr merge 1"
 probe_agy deny "git push origin main" "$onmain"

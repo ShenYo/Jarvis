@@ -27,17 +27,17 @@ undoes or that skip a check, which the person runs.
 | Recoverable operation | Whose call |
 | --- | --- |
 | Deleting a local branch or tag: `git branch -d`/`-D`, `git tag -d` | The agent's, once the person allows it in the permission prompt (Claude Code) |
-| Removing a clean worktree: `git worktree remove` without `--force`/`-f` | The agent's, once the person allows it in the permission prompt (Claude Code) |
-| `git rm`, `--cached` included | The agent's, once the person allows it in the permission prompt (Claude Code) |
+| Removing a clean worktree: `git worktree remove` without `--force`/`-f` (`--f` is `--force` too). Its ignored files go with it and are irreversible: run `git -C <worktree> status --short --ignored` first and name every one | The agent's, once the person allows it in the permission prompt (Claude Code) |
+| `git rm` without `-f`/`--force`, `--cached` included | The agent's, once the person allows it in the permission prompt (Claude Code) |
 | Removing or rewriting a remote: `git remote remove`/`rm`/`set-url` | The agent's, once the person allows it in the permission prompt (Claude Code) |
-| `rm -r` whose every target is a literal path that, symlinks resolved, lies under `$TMPDIR` or the Claude Code scratchpad (`/private/tmp/claude-<uid>/`) | The agent's, once the person allows it in the permission prompt (Claude Code) |
+| `rm -r` alone on the line, not through `xargs`, whose every target is a literal absolute path that, symlinks resolved, lies strictly under `$TMPDIR` or the Claude Code scratchpad (`/private/tmp/claude-<uid>/`), not the root itself | The agent's, once the person allows it in the permission prompt (Claude Code) |
 
 | Destructive operation | Whose call |
 | --- | --- |
 | Force push, `reset --hard`, rewriting pushed history | **Never the agent's**, even when asked |
-| Discarding uncommitted work: `git clean`, `stash drop`/`clear`, `worktree remove --force`, `restore`/`checkout --` | **Never the agent's**, even when asked |
+| Discarding uncommitted work: `git clean`, `stash drop`/`clear`, `worktree remove --force`, `git rm -f`/`--force`, `restore`/`checkout --` | **Never the agent's**, even when asked |
 | Deleting a remote branch or tag, a ref through `update-ref -d`, or a GitHub Release | **Never the agent's**, even when asked. `pre-push` refuses remote deletion. |
-| Deleting files: `rm -r` anywhere else or of a target that is not a literal path, `find -delete` | **Never the agent's**, even when asked |
+| Deleting files: `rm -r` anywhere else, of a target that is not a literal absolute path, through `xargs`, or beside another command on the line; `find -delete` | **Never the agent's**, even when asked |
 | Rewriting a remote URL through `git config`; GitHub API `DELETE`; deleting a repository | **Never the agent's**, even when asked |
 
 Before a recoverable operation, the agent's message states the intent, why it
