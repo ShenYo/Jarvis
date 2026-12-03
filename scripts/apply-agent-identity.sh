@@ -108,13 +108,6 @@ die() { printf 'apply-agent-identity: %s\n' "$*" >&2; exit 2; }
 
 tmpfiles=""
 tmpdirs=""
-mktmp() { # template -> path, removed on exit
-  local t
-  t=$(mktemp "$1") || die "cannot create a temporary file for $1"
-  tmpfiles="$tmpfiles
-$t"
-  printf '%s' "$t"
-}
 cleanup() {
   local f
   while IFS= read -r f; do [ -z "$f" ] || rm -f "$f"; done <<<"$tmpfiles"
@@ -917,7 +910,11 @@ snapshot_settings() {
   rec_state=absent; rec_json='{}'
   if [ -e "$settings" ]; then
     local snap
-    snap=$(mktmp "${TMPDIR:-/tmp}/apply-agent-identity.XXXXXX")
+    # Registered here, in this shell: a $(...) helper would register it in a subshell and leak it
+    # (#132). It is a copy of settings.json, so it goes as soon as it has been read.
+    snap=$(mktemp "${TMPDIR:-/tmp}/apply-agent-identity.XXXXXX") || die "cannot create a temporary file in ${TMPDIR:-/tmp}"
+    tmpfiles="$tmpfiles
+$snap"
     if cp "$settings" "$snap" 2>/dev/null; then
       settings_sum=$(cksum <"$snap")
       settings_text=$(cat "$snap")
@@ -925,6 +922,7 @@ snapshot_settings() {
     else
       settings_state=bad; settings_text='{}'
     fi
+    rm -f "$snap"
   else
     settings_state=absent
   fi
