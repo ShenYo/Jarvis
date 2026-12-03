@@ -191,6 +191,7 @@ every other document is in English, with a Chinese summary at the top.
 - Project-level `.agents/` — see the note at the top; it stays in its project.
 - `~/.claude/skills/*` and the configured Codex skills directory (by default
   `~/.codex/skills/*`) — generated bridge entries; the script creates or
-  replaces canonical-name entries only when they are missing or dangling.
+  replaces canonical-name entries only when they are missing or dangling, and
+  prunes dangling links into `.agents/skills/` left by a removed Skill.
 - `~/.claude/settings.json`, `~/.codex/config.toml` — machine settings that may
   contain tokens or paths; deliberately left out for now, worth revisiting.

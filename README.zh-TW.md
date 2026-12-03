@@ -169,6 +169,7 @@ Codex。接下來是 guard 與 agent identity；[在新機器上設定](./docs/s
 - 專案層級的 `.agents/`——參見開頭的說明；它留在它自己的專案裡。
 - `~/.claude/skills/*` 以及設定好的 Codex skills 目錄（預設是
   `~/.codex/skills/*`）——這些是產生出來的 bridge entries；這支腳本只在它們
-  缺失或 dangling 時，才建立或替換 canonical-name entries。
+  缺失或 dangling 時，才建立或替換 canonical-name entries，並清掉被移除的
+  Skill 留下、指向 `.agents/skills/` 的 dangling links。
 - `~/.claude/settings.json`、`~/.codex/config.toml`——可能包含 tokens 或
   路徑的機器層級設定；目前刻意排除在外，值得日後再討論。

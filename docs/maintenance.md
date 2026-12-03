@@ -37,14 +37,19 @@ Remove a canonical Skill through a reviewed Git change, then rerun
 [`~/.Jarvis/sync-personal-skills.sh`](../sync-personal-skills.sh). A normal run
 automatically prunes dangling bridge links whose target points inside the
 canonical skills tree (`.agents/skills/`), while `--check` only reports them as
-`DANGLING`. Foreign dangling links (pointing elsewhere) and live tool entries
-are left untouched and reported.
+`DANGLING`. A foreign dangling link, one that points anywhere else, is left
+untouched and reported, and the run exits 1 until you delete that exact link
+yourself. Live tool entries are left alone; only one that holds a canonical
+Skill's name is reported, as a conflict.
 
 To inspect dangling bridge links without changing anything:
 
 ```sh
 ~/.Jarvis/sync-personal-skills.sh --check
 ```
+
+It exits 1 while anything is `DANGLING`, missing or in conflict, so right after
+a removal, before a normal run, exit 1 is expected.
 
 ### Verify
 
