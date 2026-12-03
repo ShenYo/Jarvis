@@ -28,9 +28,10 @@ Jarvis 處理四個相關情境：
   不再只活在未受追蹤的 home 目錄資料夾裡。
 - **新機器 bootstrap：** 一次 clone 加一次 bridge 指令，就能為受支援的本機
   工具還原 canonical layout。
-- **Claude/Codex bridge 檢查：** 這支腳本確保 Claude bridge 目錄存在，並建立
-  或替換缺失或 dangling 的 canonical-name links；其他 dangling 的
-  non-reserved bridge entries 會明顯失敗。
+- **Claude/Codex bridge 檢查：** 這支腳本確保 Claude bridge 目錄存在，建立或替換
+  缺失或 dangling 的 canonical-name links，並在一般執行時自動 prune 指向
+  `.agents/skills/` 的失效連結（`--check` 只回報不刪除）；指向外部的 dangling
+  non-reserved bridge entries 會明顯失敗並保留不動。
 - **Claude Code guard：** 一份受版本控管的規則，複製進
   `~/.claude/settings.json`，在這台機器的每個專案裡拒絕破壞性的 Git 與檔案操作。
 

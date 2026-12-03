@@ -187,8 +187,8 @@ is missing or dangling. It bridges Codex when
 `${CODEX_HOME:-$HOME/.codex}` exists, creating `skills/` under it if needed, because a
 fresh Codex install has the home but not yet that subdirectory
 ([history](./history.md#codex-bridge-decided-by-its-home)). An absent Codex home is skipped rather than
-treated as an error. It checks that each canonical skill has an existing entry under its declared name in every bridged tool, reports
-dangling non-reserved entries, and rejects a top-level canonical directory that
+treated as an error. It checks that each canonical skill has an existing entry under its declared name in every bridged tool, prunes owned dangling links into `.agents/skills/` on a normal run (while `--check` only reports them), reports
+foreign dangling non-reserved entries without removing them, and rejects a top-level canonical directory that
 is neither a Skill nor a grouping directory. A live canonical-name entry that
 does not resolve to its canonical directory is reported as a `CONFLICT`
 (entry, where it points, what was expected) and left unchanged, never

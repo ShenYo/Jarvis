@@ -311,6 +311,8 @@ rm -rf "$h/.Jarvis/.agents/skills/beta" "$h/.Jarvis/.agents/skills/grp"
 before=$(snap "$h"); runc prune-removed; after=$(snap "$h")
 if [ "$code" = 1 ] && [ "$before" = "$after" ] \
    && grep -q '^DANGLING Claude Code: beta ' "$root/prune-removed.log" \
+   && grep -q '^DANGLING Claude Code: grp-gamma ' "$root/prune-removed.log" \
+   && grep -q '^DANGLING Codex: beta ' "$root/prune-removed.log" \
    && grep -q '^DANGLING Codex: grp-gamma ' "$root/prune-removed.log"; then
   ok "prune: --check reports stale links for removed Skills and removes nothing"
 else
@@ -323,6 +325,8 @@ if [ "$code" = 0 ] \
    && [ ! -L "$h/.codex/skills/beta" ]  && [ ! -L "$h/.codex/skills/grp-gamma" ] \
    && [ -L "$h/.claude/skills/alpha" ]  && [ -L "$h/.codex/skills/alpha" ] \
    && grep -q '^pruned   Claude Code: beta ' "$root/prune-removed.log" \
+   && grep -q '^pruned   Claude Code: grp-gamma ' "$root/prune-removed.log" \
+   && grep -q '^pruned   Codex: beta ' "$root/prune-removed.log" \
    && grep -q '^pruned   Codex: grp-gamma ' "$root/prune-removed.log"; then
   ok "prune: normal run removes stale bridge links for removed Skills and exits 0"
 else
@@ -347,19 +351,49 @@ else
   bad "prune: removes stale bridge link with absolute ~/.agents/skills target (exit $code)" "$root/prune-abs.log"
 fi
 
-# Foreign dangling links and ".." traversal escapes are NEVER pruned.
+# An absolute $CANONICAL target ($HOME/.Jarvis/.agents/skills/<removed>) is pruned.
+# Use a symlinked clone (~/.Jarvis -> ~/clone) so $CANONICAL and $CANONICAL_PARENT/skills
+# are distinct paths and both branches are exercised.
+h=$(home prune-canonical)
+mv "$h/.Jarvis" "$h/clone"
+ln -s "$h/clone" "$h/.Jarvis"
+run prune-canonical
+ln -sfn "$h/.Jarvis/.agents/skills/beta" "$h/.claude/skills/beta"
+ln -sfn "$h/clone/.agents/skills/beta" "$h/.codex/skills/beta"
+rm -rf "$h/clone/.agents/skills/beta"
+run prune-canonical
+if [ "$code" = 0 ] && [ ! -L "$h/.claude/skills/beta" ] && [ ! -L "$h/.codex/skills/beta" ]; then
+  ok "prune: removes stale bridge links with absolute CANONICAL and CANONICAL_PARENT targets"
+else
+  bad "prune: removes stale bridge links with absolute CANONICAL and CANONICAL_PARENT targets (exit $code)" "$root/prune-canonical.log"
+fi
+
+# Foreign dangling links, prefix-sibling/wrong-hop/traversal escapes, and
+# reserved Codex entries are NEVER pruned.
 h=$(home prune-foreign); run prune-foreign
 ln -s "$h/nowhere" "$h/.claude/skills/foreign"
+ln -s "/nonexistent/.agents/skills/x" "$h/.claude/skills/other-tree"
+ln -s "../../.agents/skillsX/x" "$h/.claude/skills/prefix-sibling"
+ln -s "../../../.agents/skills/x" "$h/.claude/skills/wrong-hops"
 ln -s "../../.agents/skills/../../nowhere" "$h/.codex/skills/escape"
+ln -s "../../.agents/skills/gone" "$h/.codex/skills/codex-primary-runtime"
 run prune-foreign
 if [ "$code" = 1 ] \
    && [ -L "$h/.claude/skills/foreign" ] && [ "$(readlink "$h/.claude/skills/foreign")" = "$h/nowhere" ] \
+   && [ -L "$h/.claude/skills/other-tree" ] && [ "$(readlink "$h/.claude/skills/other-tree")" = "/nonexistent/.agents/skills/x" ] \
+   && [ -L "$h/.claude/skills/prefix-sibling" ] && [ "$(readlink "$h/.claude/skills/prefix-sibling")" = "../../.agents/skillsX/x" ] \
+   && [ -L "$h/.claude/skills/wrong-hops" ] && [ "$(readlink "$h/.claude/skills/wrong-hops")" = "../../../.agents/skills/x" ] \
    && [ -L "$h/.codex/skills/escape" ]   && [ "$(readlink "$h/.codex/skills/escape")" = "../../.agents/skills/../../nowhere" ] \
+   && [ -L "$h/.codex/skills/codex-primary-runtime" ] && [ "$(readlink "$h/.codex/skills/codex-primary-runtime")" = "../../.agents/skills/gone" ] \
    && grep -q '^DANGLING Claude Code: foreign ' "$root/prune-foreign.log" \
-   && grep -q '^DANGLING Codex: escape ' "$root/prune-foreign.log"; then
-  ok "prune: foreign dangling links and traversal escapes are reported and left untouched"
+   && grep -q '^DANGLING Claude Code: other-tree ' "$root/prune-foreign.log" \
+   && grep -q '^DANGLING Claude Code: prefix-sibling ' "$root/prune-foreign.log" \
+   && grep -q '^DANGLING Claude Code: wrong-hops ' "$root/prune-foreign.log" \
+   && grep -q '^DANGLING Codex: escape ' "$root/prune-foreign.log" \
+   && ! grep -q 'codex-primary-runtime' "$root/prune-foreign.log"; then
+  ok "prune: foreign, prefix-sibling, wrong-hop, traversal and reserved dangling links are left untouched"
 else
-  bad "prune: foreign dangling links and traversal escapes left untouched (exit $code)" "$root/prune-foreign.log"
+  bad "prune: foreign, prefix-sibling, wrong-hop, traversal and reserved dangling links left untouched (exit $code)" "$root/prune-foreign.log"
 fi
 
 echo
