@@ -2619,6 +2619,65 @@ for args in "--require --codex" "--unrequire --codex" "--require --check" "--req
 done
 check "usage: nothing written" test ! -e "$swrec"
 
+echo "== no temporary file is left behind (#132)"
+# Each run points TMPDIR at a new, empty directory of its own, which must still be empty afterwards:
+# the settings snapshot is a copy of settings.json, and settings.json may hold environment values.
+tn=0
+tmprun() { # sandbox kind (sandbox, rsandbox, csandbox, or keep for the current one), expected exit, then the arguments for run
+  local kind=$1 want=$2 t left; shift 2
+  [ "$kind" = keep ] || "$kind"
+  tn=$((tn + 1)); t="$dir/tmp$tn"; mkdir "$t"; XENV="TMPDIR=$t"
+  run "$@"; rc=$?
+  XENV=""
+  left=$(find "$t" -mindepth 1 -print | sed "s|^$t/||" | tr '\n' ' ')
+  check "temp files: ${*:-apply} exits $want" test "$rc" = "$want"
+  check "temp files: ${*:-apply} leaves nothing in TMPDIR${left:+ (left: $left)}" test -z "$left"
+}
+tmprun sandbox 0 --check
+tmprun keep 0
+tmprun keep 0 --check
+tmprun keep 0 --unapply
+tmprun rsandbox 0 --require
+tmprun keep 0 --unrequire
+tmprun csandbox 0 --codex --check
+tmprun keep 0 --codex
+tmprun keep 0 --codex --unapply
+if [ "$(id -u)" != 0 ]; then # the copy fails: settings.json cannot be read
+  sandbox; chmod 000 "$settings"
+  tmprun keep 1 --check
+  chmod 600 "$settings"
+fi
+# the name of a removed snapshot can go to another run: the exit cleanup must leave that file alone
+sandbox; tn=$((tn + 1)); t="$dir/tmp$tn"; mkdir "$t" "$dir/shimstate$tn"
+mkdir -p "$dir/shim"; real_mktemp=$(PATH="$orig_path" command -v mktemp)
+cat >"$dir/shim/mktemp" <<EOF
+#!/bin/sh
+s="$dir/shimstate$tn"
+case "\$*" in
+  */apply-agent-identity.XXXXXX) # each snapshot gets a new name, s1, s2, ...
+    n=\$(wc -l <"\$s/names" 2>/dev/null || echo 0); p="\${1%XXXXXX}s\$((n + 1))"
+    : >"\$p"; chmod 600 "\$p"; printf '%s\n' "\$p" >>"\$s/names"; printf '%s\n' "\$p"; exit 0 ;;
+esac
+# another run takes the name of the last snapshot once it has been removed
+last=\$(tail -n 1 "\$s/names" 2>/dev/null)
+if [ -n "\$last" ] && [ ! -e "\$last" ]; then echo other >"\$last"; printf '%s\n' "\$last" >>"\$s/other"; fi
+exec "$real_mktemp" "\$@"
+EOF
+chmod +x "$dir/shim/mktemp"
+XENV="TMPDIR=$t"; TEST_PATH="$dir/shim:$root/bin:$PATH" run; rc=$?; XENV=""
+others=$(cat "$dir/shimstate$tn/other" 2>/dev/null)
+check "temp files: a reused snapshot name: apply exits 0" test "$rc" = 0
+check "temp files: a reused snapshot name: the test reuses one" test -n "$others"
+gone=""; for f in $others; do [ "$(cat "$f" 2>/dev/null)" = other ] || gone="$gone $f"; done
+check "temp files: a reused snapshot name: the other run's file is left alone${gone:+ (removed:$gone)}" test -z "$gone"
+# cleanup reads one path per line, so a newline in TMPDIR is refused before anything is created
+sandbox; victim="$dir/victim"; : >"$victim"; mkdir "$victim"$'\n'"x"
+TMPDIR="$victim"$'\n'"x" run --check; rc=$?
+check "temp files: TMPDIR with a newline: exits 2" test "$rc" = 2
+check "temp files: TMPDIR with a newline: says so" has "TMPDIR contains a newline"
+check "temp files: TMPDIR with a newline: the path before the newline is kept" test -f "$victim"
+check "temp files: TMPDIR with a newline: nothing is created in it" test -z "$(find "$victim"$'\n'"x" -mindepth 1 -print)"
+
 echo "== no account is named in the script"
 check "the script names no account of its own" bash -c "! grep -n -i 'shenyo' '$repo/scripts/apply-agent-identity.sh' | grep -q ."
 

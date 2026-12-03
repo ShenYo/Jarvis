@@ -108,15 +108,10 @@ die() { printf 'apply-agent-identity: %s\n' "$*" >&2; exit 2; }
 
 tmpfiles=""
 tmpdirs=""
-mktmp() { # template -> path, removed on exit
-  local t
-  t=$(mktemp "$1") || die "cannot create a temporary file for $1"
-  tmpfiles="$tmpfiles
-$t"
-  printf '%s' "$t"
-}
+snapfile="" # the settings.json snapshot while it exists; kept out of tmpfiles, see snapshot_settings
 cleanup() {
   local f
+  [ -z "$snapfile" ] || rm -f "$snapfile"
   while IFS= read -r f; do [ -z "$f" ] || rm -f "$f"; done <<<"$tmpfiles"
   while IFS= read -r f; do [ -z "$f" ] || rm -rf "$f"; done <<<"$tmpdirs"
   return 0
@@ -916,15 +911,18 @@ snapshot_settings() {
   settings_state=ok; settings_text='{}'; settings_sum=absent
   rec_state=absent; rec_json='{}'
   if [ -e "$settings" ]; then
-    local snap
-    snap=$(mktmp "${TMPDIR:-/tmp}/apply-agent-identity.XXXXXX")
-    if cp "$settings" "$snap" 2>/dev/null; then
-      settings_sum=$(cksum <"$snap")
-      settings_text=$(cat "$snap")
+    # Set here, in this shell: a $(...) helper would set it in a subshell and leak the file (#132).
+    # It is a copy of settings.json, so it goes as soon as it has been read, and snapfile is
+    # cleared then, so that the exit cleanup cannot remove another run's file of the same name.
+    snapfile=$(mktemp "${TMPDIR:-/tmp}/apply-agent-identity.XXXXXX") || die "cannot create a temporary file in ${TMPDIR:-/tmp}"
+    if cp "$settings" "$snapfile" 2>/dev/null; then
+      settings_sum=$(cksum <"$snapfile")
+      settings_text=$(cat "$snapfile")
       jq -e 'type == "object"' >/dev/null 2>&1 <<<"$settings_text" || settings_state=bad
     else
       settings_state=bad; settings_text='{}'
     fi
+    rm -f "$snapfile"; snapfile=""
   else
     settings_state=absent
   fi
@@ -2745,6 +2743,9 @@ main() {
     esac
   done
   case $mode in require|unrequire) [ "$have_codex" = 0 ] || { usage >&2; exit 2; } ;; esac
+  # cleanup reads tmpfiles and tmpdirs one path per line: a newline in TMPDIR would split a path
+  # and remove its first part
+  case ${TMPDIR:-} in *$'\n'*) die "TMPDIR contains a newline" ;; esac
   trap cleanup EXIT
   init
   run_mode=$mode
