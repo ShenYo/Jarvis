@@ -207,3 +207,59 @@ required and the `gh` directory must differ from `gh_config_dir`; every `--codex
 check, and what is written, then use that account. `codex_login` equal to `login`
 means the same as not set. A `codex_email` or `codex_gh_config_dir` without `codex_login` is an
 error, and `codex_email` must differ from `email`.
+
+## agy
+
+`apply-agent-identity.sh --agy` gives `agy` CLI (observed on `agy` CLI 1.5.21) the
+same machine account with its own SSH key, so that key can be revoked alone. Unlike
+Claude Code, `agy` has no `settings.json` `env` block (`--settings '{"env":...}'` is
+rejected), and `~/.local/bin/agy` is auto-updated in place. However, probes on `agy`
+CLI 1.5.21 confirmed that `agy` passes its launch environment verbatim into both
+`run_command` and `PreToolUse` hooks — including `GIT_CONFIG_COUNT`,
+`GIT_CONFIG_KEY_n`, `GIT_CONFIG_VALUE_n`, and `JARVIS_AGENT_IDENTITY`.
+
+A real `--agy` run writes, only when every check passes:
+
+- `${AGY_CONFIG_DIR:-~/.gemini/config}/bin/agy` (mode 700): a generated wrapper script
+  that finds the real `agy` binary on `PATH` (skipping its own directory and itself,
+  falling back to `~/.local/bin/agy`), unsets hijacking variables (`GH_TOKEN`,
+  `GITHUB_TOKEN`, `GH_ENTERPRISE_TOKEN`, `GITHUB_ENTERPRISE_TOKEN`, `GH_HOST`,
+  `GIT_CONFIG_PARAMETERS`, and any inherited `GIT_CONFIG_*`), exports the identity
+  environment, and `exec`s the real binary.
+- `${AGY_CONFIG_DIR:-~/.gemini/config}/agent-identity.applied.json` (mode 600): records
+  the `env` map, wrapper path, and wrapper `sha256`.
+
+Because `agy` preserves `GIT_CONFIG_COUNT`, HTTPS remotes are forced onto SSH with
+`GIT_CONFIG_COUNT=2` (`url.git@github.com:.insteadOf=https://github.com/` and an empty
+`credential.helper`), outranking both `~/.gitconfig` and per-repo `.git/config`, paired
+with fail-closed `GIT_TERMINAL_PROMPT=0`, `GIT_ASKPASS=/usr/bin/false`, and
+`SSH_ASKPASS=/usr/bin/false`.
+
+The script never edits shell rc files. To use the wrapper by default, prepend
+`$HOME/.gemini/config/bin` to `PATH` in your own shell rc (for example `~/.zshrc`), or
+invoke `~/.gemini/config/bin/agy` directly. A pre-existing wrapper not recorded in
+`agent-identity.applied.json` — or one whose `sha256` changed since apply — is a
+`CONFLICT`: `--agy` refuses to overwrite it and `--unapply --agy` refuses to remove it.
+
+Two config keys are used by `--agy`: `agy_ssh_key` (required for `--agy`, must differ
+from both `ssh_key` and `codex_ssh_key`) and `agy_author_name` (optional, default
+`agy`). `--agy` reuses `login`, `email`, `gh_config_dir`, and `repos`. The commands for
+a new machine are in [Setting up a new machine](./setup-new-machine.md#agy).
+
+**Guard integration.** When `JARVIS_AGENT_IDENTITY` is set in the hook's environment,
+`bash-guard.py --agy` verifies the environment against
+`~/.gemini/config/agent-identity.applied.json` and refuses identity overrides on GitHub
+writes (`GH_TOKEN`, `git -c credential.*`, `env -u GH_CONFIG_DIR`, etc.), matching
+Claude Code. The `--require-identity` switch stays **off** for `agy`, because
+`~/.gemini/config/hooks.json` is shared with Antigravity IDE.
+
+**Antigravity IDE stays on the owner's identity.** Antigravity IDE (observed on 2.36.0)
+is a signed macOS app bundle launched by LaunchServices with no per-app environment
+injection point short of global changes (`launchctl`, `~/.gitconfig`, or shell rc
+exports), which would leak the agent identity into the owner's own terminals. It
+therefore runs on the owner's identity without `JARVIS_AGENT_IDENTITY` set, and
+`bash-guard.py --agy` leaves its GitHub writes unblocked by identity rules.
+
+**External terminal for personal Git/GitHub work.** Any child process spawned inside an
+`agy` CLI session launched through the wrapper inherits the agent identity environment.
+Use a separate external terminal to commit, push, or approve pull requests as yourself.

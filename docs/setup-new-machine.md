@@ -391,6 +391,29 @@ environment.
 Check: `bash ~/.Jarvis/scripts/apply-agent-identity.sh --check --codex` prints
 `apply-agent-identity: state: applied`.
 
+### agy
+
+`agy` CLI (observed on 1.5.21) gets the same machine account with its own SSH
+key, so that key can be revoked alone. The config file must already exist, so do
+Claude Code first. `--setup --agy` skips the `gh` login, which `agy` shares:
+
+```sh
+bash ~/.Jarvis/scripts/apply-agent-identity.sh --setup --agy   # appends agy_ssh_key and agy_author_name after asking, generates agy's key
+# add the printed .pub to the machine account on GitHub
+bash ~/.Jarvis/scripts/apply-agent-identity.sh --check --agy
+bash ~/.Jarvis/scripts/apply-agent-identity.sh --agy           # writes ~/.gemini/config/bin/agy and agent-identity.applied.json
+```
+
+**Person-only:** to have plain `agy` pick up the wrapper, prepend
+`$HOME/.gemini/config/bin` to `PATH` in your own shell rc (for example
+`export PATH="$HOME/.gemini/config/bin:$PATH"` in `~/.zshrc`), or invoke
+`~/.gemini/config/bin/agy` directly. The script never edits shell rc files.
+Antigravity IDE (2.36.0) stays on the owner's identity (see
+[agy](./agent-identity.md#agy)).
+
+Check: `bash ~/.Jarvis/scripts/apply-agent-identity.sh --check --agy` prints
+`apply-agent-identity: state: applied`.
+
 ## 6. Optional: turn the agent-identity switch on
 
 Stage 3, optional.
@@ -447,6 +470,7 @@ stage a row belongs to; skip the rows of a stage you did not do.
 | `bash ~/.Jarvis/scripts/apply-agent-resume.sh --check` | `already installed` (only with Herdr) | 2 |
 | `bash ~/.Jarvis/scripts/apply-agent-identity.sh --check` | `state: applied`, `Next: nothing — the identity is already applied; a new Claude Code session uses it`, `all checks passed` | 3 only |
 | `bash ~/.Jarvis/scripts/apply-agent-identity.sh --check --codex` | `state: applied`, `Next: nothing — the identity is already applied; a new Codex session uses it`, `all checks passed` | 3 only |
+| `bash ~/.Jarvis/scripts/apply-agent-identity.sh --check --agy` | `state: applied`, `Next: nothing — the identity is already applied; launch agy through ~/.gemini/config/bin/agy`, `all checks passed` | 3 only |
 
 After step 6, both identity checks also show an `OK` line for the
 `agent-identity switch`, with Claude Code and Codex both `on`.

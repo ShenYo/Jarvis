@@ -328,6 +328,28 @@ Codex：執行中的 session 仍用舊的環境。
 檢查：`bash ~/.Jarvis/scripts/apply-agent-identity.sh --check --codex` 印出
 `apply-agent-identity: state: applied`。
 
+### agy
+
+`agy` CLI（於 1.5.21 觀察）使用同一個 machine account，加上自己專屬的 SSH key，
+這把 key 因此可以單獨撤銷。設定檔必須已經存在，所以先做 Claude Code。
+`--setup --agy` 會略過 `gh` 登入，因為 `agy` 共用它：
+
+```sh
+bash ~/.Jarvis/scripts/apply-agent-identity.sh --setup --agy   # 詢問後把 agy_ssh_key 與 agy_author_name 附加到設定檔，並產生 agy 的 key
+# 把印出的 .pub 加到 GitHub 上的 machine account
+bash ~/.Jarvis/scripts/apply-agent-identity.sh --check --agy
+bash ~/.Jarvis/scripts/apply-agent-identity.sh --agy           # 寫入 ~/.gemini/config/bin/agy 與 agent-identity.applied.json
+```
+
+**Person-only：** 要讓直接執行 `agy` 時使用這支 wrapper，請在你自己的 shell rc
+裡把 `$HOME/.gemini/config/bin` 加到 `PATH` 最前面（例如在 `~/.zshrc` 加入
+`export PATH="$HOME/.gemini/config/bin:$PATH"`），或直接執行
+`~/.gemini/config/bin/agy`。這支腳本絕不編輯 shell rc 檔。Antigravity IDE
+（2.36.0）維持 owner 身分（見 [agy](./agent-identity.md#agy)）。
+
+檢查：`bash ~/.Jarvis/scripts/apply-agent-identity.sh --check --agy` 印出
+`apply-agent-identity: state: applied`。
+
 ## 6. 選用：打開 agent-identity 開關
 
 Stage 3，選用。
@@ -371,6 +393,7 @@ bash ~/.Jarvis/scripts/apply-agent-identity.sh --require
 | `bash ~/.Jarvis/scripts/apply-agent-resume.sh --check` | `already installed`（只在有 Herdr 時） | 2 |
 | `bash ~/.Jarvis/scripts/apply-agent-identity.sh --check` | `state: applied`、`Next: nothing — the identity is already applied; a new Claude Code session uses it`、`all checks passed` | 只有 3 |
 | `bash ~/.Jarvis/scripts/apply-agent-identity.sh --check --codex` | `state: applied`、`Next: nothing — the identity is already applied; a new Codex session uses it`、`all checks passed` | 只有 3 |
+| `bash ~/.Jarvis/scripts/apply-agent-identity.sh --check --agy` | `state: applied`、`Next: nothing — the identity is already applied; launch agy through ~/.gemini/config/bin/agy`、`all checks passed` | 只有 3 |
 
 做完第 6 步之後，兩個 identity 檢查也會多出一行 `agent-identity switch` 的 `OK`，Claude Code 與 Codex 都是
 `on`。
