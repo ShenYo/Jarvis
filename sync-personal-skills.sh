@@ -22,9 +22,9 @@
 # and the checks below make it visible.
 #
 # Usage: sync-personal-skills.sh [--check]
-#   --check  change nothing: report every link that a normal run would create or
-#            repair as MISSING, DANGLING or CONFLICT, and exit 1 when there is
-#            any. scripts/doctor.sh runs it this way.
+#   --check  change nothing: report every link that a normal run would create,
+#            repair or prune as MISSING, DANGLING or CONFLICT, and exit 1 when
+#            there is any. scripts/doctor.sh runs it this way.
 set -euo pipefail
 
 check=0
@@ -148,6 +148,27 @@ agents_prefix() {
   printf '%s\n' "${prefix}.agents/skills"
 }
 
+# is_owned_skill_target <link target> <expected prefix>
+#
+# True only when a symlink target points inside the canonical skills tree
+# (relative through ~/.agents, absolute through ~/.agents, or into ~/.Jarvis),
+# with no "." or ".." path segments that could escape it.
+is_owned_skill_target() {
+  local dest=$1 prefix=$2 rel=""
+  case "$dest" in
+    "$prefix"/*) rel=${dest#"$prefix"/} ;;
+    "$HOME/.agents/skills"/*) rel=${dest#"$HOME/.agents/skills"/} ;;
+    "$CANONICAL"/*) rel=${dest#"$CANONICAL"/} ;;
+    "$CANONICAL_PARENT/skills"/*) rel=${dest#"$CANONICAL_PARENT/skills"/} ;;
+    *) return 1 ;;
+  esac
+  [ -n "$rel" ] || return 1
+  case "/$rel/" in
+    */../*|*/./*) return 1 ;;
+  esac
+  return 0
+}
+
 bridge() {
   local target="$1" label="$2"
   shift 2
@@ -193,9 +214,32 @@ bridge() {
     fi
   done < <(skills)
 
+  # Prune dangling links this script owns (skills removed from the canonical
+  # tree) on a normal run; leave foreign dangling links untouched and reported.
+  local pruned=0 dest
+  for link in "$target"/*; do
+    [ -e "$link" ] && continue
+    [ -L "$link" ] || continue   # the unexpanded glob of an empty directory
+    name=$(basename "$link")
+    case "$reserved" in *" $name "*) continue ;; esac
+    dest=$(readlink "$link")
+    if [ "$check" = 0 ] && is_owned_skill_target "$dest" "$prefix"; then
+      rm -- "$link"
+      echo "pruned   $label: $name -> $dest (removed skill)"
+      pruned=$((pruned + 1))
+      continue
+    fi
+    echo "DANGLING $label: $name -> $dest" >&2
+    fail=1
+  done
+
   local total
   total=$(find "$target" -maxdepth 1 -mindepth 1 | wc -l | tr -d ' ')
-  echo "$label: $created new link(s); $total entries"
+  if [ "$pruned" -gt 0 ]; then
+    echo "$label: $created new link(s), $pruned pruned; $total entries"
+  else
+    echo "$label: $created new link(s); $total entries"
+  fi
 
   # Every canonical skill must be reachable.
   while IFS=$'\t' read -r rel name; do
@@ -204,16 +248,6 @@ bridge() {
       fail=1
     fi
   done < <(skills)
-
-  # No link may dangle, including ones this script did not create.
-  for link in "$target"/*; do
-    [ -e "$link" ] && continue
-    [ -L "$link" ] || continue   # the unexpanded glob of an empty directory
-    name=$(basename "$link")
-    case "$reserved" in *" $name "*) continue ;; esac
-    echo "DANGLING $label: $name -> $(readlink "$link")" >&2
-    fail=1
-  done
 }
 
 bridge "$HOME/.claude/skills" "Claude Code"

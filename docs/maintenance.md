@@ -33,17 +33,23 @@ Named, reviewed updates preserve the decision about what leaves this repository.
 
 ### Remove
 
-Remove a canonical Skill through a reviewed Git change. Then inspect for its
-now-dangling bridge links, remove only those exact links, and rerun the bridge
-script. The script reports dangling non-reserved entries, but replaces a
-dangling entry at a canonical skill name; it does not guess which live-looking
-tool entries are safe to delete.
+Remove a canonical Skill through a reviewed Git change, then rerun
+[`~/.Jarvis/sync-personal-skills.sh`](../sync-personal-skills.sh). A normal run
+automatically prunes dangling bridge links whose target points inside the
+canonical skills tree (`.agents/skills/`), while `--check` only reports them as
+`DANGLING`. A foreign dangling link, one that points anywhere else, is left
+untouched and reported, and the run exits 1 until you delete that exact link
+yourself. Live tool entries are left alone; only one that holds a canonical
+Skill's name is reported, as a conflict.
+
+To inspect dangling bridge links without changing anything:
 
 ```sh
-find ~/.claude/skills -maxdepth 1 -type l ! -exec test -e {} \; -print
-CODEX_SKILLS="${CODEX_HOME:-$HOME/.codex}/skills"
-[ ! -d "$CODEX_SKILLS" ] || find "$CODEX_SKILLS" -maxdepth 1 -type l ! -exec test -e {} \; -print
+~/.Jarvis/sync-personal-skills.sh --check
 ```
+
+It exits 1 while anything is `DANGLING`, missing or in conflict, so right after
+a removal, before a normal run, exit 1 is expected.
 
 ### Verify
 
@@ -138,8 +144,8 @@ are not, by themselves, a reason to reinstall.
 ls -ld ~/.agents ~/.Jarvis/.agents
 readlink ~/.agents
 
-# Ensure bridge directories and missing/dangling canonical-name links; report
-# dangling non-reserved entries.
+# Ensure bridge directories, create/repair canonical-name links, prune stale
+# owned links into .agents/skills/, and report foreign dangling entries.
 ~/.Jarvis/sync-personal-skills.sh
 
 # Show dangling bridge links without changing them.
