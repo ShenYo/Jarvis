@@ -10,7 +10,8 @@ aliases, expands short-flag clusters, and resolves a bare `git push` against
 the branch it would push.
 
 It answers "deny" for the permanently prohibited operations and "ask" for the
-human-review checkpoints, and says nothing otherwise, so the normal permission
+human-review checkpoints and for deletions Git or a backup can undo (see
+temporary_path for rm -r), and says nothing otherwise, so the normal permission
 flow decides. It never answers "allow".
 
 What it cannot see: a script file it is asked to run, a program that builds a
@@ -76,6 +77,13 @@ PROHIBITED = (
     "themselves."
 )
 CHECKPOINT = "This is a human-review checkpoint: a person decides it."
+RECOVERABLE = (
+    "It can be undone, so the user answers it in the permission prompt. Before "
+    "the call, state in your message the intent, why it is needed, what the "
+    "deletion check found (each target exists and is what it should be, nothing "
+    "still uses it, the command reaches only what is meant) and anything to "
+    "watch for."
+)
 CODEX_CHECKPOINT = (
     CHECKPOINT[:-1] + ", and Codex cannot ask. State the exact command and "
     "let the user run it, or do it in a runtime that can ask."
@@ -334,6 +342,9 @@ class Result:
         self.setup_broken = False  # ...because the applied identity's record or env is not sound
         self.auto_merges = []  # each `gh pr merge --auto` still to be verified
         self.command = ""      # the whole command text, which an auto-merge must be all of
+        self.recoverable = False  # an ask is a recoverable deletion: its reason says what to state first
+        self.rm_temp = False   # an rm -r under a temporary root asked
+        self.not_rm = False    # the line runs a simple command other than rm
 
     def github_write(self, what):
         if what not in self.writes:
@@ -378,6 +389,12 @@ class Result:
     def check(self, why):
         if why not in self.ask:
             self.ask.append(why)
+
+    def undoable(self, why):
+        """Ask for a deletion Git or a backup can undo. Codex and agy mode
+        still deny it, as they deny every ask."""
+        self.check(why)
+        self.recoverable = True
 
 
 class Ctx:
@@ -790,8 +807,9 @@ def strip_options(name, argv, res):
     return argv, split
 
 
-def unwrap(argv, res):
-    """Strip assignments and wrapper commands; return the real argv."""
+def unwrap(argv, res, seen=None):
+    """Strip assignments and wrapper commands; return the real argv. The
+    wrappers' names are added to `seen` when it is given."""
     while argv:
         m = ASSIGN.match(argv[0])
         if m:
@@ -801,6 +819,8 @@ def unwrap(argv, res):
         name = os.path.basename(argv[0])
         if name not in WRAPPERS:
             return argv
+        if seen is not None:
+            seen.append(name)
         argv, split = strip_options(name, argv[1:], res)
         if split is not None:
             argv = shlex.split(split) + argv  # and unwrap what it split, too
@@ -815,12 +835,17 @@ def analyze_argv(argv, ctx, res, depth, bodies, piped=()):
     while argv and argv[0] in KEYWORDS:
         argv = argv[1:]
     if not argv or argv[0] in ("for", "case", "select", "function"):
+        if argv:
+            res.not_rm = True
         return
     stdin = heredoc_bodies(argv, bodies) + stdin_files(argv, ctx) + list(piped)
-    argv = unwrap(plain_args(argv), res)
+    wrappers = []
+    argv = unwrap(plain_args(argv), res, wrappers)
+    name = os.path.basename(argv[0]) if argv else ""
+    if name != "rm":
+        res.not_rm = True  # anything else in the line could change an rm target first
     if not argv:
         return
-    name = os.path.basename(argv[0])
     args = argv[1:]
 
     if name in ("cd", "pushd", "popd"):
@@ -862,7 +887,7 @@ def analyze_argv(argv, ctx, res, depth, bodies, piped=()):
     elif name == "gh":
         analyze_gh(args, ctx, res, stdin)
     elif name == "rm":
-        analyze_rm(args, res)
+        analyze_rm(args, res, "xargs" in wrappers)
     elif name == "find":
         analyze_find(args, ctx, res, depth, bodies)
 
@@ -1303,7 +1328,12 @@ def stash_rule(o, directory, res):
 
 def worktree_rule(o, directory, res):
     if o.pos[:1] and o.pos[0] == "remove":
-        res.no("git worktree remove deletes a worktree")
+        if "f" in o.short or has_long(o, "--force", 3):  # Git takes --f for --force
+            res.no("git worktree remove --force deletes a worktree with uncommitted work")
+        else:
+            res.undoable("git worktree remove deletes a clean worktree and its ignored files; "
+                         "first run git -C <worktree> status --short --ignored and name every "
+                         "ignored file in your message, since nothing brings those back")
 
 
 def checkout_rule(o, directory, res):
@@ -1328,13 +1358,13 @@ def switch_rule(o, directory, res):
 
 
 def branch_rule(o, directory, res):
-    if "d" in o.short or "D" in o.short or has_long(o, "--delete", 5):
-        res.no("git branch -d/-D deletes a branch")
+    if "d" in o.short or "D" in o.short or has_long(o, "--delete", 3):
+        res.undoable("git branch -d/-D deletes a local branch")
 
 
 def tag_rule(o, directory, res):
-    if "d" in o.short or has_long(o, "--delete", 5):
-        res.no("git tag -d deletes a tag")
+    if "d" in o.short or has_long(o, "--delete", 3):
+        res.undoable("git tag -d deletes a local tag")
 
 
 def update_ref_rule(o, directory, res):
@@ -1350,12 +1380,15 @@ def symbolic_ref_rule(o, directory, res):
 
 
 def rm_rule(o, directory, res):
-    res.no("git rm deletes files (to unstage, use git restore --staged <path>)")
+    if "f" in o.short or has_long(o, "--force", 3):
+        res.no("git rm --force deletes uncommitted edits, which nothing brings back")
+        return
+    res.undoable("git rm deletes tracked files (to unstage only, use git restore --staged <path>)")
 
 
 def remote_rule(o, directory, res):
     if o.pos[:1] and o.pos[0] in ("remove", "rm", "set-url"):
-        res.no("git remote %s removes or rewrites a remote" % o.pos[0])
+        res.undoable("git remote %s removes or rewrites a remote" % o.pos[0])
 
 
 def config_rule(o, directory, res):
@@ -1959,10 +1992,50 @@ def read_small(path, cwd=None):
 
 # --- rm, find -----------------------------------------------------------------
 
-def analyze_rm(args, res):
+def analyze_rm(args, res, xargs=False):
     o = parse(args)
     if "r" in o.short or "R" in o.short or has_long(o, "--recursive", 5):
-        res.no("rm -r deletes a directory tree")
+        if xargs:
+            res.no("rm -r under xargs deletes targets the guard cannot see")
+        elif o.pos and all(temporary_path(t) for t in o.pos):
+            res.undoable("rm -r deletes a directory tree under the temporary directory")
+            res.rm_temp = True
+        else:
+            res.no("rm -r deletes a directory tree outside the temporary directory (only literal "
+                   "absolute paths under $TMPDIR or the Claude Code scratchpad may be asked for)")
+
+
+def temporary_roots():
+    """$TMPDIR and the Claude Code scratchpad, symlinks resolved. $TMPDIR
+    counts only under /private/var/folders/ or /private/tmp/ and when it does
+    not hold the home directory; the scratchpad only as a real directory,
+    not a symlink, owned by this user."""
+    home = os.path.realpath(os.path.expanduser("~"))
+    roots = []
+    tmp = os.environ.get("TMPDIR") or ""
+    if os.path.isabs(tmp):
+        r = os.path.realpath(tmp)
+        if (r.startswith(("/private/var/folders/", "/private/tmp/"))
+                and not (home + os.sep).startswith(r.rstrip(os.sep) + os.sep)):
+            roots.append(r)
+    scratch = "/private/tmp/claude-%d" % os.getuid()
+    try:
+        st = os.lstat(scratch)
+    except OSError:
+        st = None
+    if st and stat.S_ISDIR(st.st_mode) and st.st_uid == os.getuid():
+        roots.append(scratch)
+    return roots
+
+
+def temporary_path(target):
+    """True when the rm target is a literal absolute path that, symlinks
+    resolved, lies strictly under a temporary root. A variable, a
+    substitution, a glob, a brace or a ~ is not literal."""
+    if not os.path.isabs(target) or "__SUBST__" in target or re.search(r"[$`*?\[\]{}~]", target):
+        return False
+    path = os.path.realpath(target)
+    return any(path.startswith(r + os.sep) for r in temporary_roots())
 
 
 def analyze_find(args, ctx, res, depth, bodies):
@@ -1992,6 +2065,9 @@ def decide(command, cwd):
     except Exception as exc:  # unparseable: fail closed only where it matters
         if SUSPECT.search(command):
             res.no("the guard could not parse the command (%s: %s)" % (type(exc).__name__, exc))
+    if res.rm_temp and res.not_rm:
+        res.no("rm -r shares the line with another command, which could move or link its "
+               "target before it runs (run the rm -r on its own)")
     res.judge_identity()
     if res.auto_merges and not (res.deny or res.unset or res.hijack):
         for form in res.auto_merges:
@@ -2082,7 +2158,8 @@ def run():
         cp = CODEX_CHECKPOINT if CODEX else AGY_CHECKPOINT
         emit("deny", GUARD + ": " + "; ".join(res.ask) + ". " + cp)
     elif res.ask:
-        emit("ask", GUARD + ": " + "; ".join(res.ask) + ". " + CHECKPOINT)
+        emit("ask", GUARD + ": " + "; ".join(res.ask) + ". " + CHECKPOINT
+             + (" " + RECOVERABLE if res.recoverable else ""))
 
 
 def main():
