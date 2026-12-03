@@ -83,7 +83,8 @@ In place:
   where Claude Code would ask, because Codex cannot ask ([Codex](./docs/guard.md#codex)).
 - **agy guard.** The same guard runs as a user-level agy hook on `run_command`,
   refusing where Claude Code would ask; the owner live-checked it on 2026-11-30
-  in agy CLI 1.5.20 and Antigravity IDE 2.36.0 ([agy](./docs/guard.md#agy)).
+  in agy CLI 1.5.20 and Antigravity IDE 2.36.0, and the CLI rows were rerun in
+  agy CLI 1.5.22 on 2026-12-03 ([agy](./docs/guard.md#agy)).
 - **Git hooks and CI.** The three [local hooks](./docs/git-hooks.md) run in this
   clone. The [`CI`](.github/workflows/ci.yml) workflow runs on every pull
   request, and its four checks (the tests on Linux and macOS, the Skills

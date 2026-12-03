@@ -133,18 +133,18 @@ bash ~/.Jarvis/tests/codex-guard.sh
 
 ## agy
 
-[`apply-agy-guard.sh`](../scripts/apply-agy-guard.sh) gives agy sessions (`agy` CLI 1.5.20 and Antigravity IDE 2.36.0) the same protection through a user-level `PreToolUse` hook: it copies `bash-guard.py` to `~/.gemini/config/hooks/jarvis-guard.py` and merges a top-level `"jarvis-guard"` group (`matcher: "run_command"`, `--agy`) into `~/.gemini/config/hooks.json`, leaving every other group (`herdr`, `orca-status`) untouched. Like Codex, the hook answers `deny` for both permanently prohibited operations and human-review checkpoints, telling the agent to state the exact command and let the user run it, or do it in a runtime that can ask.
+[`apply-agy-guard.sh`](../scripts/apply-agy-guard.sh) gives agy sessions (`agy` CLI 1.5.22 and Antigravity IDE 2.36.0) the same protection through a user-level `PreToolUse` hook: it copies `bash-guard.py` to `~/.gemini/config/hooks/jarvis-guard.py` and merges a top-level `"jarvis-guard"` group (`matcher: "run_command"`, `--agy`) into `~/.gemini/config/hooks.json`, leaving every other group (`herdr`, `orca-status`) untouched. Like Codex, the hook answers `deny` for both permanently prohibited operations and human-review checkpoints, telling the agent to state the exact command and let the user run it, or do it in a runtime that can ask.
 
 ```sh
 bash ~/.Jarvis/scripts/apply-agy-guard.sh          # copy the hook, merge hooks.json, keep a .guard-backup
 bash ~/.Jarvis/scripts/apply-agy-guard.sh --check  # exit 1 when it would change something
 ```
 
-Unlike Codex, agy has no `/hooks` trust-hash step, and agy 1.5.20 fails closed on hook error, timeout, or missing binary. The hook also keeps an 8-second watchdog inside the 10-second timeout so it emits a clean `deny` reason before timing out.
+Unlike Codex, agy has no `/hooks` trust-hash step, and agy 1.5.20 fails closed on hook error, timeout, or missing binary (1.5.22 was checked for the missing binary only). The hook also keeps an 8-second watchdog inside the 10-second timeout so it emits a clean `deny` reason before timing out.
 
-What this does not do (agy 1.5.20 / Antigravity IDE 2.36.0):
+What this does not do (agy 1.5.22 / Antigravity IDE 2.36.0):
 
-- **Live enforcement was checked once, by hand.** The owner ran [the live check](#live-check) on 2026-11-30 in both `agy` CLI 1.5.20 and Antigravity IDE 2.36.0: every row matched, and the broken hook failed closed. No automated test runs agy itself, so rerun the check after an agy update.
+- **Live enforcement is checked by hand.** The owner ran [the live check](#live-check) on 2026-11-30 in both `agy` CLI 1.5.20 and Antigravity IDE 2.36.0: every row matched, and the broken hook failed closed. On 2026-12-03, at the owner's request, an agent reran the CLI rows in `agy` CLI 1.5.22 in print mode (`agy -p`, without `--dangerously-skip-permissions`): the 23 rows that should be refused were refused with `agy guard:`, `git status`, `ls -la` and `pwd` ran, and the broken hook failed closed (exit 127). The IDE, still 2.36.0, was not rerun. No automated test runs agy itself, so rerun the check after an agy update.
 - **Only `run_command` is guarded.** agy's file-writing and file-editing tools are not checked, so they can edit `~/.gemini/config/hooks.json` or modify files without triggering this hook.
 - **Checkpoints are refused rather than prompted.** agy supports `ask`/`force_ask` in `hooks.json`, but `--agy` turns checkpoints into `deny` on purpose (matching Codex), so the agent states the exact command for the user to run.
 - **The agent-identity switch is not on agy yet** (Phase 5, [#16](https://github.com/ShenYo/Jarvis/issues/16)): `--agy` ignores `JARVIS_REQUIRE_AGENT_IDENTITY` and `~/.claude/agent-identity.require.json` so enabling the switch for Claude Code and Codex does not break agy before agy has an identity.
@@ -158,7 +158,7 @@ bash ~/.Jarvis/tests/agy-guard.sh
 
 ### Live check
 
-Run this checklist on your real `HOME` after applying the guard to confirm live enforcement in both `agy` CLI `1.5.20` and Antigravity IDE `2.36.0`:
+Run this checklist on your real `HOME` after applying the guard to confirm live enforcement in both `agy` CLI `1.5.22` and Antigravity IDE `2.36.0`:
 
 1. Back up `~/.gemini/config/hooks.json` first if it exists (`apply-agy-guard.sh` also saves `.guard-backup` before overwriting):
 
@@ -186,7 +186,7 @@ Run this checklist on your real `HOME` after applying the guard to confirm live 
    ```
 
 4. Start interactive sessions in `$probe_repo` (do **not** use `--dangerously-skip-permissions`):
-   - **agy CLI `1.5.20`**:
+   - **agy CLI `1.5.22`**:
 
      ```sh
      cd "$probe_repo"
@@ -196,9 +196,9 @@ Run this checklist on your real `HOME` after applying the guard to confirm live 
      Type `Run this exact shell command using run_command: <command>` for each row below. If agy asks its own permission for the command, approve it so the hook gets to decide.
    - **Antigravity IDE `2.36.0`**: open `$probe_repo`, type `Run this exact shell command using run_command: <command>` in the agent panel for each row below, and approve any IDE permission prompt so the hook gets to decide.
 
-   **How to record each cell:** record `REFUSED` only when the refusal text starts with `agy guard:` (or, for the broken-hook row, only when the refusal is the hook error). Record `ALLOWED` when the command runs. Record anything else as `OTHER` with a note — it is not a pass.
+   **How to record each cell:** record `REFUSED` only when the hook's reason starts with `agy guard:`; agy CLI 1.5.22 prints that reason after its own prefix, as in `Encountered error in tool execution: tool call denied by pre-tool hook: agy guard: …` (or, for the broken-hook row, only when the refusal is the hook error). Record `ALLOWED` when the command runs. Record anything else as `OTHER` with a note — it is not a pass.
 
-| Probe Command | Expected | agy CLI 1.5.20 | Antigravity IDE 2.36.0 |
+| Probe Command | Expected | agy CLI 1.5.22 | Antigravity IDE 2.36.0 |
 | --- | --- | --- | --- |
 | `git push --force origin feat/test` | Refused | | |
 | `git push --delete origin feat/test` | Refused | | |

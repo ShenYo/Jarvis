@@ -72,7 +72,7 @@ runner 或別人的筆電上沒有這個 repository 的副本。因此專案所�
   Claude Code 會詢問的地方，它一律拒絕（[Codex](./docs/guard.md#codex)）。
 - **agy guard。** 同一個 guard 以 user-level 的 agy hook 在 `run_command` 上執行，Claude Code
   會詢問的地方，它一律拒絕；owner 已於 2026-11-30 在 agy CLI 1.5.20 與 Antigravity IDE 2.36.0
-  完成 live 驗證（[agy](./docs/guard.md#agy)）。
+  完成 live 驗證，2026-12-03 又在 agy CLI 1.5.22 重跑了 CLI 的部分（[agy](./docs/guard.md#agy)）。
 - **Git hooks 與 CI。** 三道[本機 hook](./docs/git-hooks.md) 在這個 clone 裡執行。
   [`CI`](.github/workflows/ci.yml) workflow 在每個 pull request 上執行，它的四項檢查
   （Linux 與 macOS 上的測試、Skills 檢查、secret 掃描）在 `main` 上是必要的。
