@@ -2623,25 +2623,30 @@ echo "== no temporary file is left behind (#132)"
 # Each run points TMPDIR at a new, empty directory of its own, which must still be empty afterwards:
 # the settings snapshot is a copy of settings.json, and settings.json may hold environment values.
 tn=0
-tmprun() { # sandbox kind (sandbox, rsandbox, csandbox, or keep for the current one), then the arguments for run
-  local kind=$1 t left; shift
+tmprun() { # sandbox kind (sandbox, rsandbox, csandbox, or keep for the current one), expected exit, then the arguments for run
+  local kind=$1 want=$2 t left; shift 2
   [ "$kind" = keep ] || "$kind"
   tn=$((tn + 1)); t="$dir/tmp$tn"; mkdir "$t"; XENV="TMPDIR=$t"
   run "$@"; rc=$?
   XENV=""
   left=$(find "$t" -mindepth 1 -print | sed "s|^$t/||" | tr '\n' ' ')
-  check "temp files: ${*:-apply} exits 0" test "$rc" = 0
+  check "temp files: ${*:-apply} exits $want" test "$rc" = "$want"
   check "temp files: ${*:-apply} leaves nothing in TMPDIR${left:+ (left: $left)}" test -z "$left"
 }
-tmprun sandbox --check
-tmprun keep
-tmprun keep --check
-tmprun keep --unapply
-tmprun rsandbox --require
-tmprun keep --unrequire
-tmprun csandbox --codex --check
-tmprun keep --codex
-tmprun keep --codex --unapply
+tmprun sandbox 0 --check
+tmprun keep 0
+tmprun keep 0 --check
+tmprun keep 0 --unapply
+tmprun rsandbox 0 --require
+tmprun keep 0 --unrequire
+tmprun csandbox 0 --codex --check
+tmprun keep 0 --codex
+tmprun keep 0 --codex --unapply
+if [ "$(id -u)" != 0 ]; then # the copy fails: settings.json cannot be read
+  sandbox; chmod 000 "$settings"
+  tmprun keep 1 --check
+  chmod 600 "$settings"
+fi
 
 echo "== no account is named in the script"
 check "the script names no account of its own" bash -c "! grep -n -i 'shenyo' '$repo/scripts/apply-agent-identity.sh' | grep -q ."
