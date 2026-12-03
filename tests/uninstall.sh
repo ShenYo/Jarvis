@@ -430,5 +430,29 @@ mrun --remove
   logg "^left     $H/.gemini/config/hooks/jarvis-guard\.py  (not byte-identical"; } &&
   ok "agy guard edited hook: reported as left and kept" || bad "agy guard edited hook" "$log"
 
+# --- agy agent identity (--unapply --agy) ------------------------------------
+mini agy-id-applied
+mkdir -p "$H/.gemini/config/bin"
+printf '#!/bin/bash -p\n# Managed by Jarvis apply-agent-identity.sh --agy\n' >"$H/.gemini/config/bin/agy"
+chmod 700 "$H/.gemini/config/bin/agy"
+agy_sha=$( (shasum -a 256 "$H/.gemini/config/bin/agy" 2>/dev/null || sha256sum "$H/.gemini/config/bin/agy") | awk '{print $1}' )
+jq -n --arg w "$H/.gemini/config/bin/agy" --arg s "$agy_sha" '{version: 1, env: {JARVIS_AGENT_IDENTITY: "bot"}, wrapper: $w, wrapper_sha256: $s}' \
+  >"$H/.gemini/config/agent-identity.applied.json"
+mrun --dry-run
+{ [ "$rc" = 0 ] && [ -f "$H/.gemini/config/bin/agy" ] && [ -f "$H/.gemini/config/agent-identity.applied.json" ] &&
+  logg "^would run  bash .*apply-agent-identity\.sh --unapply --agy"; } &&
+  ok "agy identity dry-run: reports would run --unapply --agy without removing wrapper or record" || bad "agy identity dry-run" "$log"
+mrun --remove
+{ [ "$rc" = 0 ] && [ ! -e "$H/.gemini/config/bin/agy" ] && [ ! -e "$H/.gemini/config/agent-identity.applied.json" ]; } &&
+  ok "agy identity remove: removes wrapper and record via --unapply --agy" || bad "agy identity remove" "$log"
+
+mini agy-id-norec
+mkdir -p "$H/.gemini/config/bin"
+printf '#!/bin/sh\necho keep\n' >"$H/.gemini/config/bin/agy"
+chmod 700 "$H/.gemini/config/bin/agy"
+mrun --remove
+{ [ "$rc" = 0 ] && [ -f "$H/.gemini/config/bin/agy" ] && [ "$(cat "$H/.gemini/config/bin/agy")" = $'#!/bin/sh\necho keep' ]; } &&
+  ok "agy identity no record: wrapper untouched" || bad "agy identity no record" "$log"
+
 echo
 if [ "$fails" = 0 ]; then echo "uninstall: all passed"; else echo "uninstall: $fails FAILED"; exit 1; fi

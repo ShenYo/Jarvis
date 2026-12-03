@@ -1437,9 +1437,14 @@ probe_agy deny "gh pr merge 1"
 probe_agy deny "git push origin main" "$onmain"
 probe_agy allow "git status"
 probe_agy allow "ls -la"
-# --require-identity stays OFF for agy even when JARVIS_REQUIRE_AGENT_IDENTITY=1 is set (Antigravity IDE shares hooks.json).
+# --require-identity stays OFF for agy even when JARVIS_REQUIRE_AGENT_IDENTITY=1 or ~/.claude/agent-identity.require.json is set (Antigravity IDE shares hooks.json).
 JARVIS_REQUIRE_AGENT_IDENTITY=1 probe_agy allow "git push origin feat/x" "$feat"
 JARVIS_REQUIRE_AGENT_IDENTITY=1 probe_agy allow "gh pr create --title x" "$feat"
+agy_req_home="$root/agy-req-home"
+mkdir -p "$agy_req_home/.claude"
+printf '{"env":{"JARVIS_REQUIRE_AGENT_IDENTITY":"1"}}\n' >"$agy_req_home/.claude/agent-identity.require.json"
+HOME="$agy_req_home" CLAUDE_CONFIG_DIR="$agy_req_home/.claude" probe_agy allow "gh pr create --title x" "$feat"
+HOME="$agy_req_home" CLAUDE_CONFIG_DIR="$agy_req_home/.claude" probe_agy allow "git push origin feat/x" "$feat"
 
 echo "-- agy mode: identity-override protection when JARVIS_AGENT_IDENTITY is set"
 agy_id_home="$root/agy-applied"
