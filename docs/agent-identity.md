@@ -224,8 +224,10 @@ A real `--agy` run writes, only when every check passes:
   that finds the real `agy` binary on `PATH` (skipping its own directory and itself,
   falling back to `~/.local/bin/agy`), unsets hijacking variables (`GH_TOKEN`,
   `GITHUB_TOKEN`, `GH_ENTERPRISE_TOKEN`, `GITHUB_ENTERPRISE_TOKEN`, `GH_HOST`,
-  `GIT_CONFIG_PARAMETERS`, and any inherited `GIT_CONFIG_*`), exports the identity
-  environment, and `exec`s the real binary.
+  `GIT_CONFIG_PARAMETERS`, `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM`, `GIT_DIR`,
+  `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_OBJECT_DIRECTORY`,
+  `GIT_ALTERNATE_OBJECT_DIRECTORIES`, `GIT_NAMESPACE`, and any inherited `GIT_CONFIG_*`),
+  exports the identity environment, and `exec`s the real binary.
 - `${AGY_CONFIG_DIR:-~/.gemini/config}/agent-identity.applied.json` (mode 600): records
   the `env` map, wrapper path, and wrapper `sha256`.
 
@@ -252,6 +254,14 @@ a new machine are in [Setting up a new machine](./setup-new-machine.md#agy).
 writes (`GH_TOKEN`, `git -c credential.*`, `env -u GH_CONFIG_DIR`, etc.), matching
 Claude Code. The `--require-identity` switch stays **off** for `agy`, because
 `~/.gemini/config/hooks.json` is shared with Antigravity IDE.
+
+**Known limit: an `agy` session can rewrite its own wrapper.** `agy`'s file-writing and
+file-editing tools are not seen by the `run_command` guard, so a session can modify
+`~/.gemini/config/bin/agy` directly. A wrapper with the identity stripped makes the next
+`agy` CLI session act as the owner with no refusal, because `--require-identity` stays
+off for `agy`. Both `apply-agent-identity.sh --check --agy` and `scripts/doctor.sh`
+verify the wrapper's `sha256` against `agent-identity.applied.json` and report any
+change, so run `scripts/doctor.sh` after any doubt.
 
 **Antigravity IDE stays on the owner's identity.** Antigravity IDE (observed on 2.36.0)
 is a signed macOS app bundle launched by LaunchServices with no per-app environment
