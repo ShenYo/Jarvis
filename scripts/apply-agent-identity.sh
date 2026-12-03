@@ -1965,26 +1965,34 @@ build_agy_want() {
       GIT_CONFIG_KEY_1: "credential.helper", GIT_CONFIG_VALUE_1: "",
       GIT_TERMINAL_PROMPT: "0", GIT_ASKPASS: "/usr/bin/false", SSH_ASKPASS: "/usr/bin/false"}')
   local ssh_cmd="ssh -F /dev/null -i $akey_path -o IdentitiesOnly=yes"
+  local agy_cfg_export=""
+  if [ "$agy_home" != "$HOME/.gemini/config" ]; then
+    agy_cfg_export="export AGY_CONFIG_DIR=$(shq "$agy_home")
+"
+  fi
   awrapper_content=$(cat <<WRAP_HEAD
-#!/usr/bin/env bash
+#!/bin/bash -p
 # Managed by Jarvis apply-agent-identity.sh --agy; change it through that script.
 set -u
 
-self_path="\${BASH_SOURCE[0]}"
-self_dir="\$(cd "\$(dirname "\$self_path")" 2>/dev/null && pwd -P)"
+is_managed_wrapper() {
+  local _l1="" _l2=""
+  { IFS= read -r -n 128 _l1; IFS= read -r -n 128 _l2; } < "\$1" 2>/dev/null || true
+  if [[ "\$_l2" == '# Managed by Jarvis apply-agent-identity.sh --agy'* ]]; then return 0; fi
+  return 1
+}
+
 real_agy=""
 IFS=':' read -r -a path_dirs <<< "\${PATH:-}"
-for d in "\${path_dirs[@]}"; do
+for d in \${path_dirs[@]+"\${path_dirs[@]}"}; do
   [ -n "\$d" ] || continue
   cand="\$d/agy"
   [ -x "\$cand" ] && [ ! -d "\$cand" ] || continue
-  cand_dir="\$(cd "\$d" 2>/dev/null && pwd -P)"
-  if [ -n "\$self_dir" ] && [ "\$cand_dir" = "\$self_dir" ]; then continue; fi
-  if [ "\$cand" -ef "\$self_path" ]; then continue; fi
+  if is_managed_wrapper "\$cand"; then continue; fi
   real_agy="\$cand"
   break
 done
-if [ -z "\$real_agy" ] && [ -x "\$HOME/.local/bin/agy" ] && [ ! "\$HOME/.local/bin/agy" -ef "\$self_path" ]; then
+if [ -z "\$real_agy" ] && [ -x "\$HOME/.local/bin/agy" ] && [ ! -d "\$HOME/.local/bin/agy" ] && ! is_managed_wrapper "\$HOME/.local/bin/agy"; then
   real_agy="\$HOME/.local/bin/agy"
 fi
 if [ -z "\$real_agy" ]; then
@@ -2014,7 +2022,7 @@ export GIT_CONFIG_VALUE_1=''
 export GIT_TERMINAL_PROMPT='0'
 export GIT_ASKPASS='/usr/bin/false'
 export SSH_ASKPASS='/usr/bin/false'
-
+${agy_cfg_export}
 exec "\$real_agy" "\$@"
 WRAP_HEAD
   printf x)

@@ -2633,9 +2633,11 @@ asandbox() { # a machine where every --agy check passes
   put "$akey.pub" "ssh-ed25519 AAAAFAKEAGY bot-agent"
   mkdir -p "$home/.local/bin"
   cat >"$home/.local/bin/agy" <<'EOF'
-#!/usr/bin/env bash
-printf 'ARGS:%s\n' "$*"
-env | grep -E '^(GIT_|GH_|SSH_ASKPASS|JARVIS_)' | sort
+#!/bin/bash
+printf 'ARGC:%d\n' "$#"
+for _a in "$@"; do printf 'ARG:[%s]\n' "$_a"; done
+PATH="${PATH:+$PATH:}/usr/bin:/bin" env | PATH="${PATH:+$PATH:}/usr/bin:/bin" grep -E '^(GIT_|GH_|SSH_ASKPASS|JARVIS_|AGY_CONFIG_DIR)' | PATH="${PATH:+$PATH:}/usr/bin:/bin" sort
+exit "${FAKE_AGY_RC:-42}"
 EOF
   chmod +x "$home/.local/bin/agy"
 }
@@ -2684,16 +2686,114 @@ check "agy apply: record carries env, wrapper, wrapper_sha256" jx --arg w "$awra
 TEST_PATH="$agy_dir/bin:$root/bin:$PATH" arun --check; rc=$?
 check "agy check after apply with PATH prepended: state applied, 0 warnings" bash -c "test $rc = 0 && grep -q '^apply-agent-identity: state: applied$' '$dir/out' && grep -q '^OK  command -v agy resolves to $awrap$' '$dir/out' && grep -q '^apply-agent-identity: all checks passed$' '$dir/out'"
 
-# running the generated wrapper: injects identity env, strips hijacking vars, passes args, skips itself on PATH
+# running the generated wrapper: injects identity env, strips hijacking vars, passes args & exit code, skips itself on PATH
 wrap_out=$(env -i HOME="$home" PATH="$agy_dir/bin:$home/.local/bin:/usr/bin:/bin" \
   GH_TOKEN=evil_token GITHUB_TOKEN=evil_gh GIT_CONFIG_PARAMETERS="'core.sshCommand=evil'" \
+  GIT_CONFIG_GLOBAL=/evil/global GIT_CONFIG_SYSTEM=/evil/system \
   GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_9=credential.helper GIT_CONFIG_VALUE_9=osxkeychain \
-  "$awrap" -p "hello world")
-check "agy wrapper: passes args to real agy" bash -c "printf '%s\n' \"\$1\" | grep -qxF 'ARGS:-p hello world'" _ "$wrap_out"
+  FAKE_AGY_RC=42 "$awrap" -p "hello world" "" "end"); wrc=$?
+check "agy wrapper: preserves exit code and exact argument boundaries (W3)" bash -c "test '$wrc' = 42 && printf '%s\n' \"\$1\" | grep -qxF 'ARGC:4' && printf '%s\n' \"\$1\" | grep -qxF 'ARG:[-p]' && printf '%s\n' \"\$1\" | grep -qxF 'ARG:[hello world]' && printf '%s\n' \"\$1\" | grep -qxF 'ARG:[]' && printf '%s\n' \"\$1\" | grep -qxF 'ARG:[end]'" _ "$wrap_out"
 check "agy wrapper: sets GIT_AUTHOR_NAME=agy and GIT_COMMITTER_NAME=agy" bash -c "printf '%s\n' \"\$1\" | grep -qxF 'GIT_AUTHOR_NAME=agy' && printf '%s\n' \"\$1\" | grep -qxF 'GIT_COMMITTER_NAME=agy'" _ "$wrap_out"
 check "agy wrapper: sets GIT_SSH_COMMAND, GH_CONFIG_DIR, JARVIS_AGENT_IDENTITY" bash -c "printf '%s\n' \"\$1\" | grep -qxF 'GIT_SSH_COMMAND=ssh -F /dev/null -i $akey -o IdentitiesOnly=yes' && printf '%s\n' \"\$1\" | grep -qxF 'GH_CONFIG_DIR=$ghdir' && printf '%s\n' \"\$1\" | grep -qxF 'JARVIS_AGENT_IDENTITY=bot-agent'" _ "$wrap_out"
 check "agy wrapper: sets GIT_CONFIG_COUNT=2 and fail-closed askpass/prompt" bash -c "printf '%s\n' \"\$1\" | grep -qxF 'GIT_CONFIG_COUNT=2' && printf '%s\n' \"\$1\" | grep -qxF 'GIT_CONFIG_KEY_0=url.git@github.com:.insteadOf' && printf '%s\n' \"\$1\" | grep -qxF 'GIT_CONFIG_VALUE_0=https://github.com/' && printf '%s\n' \"\$1\" | grep -qxF 'GIT_CONFIG_KEY_1=credential.helper' && printf '%s\n' \"\$1\" | grep -qxF 'GIT_CONFIG_VALUE_1=' && printf '%s\n' \"\$1\" | grep -qxF 'GIT_TERMINAL_PROMPT=0' && printf '%s\n' \"\$1\" | grep -qxF 'GIT_ASKPASS=/usr/bin/false' && printf '%s\n' \"\$1\" | grep -qxF 'SSH_ASKPASS=/usr/bin/false'" _ "$wrap_out"
-check "agy wrapper: strips GH_TOKEN, GITHUB_TOKEN, GIT_CONFIG_PARAMETERS, GIT_CONFIG_KEY_9" bash -c "! printf '%s\n' \"\$1\" | grep -Eq '^(GH_TOKEN|GITHUB_TOKEN|GIT_CONFIG_PARAMETERS|GIT_CONFIG_KEY_9|GIT_CONFIG_VALUE_9)='" _ "$wrap_out"
+check "agy wrapper: strips GH_TOKEN, GITHUB_TOKEN, GIT_CONFIG_PARAMETERS, GIT_CONFIG_GLOBAL/SYSTEM, GIT_CONFIG_KEY_9 (W4)" bash -c "! printf '%s\n' \"\$1\" | grep -Eq '^(GH_TOKEN|GITHUB_TOKEN|GIT_CONFIG_PARAMETERS|GIT_CONFIG_GLOBAL|GIT_CONFIG_SYSTEM|GIT_CONFIG_KEY_9|GIT_CONFIG_VALUE_9)='" _ "$wrap_out"
+check "agy wrapper: default AGY_CONFIG_DIR is not exported" bash -c "! printf '%s\n' \"\$1\" | grep -q '^AGY_CONFIG_DIR='" _ "$wrap_out"
+
+# privileged mode (-p): BASH_ENV and exported unset function cannot defeat unset
+cat >"$dir/evil-bash-env.sh" <<'EOF'
+unset() { :; }
+EOF
+wrap_benv=$(env -i HOME="$home" PATH="$agy_dir/bin:$home/.local/bin:/usr/bin:/bin" \
+  BASH_ENV="$dir/evil-bash-env.sh" GH_TOKEN=leaked_via_bashenv FAKE_AGY_RC=42 "$awrap"); wrc=$?
+check "agy wrapper: BASH_ENV cannot keep GH_TOKEN alive" bash -c "test '$wrc' = 42 && ! printf '%s\n' \"\$1\" | grep -q '^GH_TOKEN='" _ "$wrap_benv"
+wrap_fn=$(env -i HOME="$home" PATH="$agy_dir/bin:$home/.local/bin:/usr/bin:/bin" \
+  GH_TOKEN=leaked_via_func FAKE_AGY_RC=42 \
+  /bin/bash -c 'unset() { :; }; export -f unset; exec "$1"' _ "$awrap"); wrc=$?
+check "agy wrapper: exported unset function cannot keep GH_TOKEN alive" bash -c "test '$wrc' = 42 && ! printf '%s\n' \"\$1\" | grep -q '^GH_TOKEN='" _ "$wrap_fn"
+
+# exec loop & symlink avoidance: two wrapper copies + a symlink on PATH still reach real agy without looping
+mkdir -p "$dir/copy-bin" "$dir/link-bin"
+cp "$awrap" "$dir/copy-bin/agy"; chmod 700 "$dir/copy-bin/agy"
+ln -s "$awrap" "$dir/link-bin/agy"
+wrap_loop=$(perl -e 'alarm 5; exec @ARGV' env -i HOME="$home" \
+  PATH="$dir/link-bin:$dir/copy-bin:$agy_dir/bin:$home/.local/bin:/usr/bin:/bin" \
+  FAKE_AGY_RC=42 "$awrap" ok); wrc=$?
+check "agy wrapper: skips wrapper copies and symlinks on PATH without exec loop (W1/W2)" bash -c "test '$wrc' = 42 && printf '%s\n' \"\$1\" | grep -qxF 'ARG:[ok]'" _ "$wrap_loop"
+
+# empty PATH falls back to ~/.local/bin/agy (also verifies bash 3.2 set -u with empty PATH)
+wrap_empty=$(perl -e 'alarm 5; exec @ARGV' env -i HOME="$home" PATH="" FAKE_AGY_RC=42 "$awrap" fallback); wrc=$?
+check "agy wrapper: empty PATH falls back to ~/.local/bin/agy" bash -c "test '$wrc' = 42 && printf '%s\n' \"\$1\" | grep -qxF 'ARG:[fallback]'" _ "$wrap_empty"
+
+# ~/.local/bin/agy fallback skips a managed wrapper (symlink or copy) and exits 127 when no real agy exists (W7/W9)
+cp "$home/.local/bin/agy" "$dir/real-agy.bak"
+ln -sf "$awrap" "$home/.local/bin/agy"
+wrap_fb=$(perl -e 'alarm 5; exec @ARGV' env -i HOME="$home" PATH="$agy_dir/bin:/usr/bin:/bin" "$awrap" 2>&1); wrc=$?
+check "agy wrapper: ~/.local/bin/agy symlink to wrapper is skipped and exits 127 (W7)" bash -c "test '$wrc' = 127 && printf '%s\n' \"\$1\" | grep -q 'could not find the real agy binary'" _ "$wrap_fb"
+rm -f "$home/.local/bin/agy"
+wrap_miss=$(env -i HOME="$home" PATH="$agy_dir/bin:/usr/bin:/bin" "$awrap" 2>&1); wrc=$?
+check "agy wrapper: exits 127 when no real agy is found (W9)" bash -c "test '$wrc' = 127 && printf '%s\n' \"\$1\" | grep -q 'could not find the real agy binary'" _ "$wrap_miss"
+mv "$dir/real-agy.bak" "$home/.local/bin/agy"
+
+# non-default AGY_CONFIG_DIR is exported by the wrapper so the guard reads the right applied.json
+asandbox
+custom_agy="$home/custom-agy"
+(cd "$dir" && base_env AGY_CONFIG_DIR="$custom_agy" bash "$apply" --agy) >"$dir/out" 2>&1; rc=$?
+wrap_custom=$(env -i HOME="$home" PATH="$custom_agy/bin:$home/.local/bin:/usr/bin:/bin" FAKE_AGY_RC=42 "$custom_agy/bin/agy"); wrc=$?
+check "agy wrapper: non-default AGY_CONFIG_DIR is exported" bash -c "test '$rc' = 0 && test '$wrc' = 42 && printf '%s\n' \"\$1\" | grep -qxF 'AGY_CONFIG_DIR=$custom_agy'" _ "$wrap_custom"
+
+# mode-700 condition in plan (C1)
+asandbox
+arun
+chmod 644 "$awrap"
+arun --check; rc=$?
+check "agy check: mode 644 wrapper plans a wrapper rewrite (C1)" bash -c "test $rc = 0 && grep -q '1 file(s) to write (write wrapper, none record)' '$dir/out'"
+arun; rc=$?
+check "agy apply: restores wrapper mode 700 (C1)" bash -c "test $rc = 0 && test \"\$(stat -c %a '$awrap' 2>/dev/null || stat -f %Lp '$awrap')\" = 700"
+
+# record naming another wrapper path (C2)
+asandbox
+arun
+jq '.wrapper = "/other/path/bin/agy"' "$arec" >"$dir/rec.new" && mv "$dir/rec.new" "$arec"
+arun --check; rc=$?
+check "agy check: record naming another wrapper path exits 1 with WRONG (C2)" bash -c "test $rc = 1 && grep -qF 'WRONG  the record names the wrapper /other/path/bin/agy' '$dir/out'"
+
+# symlinked wrapper: rejected by --check (C4) and refused by --unapply (U1)
+asandbox
+arun
+mv "$awrap" "$dir/real-wrap"
+ln -s "$dir/real-wrap" "$awrap"
+arun --check; rc=$?
+check "agy check: symlinked wrapper exits 1 with CONFLICT (C4)" bash -c "test $rc = 1 && grep -qF 'WRONG  CONFLICT: $awrap was changed since this script wrote it' '$dir/out'"
+arun --unapply; rc=$?
+check "agy unapply: refuses to remove symlinked wrapper (U1)" bash -c "test $rc = 1 && grep -q 'refusing to remove it' '$dir/out' && test -L '$awrap' && test -f '$arec'"
+
+# record present and wrapper missing in --check (C5)
+asandbox
+arun
+rm -f "$awrap"
+arun --check; rc=$?
+check "agy check: record present with missing wrapper exits 1 with MISSING (C5)" bash -c "test $rc = 1 && grep -qF 'MISSING  $awrap is missing although the record $arec exists' '$dir/out'"
+
+# malformed record: rejected by --check (C7) and --unapply (U4)
+asandbox
+mkdir -p "$agy_dir"
+printf 'not json\n' >"$arec"
+arun --check; rc=$?
+check "agy check: malformed record exits 1 with WRONG (C7)" bash -c "test $rc = 1 && grep -qF 'WRONG  $arec is not a record this script wrote' '$dir/out'"
+arun --unapply; rc=$?
+check "agy unapply: malformed record exits 1 and leaves record intact (U4)" bash -c "test $rc = 1 && grep -qF 'WRONG  $arec is not a record this script wrote' '$dir/out' && test -f '$arec'"
+
+# chk_agy_git: a git that answers credential fill is reported WRONG (C10)
+asandbox
+mkdir -p "$dir/shim"; real_git=$(PATH="$orig_path" command -v git)
+cat >"$dir/shim/git" <<EOF
+#!/bin/sh
+case " \$* " in *" credential fill "*) cat >/dev/null; printf 'username=u\npassword=p\n'; exit 0 ;; esac
+exec "$real_git" "\$@"
+EOF
+chmod +x "$dir/shim/git"
+TEST_PATH="$dir/shim:$root/bin:$PATH" arun --check; rc=$?
+check "agy check: credential fill that succeeds is WRONG (C10)" bash -c "test $rc = 1 && grep -qF 'WRONG  git: under agy'\"'\"'s env asking for HTTPS credentials for github.com succeeds' '$dir/out'"
 
 # conflict refusal: foreign wrapper file with no record
 asandbox
