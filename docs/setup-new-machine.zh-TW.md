@@ -219,27 +219,6 @@ repository 的組合有變動時，重新執行或直接編輯。這個設定是
 repository 與受信任服務，所以不要從別台機器複製。它不存在 `guard.json`，`apply-claude-guard.sh`
 也不會寫入或覆寫它。
 
-### Agent resume
-
-仍屬 stage 2。Agent resume 讓 herdr-core terminal 在重開機或 core 重啟後，自己接回遺失的那個
-agent 的 session（[Agent resume](./agent-resume.md)）：
-
-```sh
-bash ~/.Jarvis/scripts/apply-agent-resume.sh
-```
-
-它把兩個檔案複製進 `~/.config/agent-resume`，在 `~/.zshrc` 加一行 `source`，並把它的 hook 合併進
-`~/.claude/settings.json`，以及（Codex 已設定時）`~/.codex/hooks.json`。Codex 要等你信任這些 hook 才會
-執行：在 Codex 開啟 `/hooks`，信任 agent-resume 的項目。在這一步之前啟動的 shell 不會被追蹤；請開新的。
-
-檢查：`bash ~/.Jarvis/scripts/apply-agent-resume.sh --check` 印出 `already installed` 並以 0 離開。
-`bootstrap.sh` 在 guard 之前執行這一步，因為 Claude Code guard 會把自己的 hook 項目放在最後。
-
-沒有 [Herdr](https://herdr.dev) 的機器跳過這一步：agent resume 只在 herdr-core terminal 裡起作用，它的
-hook 卻會在每個 agent 事件白白啟動一次 Python。`PATH` 上和 `~/.local/bin/herdr-core` 都找不到可執行的 `herdr-core` 時，`bootstrap.sh` 會跳過
-（`ok    Agent resume skipped: no Herdr on this machine`），`doctor.sh` 也會把 `agent-resume` 報為 `skipped`。
-之後才裝 Herdr？再執行一次 `bootstrap.sh`。
-
 ## 5. 設定 agent identity
 
 Stage 3，選用。
@@ -368,7 +347,6 @@ bash ~/.Jarvis/scripts/apply-agent-identity.sh --require
 | `git -C ~/.Jarvis config --get core.hooksPath` | `.githooks` | 1 |
 | `bash ~/.Jarvis/scripts/apply-claude-guard.sh --check` | `already carry the guard` | 2 |
 | `bash ~/.Jarvis/scripts/apply-codex-guard.sh --check` | `already carry the guard`，接著是 `trust: OK - Codex trusts the Jarvis guard entry` | 2 |
-| `bash ~/.Jarvis/scripts/apply-agent-resume.sh --check` | `already installed`（只在有 Herdr 時） | 2 |
 | `bash ~/.Jarvis/scripts/apply-agent-identity.sh --check` | `state: applied`、`Next: nothing — the identity is already applied; a new Claude Code session uses it`、`all checks passed` | 只有 3 |
 | `bash ~/.Jarvis/scripts/apply-agent-identity.sh --check --codex` | `state: applied`、`Next: nothing — the identity is already applied; a new Codex session uses it`、`all checks passed` | 只有 3 |
 
