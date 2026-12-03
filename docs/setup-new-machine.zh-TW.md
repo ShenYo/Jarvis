@@ -159,7 +159,8 @@ entry，也以同樣方式拒絕。
 `skills/`，因為全新安裝的 Codex 有 home 但還沒有該子目錄
 （[歷史](./history.md#codex-bridge-decided-by-its-home)）。不存在的 Codex home 會被跳過，而不是視為
 錯誤。它會檢查每個 canonical skill，在每個
-已 bridge 的工具裡，是否都有一個以其宣告名稱存在的 entry，回報 dangling 的
+已 bridge 的工具裡，是否都有一個以其宣告名稱存在的 entry，一般執行時自動 prune 指向
+`.agents/skills/` 的失效連結（`--check` 只回報不刪除），回報並保留指向外部的 dangling
 non-reserved entries，並拒絕一個既不是 Skill、也不是 grouping directory 的
 top-level canonical 目錄。一個 live、但沒有解析到其 canonical 目錄的
 canonical-name entry 會被回報為 `CONFLICT`（entry、它指向哪裡、預期是什麼），並保留不動，
