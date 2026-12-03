@@ -32,8 +32,10 @@ Jarvis addresses four related scenarios:
 - **New-machine bootstrap:** one clone and one bridge command restore the
   canonical layout for supported local tools.
 - **Claude/Codex bridge checks:** the script ensures the Claude bridge
-  directory exists and creates or replaces missing or dangling canonical-name
-  links; other dangling non-reserved bridge entries fail visibly.
+  directory exists, creates or replaces missing or dangling canonical-name
+  links, and prunes owned dangling links into `.agents/skills/` on a normal run
+  (`--check` only reports them); foreign dangling non-reserved bridge entries
+  fail visibly and are left alone.
 - **Claude Code guard:** one versioned set of rules, copied into
   `~/.claude/settings.json`, refuses destructive Git and file operations in
   every project on this machine.
@@ -187,6 +189,7 @@ every other document is in English, with a Chinese summary at the top.
 - Project-level `.agents/` — see the note at the top; it stays in its project.
 - `~/.claude/skills/*` and the configured Codex skills directory (by default
   `~/.codex/skills/*`) — generated bridge entries; the script creates or
-  replaces canonical-name entries only when they are missing or dangling.
+  replaces canonical-name entries only when they are missing or dangling, and
+  prunes dangling links into `.agents/skills/` left by a removed Skill.
 - `~/.claude/settings.json`, `~/.codex/config.toml` — machine settings that may
   contain tokens or paths; deliberately left out for now, worth revisiting.

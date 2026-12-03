@@ -373,11 +373,11 @@ if [ -n "$dup_unread" ]; then
   result UNVERIFIED dup-skills "$dup_unread"
 else
   report_dups dup-skills \
-    "keep one copy: remove the vendored Skill (a reviewed Git change; see docs/maintenance.md#remove), delete its now-dangling bridge links by hand (a resync reports them, it does not remove them) and rerun sync-personal-skills.sh, or disable the plugin or bundle that offers the other (never edit a vendored Skill); a synced plugin or bundle turned off may leave its files on disk, so this line may not clear: read it as known" < <(printf '%s' "$claude_skills" | grep .)
+    "keep one copy: remove the vendored Skill (a reviewed Git change; see docs/maintenance.md#remove) and rerun sync-personal-skills.sh (a normal run prunes owned dangling bridge links; --check only reports them), or disable the plugin or bundle that offers the other (never edit a vendored Skill); a synced plugin or bundle turned off may leave its files on disk, so this line may not clear: read it as known" < <(printf '%s' "$claude_skills" | grep .)
 fi
 
 if [ -d "$codex_home/skills" ]; then
-  report_dups dup-codex "keep one copy: remove the vendored Skill (a reviewed Git change; see docs/maintenance.md#remove), delete its now-dangling bridge links by hand and rerun sync-personal-skills.sh, or remove the other" "Codex plugin Skills not read" < <(
+  report_dups dup-codex "keep one copy: remove the vendored Skill (a reviewed Git change; see docs/maintenance.md#remove) and rerun sync-personal-skills.sh (a normal run prunes owned dangling bridge links; --check only reports them), or remove the other" "Codex plugin Skills not read" < <(
     skills_in personal "$codex_home/skills"
     skills_in "Codex system Skill" "$codex_home/skills/.system"
   )
