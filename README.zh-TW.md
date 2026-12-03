@@ -67,7 +67,8 @@ runner 或別人的筆電上沒有這個 repository 的副本。因此專案所�
   templates、Codex adapter 與 [review loop](./docs/dispatch/review-loop.md)。Codex 以 `gpt-6.1-sol` 擔任 Commander，以 `gpt-6-luna`
   擔任 Implementer 與 Worker，已於 2026-10-25 在 codex-cli 0.164.0 上驗證。
 - **Claude Code guard。** [guard](./docs/guard.md#claude-code-guard) 拒絕永久禁止的 Git 與檔案操作，並在
-  人工審核的關卡詢問，包括可能帶出 tag 的 push 之前。
+  人工審核的關卡詢問，包括可能帶出 tag 的 push 之前。Git 或備份能復原的刪除（local branch 或
+  tag、乾淨的 worktree、`git rm`、remote、暫存目錄下的 `rm -r`）也改為詢問。
 - **Codex guard。** 同一個 guard 以 user-level 的 Codex hook 執行；因為 Codex 無法詢問，
   Claude Code 會詢問的地方，它一律拒絕（[Codex](./docs/guard.md#codex)）。
 - **agy guard。** 同一個 guard 以 user-level 的 agy hook 在 `run_command` 上執行，Claude Code

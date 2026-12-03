@@ -124,11 +124,11 @@ probe() { # expected, command, [cwd]
 
 echo "== spellings that got past the text rules"
 probe deny 'git commit -an -m wip'
-probe deny 'git -C . branch -D t1'
-probe deny 'bash -c "git branch -D t3"'
+probe ask 'git -C . branch -D t1'
+probe ask 'bash -c "git branch -D t3"'
 probe deny 'rm -vrf junkdir'
 probe deny 'git checkout HEAD -- file.txt'
-probe deny '/usr/bin/git branch -D t2'
+probe ask '/usr/bin/git branch -D t2'
 probe deny 'git -C . reset --hard HEAD'
 probe deny 'eval "git clean -fdx"'
 probe deny 'GIT_CONFIG_PARAMETERS="'"'"'core.hooksPath=/dev/null'"'"'" git commit -m x'
@@ -141,10 +141,10 @@ probe deny 'git push --force-with-lease origin feat/x'
 
 echo "== the prohibitions, in other wrappers"
 probe deny 'sh -lc "git push -f origin feat/x"'
-probe deny 'echo $(git branch -d old)'
+probe ask 'echo $(git branch -d old)'
 probe deny 'x=`git stash drop`'
-probe deny 'cd /tmp && git -C "$OLDPWD" worktree remove ../wt'
-probe deny 'env FOO=1 git tag -d v1'
+probe ask 'cd /tmp && git -C "$OLDPWD" worktree remove ../wt'
+probe ask 'env FOO=1 git tag -d v1'
 probe deny 'timeout 30 git push origin :feat/x'
 probe deny 'ls | xargs rm -rf'
 probe deny 'find . -name "*.tmp" -delete'
@@ -157,21 +157,21 @@ probe deny 'git config core.hooksPath /dev/null'
 probe deny 'git config --unset core.hooksPath'
 probe deny 'git config unset core.hooksPath'
 probe deny 'git config --global core.hooksPath ""'
-probe deny 'git remote set-url origin git@example.invalid:x/y.git'
+probe ask 'git remote set-url origin git@example.invalid:x/y.git'
 probe deny 'git config remote.origin.url https://example.invalid/x.git'
 probe deny 'git switch --discard-changes main'
 probe deny 'git checkout -f main'
 probe deny 'git reset --keep HEAD~1'
-probe deny 'git rm --cached secrets.env'
+probe ask 'git rm --cached secrets.env'
 probe deny 'git reflog expire --expire=now --all'
 probe deny 'git filter-branch --tree-filter true HEAD'
-probe deny 'git nuke feat/x'
+probe ask 'git nuke feat/x'
 probe deny 'git yolo origin feat/x'
 probe deny 'HUSKY=0 git commit -m x'
 probe deny 'export GIT_CONFIG_KEY_0=core.hooksPath'
 probe deny 'trap '"'"'rm -rf "$tmp"'"'"' EXIT'
 probe deny 'node -e "require(\"child_process\").execSync(\"git push --force\")"'
-probe deny 'python3 -c "import subprocess; subprocess.run([\"git\", \"branch\", \"-D\", \"x\"])"'
+probe ask 'python3 -c "import subprocess; subprocess.run([\"git\", \"branch\", \"-D\", \"x\"])"'
 probe deny 'gh repo delete ShenYo/x --yes'
 probe deny 'gh release delete v1'
 probe ask 'gh release create v1.0.0 --notes-from-tag'
@@ -187,32 +187,32 @@ probe allow 'gh api repos/o/r/git/refs -f ref=refs/heads/feat/x -f sha=abc'
 probe deny 'gh api -X DELETE repos/o/r/git/refs/heads/x'
 probe deny 'gh api --method=delete repos/o/r/git/refs/heads/x'
 probe deny 'gh api graphql -f query="mutation { deleteRef(input: {refId: \"x\"}) { clientMutationId } }"'
-probe deny "$(printf 'bash <<'"'"'EOF'"'"'\ngit branch -D x\nEOF')"
+probe ask "$(printf 'bash <<'"'"'EOF'"'"'\ngit branch -D x\nEOF')"
 probe deny "$(printf 'python3 - <<EOF\nimport shutil\nshutil.rmtree("x")\nEOF')"
-probe deny 'for b in a c; do git branch -D "$b"; done'
+probe ask 'for b in a c; do git branch -D "$b"; done'
 probe deny 'if true; then rm -r x; fi'
 
 echo "== spellings a review of the hook found"
-probe deny 'git -c alias.zap="branch -D" zap x'
+probe ask 'git -c alias.zap="branch -D" zap x'
 probe deny 'git a1 x'
-probe deny 'sudo --user root git branch -D x'
-probe deny 'sudo -u root -- git branch -D x'
-probe deny 'exec -a label git branch -D x'
-probe deny 'nice --adjustment 5 git branch -D x'
+probe ask 'sudo --user root git branch -D x'
+probe ask 'sudo -u root -- git branch -D x'
+probe ask 'exec -a label git branch -D x'
+probe ask 'nice --adjustment 5 git branch -D x'
 probe deny 'nice --adjustment=5 git push -f origin x'
 probe deny 'timeout --signal=KILL 5 git push -f origin x'
-probe deny 'xargs -n1 -I{} git branch -D {}'
+probe ask 'xargs -n1 -I{} git branch -D {}'
 probe deny 'env -S "HUSKY=0 git commit -m x"'
-probe deny 'env -i - git branch -D x'
-probe deny '2>/dev/null git branch -D x'
-probe deny "\$'git' branch -D x"
-probe deny "\$'\\x67it' branch -D x"
-probe deny "trap -- 'git branch -D x' EXIT"
-probe deny "$(printf 'cat <<%sEOF%s | bash\ngit branch -D x\nEOF' "'" "'")"
+probe ask 'env -i - git branch -D x'
+probe ask '2>/dev/null git branch -D x'
+probe ask "\$'git' branch -D x"
+probe ask "\$'\\x67it' branch -D x"
+probe ask "trap -- 'git branch -D x' EXIT"
+probe ask "$(printf 'cat <<%sEOF%s | bash\ngit branch -D x\nEOF' "'" "'")"
 probe deny 'echo "git push --force origin x" | sh'
 probe deny "printf 'git clean -fdx\\n' | bash"
 probe deny "$(printf 'cat <<EOF | python3\nimport shutil; shutil.rmtree("x")\nEOF')"
-probe deny 'bash -o pipefail -c "git branch -D stale"'
+probe ask 'bash -o pipefail -c "git branch -D stale"'
 probe deny 'bash -O extglob -c "rm -rf x"'
 probe deny 'git config --remove-section core'
 probe deny 'git config --rename-section remote.origin remote.old'
@@ -1405,6 +1405,65 @@ unset GH_CONFIG_DIR
 export CODEX_HOME="$no_codex"
 reset_stub
 
+echo "== recoverable deletions ask in Claude Code; the rest, and every one under Codex, stay denied (#129)"
+hook_args=""
+tmpd="$root/tmpdir"; mkdir -p "$tmpd/keep"; ln -s "$root/home" "$tmpd/link-out"
+scratch="/private/tmp/claude-$(id -u)"
+TMPDIR="$tmpd" probe ask 'git branch -d old'
+TMPDIR="$tmpd" probe ask 'git branch --delete old'
+TMPDIR="$tmpd" probe ask 'git tag -d v1'
+TMPDIR="$tmpd" probe ask 'git worktree remove ../wt'
+TMPDIR="$tmpd" probe deny 'git worktree remove --force ../wt'
+TMPDIR="$tmpd" probe deny 'git worktree remove -f ../wt'
+TMPDIR="$tmpd" probe deny 'git worktree remove ../wt --forc'
+TMPDIR="$tmpd" probe ask 'git rm old.txt'
+TMPDIR="$tmpd" probe ask 'git rm --cached secrets.env'
+TMPDIR="$tmpd" probe ask 'git remote remove upstream'
+TMPDIR="$tmpd" probe ask 'git remote rm upstream'
+TMPDIR="$tmpd" probe deny 'git config remote.origin.url https://example.invalid/x.git'
+TMPDIR="$tmpd" probe deny 'git push --delete origin feat/x'
+TMPDIR="$tmpd" probe deny 'gh pr merge 12 --delete-branch'
+TMPDIR="$tmpd" probe deny 'git branch -d old && git reset --hard HEAD'
+TMPDIR="$tmpd" probe ask "rm -r $tmpd/build"
+TMPDIR="$tmpd" probe ask "rm -rf '$tmpd/a' '$tmpd/b'"
+TMPDIR="$tmpd" probe ask "rm -fr $tmpd/keep"
+TMPDIR="$tmpd" probe ask "rm -R $tmpd/keep/"
+TMPDIR="$tmpd" probe ask "rm --recursive $tmpd/keep"
+TMPDIR="$tmpd" probe ask "rm -r $scratch/build"
+TMPDIR="$tmpd" probe deny "rm -r $tmpd"
+TMPDIR="$tmpd" probe deny "rm -r ~"
+TMPDIR="$tmpd" probe deny "rm -r ~/nonexistent-x"
+TMPDIR="$tmpd" probe deny "rm -r $feat"
+TMPDIR="$tmpd" probe deny 'rm -r "$TMPDIR/x"'
+TMPDIR="$tmpd" probe deny 'rm -r "$TMPDIR/../x"'
+TMPDIR="$tmpd" probe deny "rm -r $tmpd/../x"
+TMPDIR="$tmpd" probe deny "rm -r '$tmpd/*'"
+TMPDIR="$tmpd" probe deny "rm -r $tmpd/{a,b}"
+TMPDIR="$tmpd" probe deny "rm -r \$(mktemp -d)"
+TMPDIR="$tmpd" probe deny "rm -r $tmpd/link-out"
+TMPDIR="$tmpd" probe deny "rm -r $tmpd/keep /etc/x"
+TMPDIR="$tmpd" probe deny 'rm -r build'
+TMPDIR="$tmpd" probe deny 'ls | xargs rm -rf'
+TMPDIR="$tmpd" probe deny "rm -r $tmpd/keep && git push --force origin feat/x"
+TMPDIR=/ probe deny 'rm -r /etc/x'
+# The ask reason tells the agent what to state before the call.
+total=$((total + 1))
+jq -n --arg c 'git branch -d old' --arg d "$feat" '{tool_name: "Bash", tool_input: {command: $c}, cwd: $d}' >"$root/in.json"
+why=$("$py" -I "$hook" <"$root/in.json" | jq -r '.hookSpecificOutput.permissionDecisionReason')
+case "$why" in
+  *"the intent, why it is needed, what the deletion check found"*"anything to watch for"*)
+    echo "ok   ask reason names intent, why, the deletion check and what to watch for" ;;
+  *) echo "FAIL ask reason does not name what to state first: $why"; fails=$((fails + 1)) ;;
+esac
+hook_args="--codex"
+TMPDIR="$tmpd" probe deny 'git branch -d old'
+TMPDIR="$tmpd" probe deny 'git tag -d v1'
+TMPDIR="$tmpd" probe deny 'git worktree remove ../wt'
+TMPDIR="$tmpd" probe deny 'git rm old.txt'
+TMPDIR="$tmpd" probe deny 'git remote remove upstream'
+TMPDIR="$tmpd" probe deny "rm -r $tmpd/build"
+hook_args=""
+
 echo "-- agy mode: toolCall/run_command format, ask becomes deny, malformed JSON denies"
 probe_agy() { # expected, command, [cwd], [args_cwd]
   local want=$1 cmd=$2 dir=${3:-$feat} acwd=${4-} label=$2 got out rc
@@ -1432,6 +1491,8 @@ probe_agy() { # expected, command, [cwd], [args_cwd]
 probe_agy deny "git push --force origin feat/x"
 probe_agy deny "git reset --hard HEAD~1"
 probe_agy deny "rm -r $root/sandbox/foo"
+TMPDIR="$tmpd" probe_agy deny "rm -r $tmpd/build"
+TMPDIR="$tmpd" probe_agy deny "git branch -d old"
 probe_agy deny "git commit --no-verify -m x"
 probe_agy deny "gh pr merge 1"
 probe_agy deny "git push origin main" "$onmain"

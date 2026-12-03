@@ -19,11 +19,32 @@ commit rules are in [`git-commit.md`](./git-commit.md).
 | Approving a pull request that contains the agent's own work | Nobody's. Only the owner approves, as the code owner; a reviewer agent comments ([review loop](../dispatch/review-loop.md)). |
 | Changing branch protection, rulesets or repository settings | A person's |
 | Pushing a tag; publishing, editing or uploading to a GitHub Release | A person's. They name the tag and the commit in their own message. |
+
+Deletions and other destructive operations fall into two classes: those Git or
+a backup can undo, which the person allows in a prompt, and those nothing
+undoes or that skip a check, which the person runs.
+
+| Recoverable operation | Whose call |
+| --- | --- |
+| Deleting a local branch or tag: `git branch -d`/`-D`, `git tag -d` | The agent's, once the person allows it in the permission prompt (Claude Code) |
+| Removing a clean worktree: `git worktree remove` without `--force`/`-f` | The agent's, once the person allows it in the permission prompt (Claude Code) |
+| `git rm`, `--cached` included | The agent's, once the person allows it in the permission prompt (Claude Code) |
+| Removing or rewriting a remote: `git remote remove`/`rm`/`set-url` | The agent's, once the person allows it in the permission prompt (Claude Code) |
+| `rm -r` whose every target is a literal path that, symlinks resolved, lies under `$TMPDIR` or the Claude Code scratchpad (`/private/tmp/claude-<uid>/`) | The agent's, once the person allows it in the permission prompt (Claude Code) |
+
+| Destructive operation | Whose call |
+| --- | --- |
 | Force push, `reset --hard`, rewriting pushed history | **Never the agent's**, even when asked |
-| Discarding uncommitted work: `git clean`, `stash drop`/`clear`, `worktree remove`, `restore`/`checkout --` | **Never the agent's**, even when asked |
-| Deleting a branch, tag, ref or GitHub Release, locally or on the remote | **Never the agent's**, even when asked. `pre-push` refuses remote deletion. |
-| Deleting files: `rm -r`, `find -delete`, `git rm` | **Never the agent's**, even when asked |
-| Removing or rewriting a remote; GitHub API `DELETE`; deleting a repository | **Never the agent's**, even when asked |
+| Discarding uncommitted work: `git clean`, `stash drop`/`clear`, `worktree remove --force`, `restore`/`checkout --` | **Never the agent's**, even when asked |
+| Deleting a remote branch or tag, a ref through `update-ref -d`, or a GitHub Release | **Never the agent's**, even when asked. `pre-push` refuses remote deletion. |
+| Deleting files: `rm -r` anywhere else or of a target that is not a literal path, `find -delete` | **Never the agent's**, even when asked |
+| Rewriting a remote URL through `git config`; GitHub API `DELETE`; deleting a repository | **Never the agent's**, even when asked |
+
+Before a recoverable operation, the agent's message states the intent, why it
+is needed, what the deletion check found (the target exists and is what it
+should be, nothing uses it, the command reaches only what is meant) and anything
+to watch for; then the person answers the prompt. Codex and agy cannot ask, so
+there a recoverable operation is handled like a "never" one.
 
 For a "never" operation, the agent states the exact command and its target,
 and the person runs it.

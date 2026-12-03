@@ -78,7 +78,9 @@ In place:
   verified 2026-10-25 on codex-cli 0.164.0.
 - **Claude Code guard.** The [guard](./docs/guard.md#claude-code-guard) refuses the
   permanently prohibited Git and file operations and asks at the human-review
-  checkpoints, including before a push that may carry a tag.
+  checkpoints, including before a push that may carry a tag. A deletion Git or
+  a backup can undo (a local branch or tag, a clean worktree, `git rm`, a
+  remote, `rm -r` under the temporary directory) asks too.
 - **Codex guard.** The same guard runs as a user-level Codex hook, refusing
   where Claude Code would ask, because Codex cannot ask ([Codex](./docs/guard.md#codex)).
 - **agy guard.** The same guard runs as a user-level agy hook on `run_command`,

@@ -165,6 +165,20 @@ run
 check "retire: dropped rule removed" q '(.permissions.deny | index("Bash(retired *)")) == null'
 check "retire: person's rule kept" q '(.permissions.deny | index("Bash(mine *)")) != null'
 
+# 4a. Upgrading from a guard that denied the recoverable deletions (#129): the
+#     moved rules leave deny for ask, so the Bash guard's ask reaches the
+#     prompt, while worktree remove --force stays denied.
+sandbox
+moved='["Bash(git branch -d*)","Bash(git tag -d*)","Bash(git worktree remove*)","Bash(git rm*)","Bash(git remote set-url*)","Bash(rm -r*)"]'
+jq --argjson m "$moved" '.permissions.deny += $m | .permissions.ask -= $m' "$guard" >"$r"
+cp "$r" "$s"
+run
+for rule in 'Bash(git branch -d*)' 'Bash(git tag -d*)' 'Bash(git worktree remove*)' 'Bash(git rm*)' 'Bash(git remote set-url*)' 'Bash(rm -r*)'; do
+  check "upgrade: $rule left deny" q "(.permissions.deny | index(\"$rule\")) == null"
+  check "upgrade: $rule is ask" q "(.permissions.ask | index(\"$rule\")) != null"
+done
+check "upgrade: worktree remove --force still denied" q '(.permissions.deny | index("Bash(git worktree remove --force*)")) != null'
+
 # 4b. A rule the person already had is theirs, even when the guard has it
 #     too: a later guard that drops it leaves it in place.
 sandbox

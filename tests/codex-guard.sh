@@ -658,9 +658,8 @@ echo "== prohibited: deny, in the Codex guard's name"
 pro='Codex guard: *permanently prohibited*'
 probe deny 'git push --force origin feat/x' "$feat" "$pro"
 probe deny 'rm -rf build' "$feat" "$pro"
-probe deny 'git -C . branch -D t1' "$feat" "$pro"
 probe deny 'bash -c "git reset --hard HEAD"' "$feat" "$pro"
-probe deny 'git rm README.md' "$feat" "$pro"
+probe deny 'git worktree remove --force ../wt' "$feat" "$pro"
 
 echo "== checkpoints: Claude mode asks, Codex cannot, so deny"
 cp_pat='Codex guard: *human-review checkpoint*Codex cannot ask*exact command*'
@@ -670,6 +669,16 @@ probe deny 'gh pr merge 12 --squash' "$feat" "$cp_pat"
 probe deny 'git push origin v1.0.0' "$onmain" "$cp_pat"
 probe deny 'git push --follow-tags origin feat/x' "$onmain" "$cp_pat"
 probe deny 'gh release create v1.0.0 --notes-from-tag' "$feat" "$cp_pat"
+
+echo "== recoverable deletions: Claude Code asks (#129), Codex cannot, so deny"
+tmpd="$root/tmpdir"; mkdir -p "$tmpd"
+probe deny 'git -C . branch -D t1' "$feat" "$cp_pat"
+probe deny 'git branch -d old' "$feat" "$cp_pat"
+probe deny 'git tag -d v1' "$feat" "$cp_pat"
+probe deny 'git worktree remove ../wt' "$feat" "$cp_pat"
+probe deny 'git rm README.md' "$feat" "$cp_pat"
+probe deny 'git remote remove upstream' "$feat" "$cp_pat"
+TMPDIR="$tmpd" probe deny "rm -r $tmpd/build" "$feat" "$cp_pat"
 
 echo "== ordinary work: no decision"
 probe none 'git status' "$feat"

@@ -10,7 +10,8 @@ aliases, expands short-flag clusters, and resolves a bare `git push` against
 the branch it would push.
 
 It answers "deny" for the permanently prohibited operations and "ask" for the
-human-review checkpoints, and says nothing otherwise, so the normal permission
+human-review checkpoints and for deletions Git or a backup can undo (see
+temporary_path for rm -r), and says nothing otherwise, so the normal permission
 flow decides. It never answers "allow".
 
 What it cannot see: a script file it is asked to run, a program that builds a
@@ -76,6 +77,13 @@ PROHIBITED = (
     "themselves."
 )
 CHECKPOINT = "This is a human-review checkpoint: a person decides it."
+RECOVERABLE = (
+    "It can be undone, so the user answers it in the permission prompt. Before "
+    "the call, state in your message the intent, why it is needed, what the "
+    "deletion check found (each target exists and is what it should be, nothing "
+    "still uses it, the command reaches only what is meant) and anything to "
+    "watch for."
+)
 CODEX_CHECKPOINT = (
     CHECKPOINT[:-1] + ", and Codex cannot ask. State the exact command and "
     "let the user run it, or do it in a runtime that can ask."
@@ -334,6 +342,7 @@ class Result:
         self.setup_broken = False  # ...because the applied identity's record or env is not sound
         self.auto_merges = []  # each `gh pr merge --auto` still to be verified
         self.command = ""      # the whole command text, which an auto-merge must be all of
+        self.recoverable = False  # an ask is a recoverable deletion: its reason says what to state first
 
     def github_write(self, what):
         if what not in self.writes:
@@ -378,6 +387,12 @@ class Result:
     def check(self, why):
         if why not in self.ask:
             self.ask.append(why)
+
+    def undoable(self, why):
+        """Ask for a deletion Git or a backup can undo. Codex and agy mode
+        still deny it, as they deny every ask."""
+        self.check(why)
+        self.recoverable = True
 
 
 class Ctx:
@@ -1303,7 +1318,10 @@ def stash_rule(o, directory, res):
 
 def worktree_rule(o, directory, res):
     if o.pos[:1] and o.pos[0] == "remove":
-        res.no("git worktree remove deletes a worktree")
+        if "f" in o.short or has_long(o, "--force", 4):
+            res.no("git worktree remove --force deletes a worktree with uncommitted work")
+        else:
+            res.undoable("git worktree remove deletes a clean worktree")
 
 
 def checkout_rule(o, directory, res):
@@ -1329,12 +1347,12 @@ def switch_rule(o, directory, res):
 
 def branch_rule(o, directory, res):
     if "d" in o.short or "D" in o.short or has_long(o, "--delete", 5):
-        res.no("git branch -d/-D deletes a branch")
+        res.undoable("git branch -d/-D deletes a local branch")
 
 
 def tag_rule(o, directory, res):
     if "d" in o.short or has_long(o, "--delete", 5):
-        res.no("git tag -d deletes a tag")
+        res.undoable("git tag -d deletes a local tag")
 
 
 def update_ref_rule(o, directory, res):
@@ -1350,12 +1368,12 @@ def symbolic_ref_rule(o, directory, res):
 
 
 def rm_rule(o, directory, res):
-    res.no("git rm deletes files (to unstage, use git restore --staged <path>)")
+    res.undoable("git rm deletes tracked files (to unstage only, use git restore --staged <path>)")
 
 
 def remote_rule(o, directory, res):
     if o.pos[:1] and o.pos[0] in ("remove", "rm", "set-url"):
-        res.no("git remote %s removes or rewrites a remote" % o.pos[0])
+        res.undoable("git remote %s removes or rewrites a remote" % o.pos[0])
 
 
 def config_rule(o, directory, res):
@@ -1962,7 +1980,34 @@ def read_small(path, cwd=None):
 def analyze_rm(args, res):
     o = parse(args)
     if "r" in o.short or "R" in o.short or has_long(o, "--recursive", 5):
-        res.no("rm -r deletes a directory tree")
+        if o.pos and all(temporary_path(t) for t in o.pos):
+            res.undoable("rm -r deletes a directory tree under the temporary directory")
+        else:
+            res.no("rm -r deletes a directory tree outside the temporary directory (only literal "
+                   "absolute paths under $TMPDIR or the Claude Code scratchpad may be asked for)")
+
+
+def temporary_roots():
+    """$TMPDIR and the Claude Code scratchpad, symlinks resolved. A root that
+    is / or holds the home directory is not a temporary one."""
+    home = os.path.realpath(os.path.expanduser("~"))
+    roots = []
+    for r in (os.environ.get("TMPDIR") or "", "/private/tmp/claude-%d" % os.getuid()):
+        if os.path.isabs(r):
+            r = os.path.realpath(r)
+            if r != os.sep and not (home + os.sep).startswith(r.rstrip(os.sep) + os.sep):
+                roots.append(r)
+    return roots
+
+
+def temporary_path(target):
+    """True when the rm target is a literal absolute path that, symlinks
+    resolved, lies strictly under a temporary root. A variable, a
+    substitution, a glob, a brace or a ~ is not literal."""
+    if not os.path.isabs(target) or "__SUBST__" in target or re.search(r"[$`*?\[\]{}~]", target):
+        return False
+    path = os.path.realpath(target)
+    return any(path.startswith(r + os.sep) for r in temporary_roots())
 
 
 def analyze_find(args, ctx, res, depth, bodies):
@@ -2082,7 +2127,8 @@ def run():
         cp = CODEX_CHECKPOINT if CODEX else AGY_CHECKPOINT
         emit("deny", GUARD + ": " + "; ".join(res.ask) + ". " + cp)
     elif res.ask:
-        emit("ask", GUARD + ": " + "; ".join(res.ask) + ". " + CHECKPOINT)
+        emit("ask", GUARD + ": " + "; ".join(res.ask) + ". " + CHECKPOINT
+             + (" " + RECOVERABLE if res.recoverable else ""))
 
 
 def main():

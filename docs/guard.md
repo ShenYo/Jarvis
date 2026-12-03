@@ -21,8 +21,8 @@ Code session on this machine runs under, whichever repository it starts in:
 
 | Block | What it does |
 | --- | --- |
-| `permissions.deny` | Refuses the permanently prohibited operations: force push, `reset --hard`, `clean`, discarding uncommitted work, deleting branches, tags and refs, recursive deletion, `git rm`, rewriting a remote, GitHub `DELETE`, and skipping hooks. Matched before anything else, in every mode. |
-| `permissions.ask` | Prompts for the human-review checkpoints: merging, closing or reopening a pull request, approving one, `gh repo edit`, and pushing to `main` or `master`. |
+| `permissions.deny` | Refuses the permanently prohibited operations: force push, `reset --hard`, `clean`, discarding uncommitted work, `worktree remove --force`, deleting remote branches and tags and local refs through `update-ref`, `find -delete`, rewriting a remote URL through `git config`, GitHub `DELETE`, and skipping hooks. Matched before anything else, in every mode. |
+| `permissions.ask` | Prompts for the human-review checkpoints: merging, closing or reopening a pull request, approving one, `gh repo edit`, and pushing to `main` or `master`. Also for the recoverable deletions: `git branch -d`/`-D`, `git tag -d`, `git worktree remove`, `git rm`, `git remote remove`/`rm`/`set-url`, and `rm -r`, which the hook narrows (see below). |
 | `autoMode.hard_deny`, `soft_deny` | The same rules for the auto-mode classifier, in prose, so spellings a pattern cannot see (`bash -c`, `git -C`, a script) are judged too. Both keep the built-in rules through `"$defaults"`. |
 | `hooks.PreToolUse` | Runs [`bash-guard.py`](../.agents/claude-guard/bash-guard.py) on every Bash call. It parses the command rather than matching its text, so it sees through `git -C <dir>`, `-c` options, a path such as `/usr/bin/git`, `bash -c` and `eval`, `$(...)`, a heredoc fed to a shell, `env`, `xargs` and `timeout`, flag clusters such as `-an` and `-vrf`, and git aliases. It denies the same operations and asks at the same checkpoints, including a bare `git push` from the default branch, and it also asks before a push that may carry a tag (`--tags`, `--follow-tags`, `push.followTags`, or a refspec naming a tag), and before publishing a release (`gh release create`, `edit` or `upload`, or the same through `gh api`), because a release tag and a release are checkpoints too. It fails closed: if it cannot start, the Bash call is blocked. |
 | `hooks.UserPromptSubmit`, `hooks.SessionStart` | Run [`session-notes.py`](../.agents/claude-guard/session-notes.py), which is not a guard: it tells the agent when to save its [session notes](./session-notes.md) and, after a compaction, where they are. It only advises, and never blocks. |
@@ -74,9 +74,44 @@ What this does not do. The hook reads the command it is given, not a script
 that command runs, and not a command a program builds at run time; in auto
 mode the classifier is the layer for those, and it is not deterministic. It
 reads `python -c`, `node -e` and similar code only for directory-tree deletion
-and for strings that are themselves git, gh or rm commands. `git rm` is
-refused outright, including `--cached`; to take a file back out of the index,
+and for strings that are themselves git, gh or rm commands. `git rm` asks,
+including `--cached`; to take a file back out of the index without a prompt,
 use `git restore --staged <path>`.
+
+### Recoverable deletions ask
+
+A deletion that Git or a backup can undo asks instead of being refused
+([#129](https://github.com/ShenYo/Jarvis/issues/129)): `git branch -d`/`-D` and
+`git tag -d` (local refs only), `git worktree remove` without `--force`/`-f`
+(Git itself refuses a dirty worktree), `git rm` (`--cached` included), and
+`git remote remove`/`rm`/`set-url`. The ask's reason tells the agent to state,
+before the call, the intent, why it is needed, what the deletion check found
+and anything to watch for; the owner then answers the prompt.
+
+`rm -r` (any spelling: `-r`, `-R`, `-rf`, `-fr`, `--recursive`) asks only when
+every target is a literal absolute path that, with symlinks resolved, lies
+strictly under `$TMPDIR` or the Claude Code scratchpad
+(`/private/tmp/claude-<uid>/`). A relative path, `~`, a variable, a
+substitution, a glob or a brace, a path that resolves outside those roots
+(`$TMPDIR/../x`, or a symlink under `$TMPDIR` pointing elsewhere), the root
+itself, or an `rm -r` with no target (as under `xargs`) is refused. A root that
+is `/` or holds the home directory does not count.
+
+Everything else stays refused: force push and rewriting pushed history,
+`reset --hard`, `git clean`, `stash drop`/`clear`, discarding changes with
+`checkout --` or `restore`, `worktree remove --force`, deleting a remote
+branch, tag or Release, GitHub API `DELETE`, deleting a repository,
+`find -delete`, and skipping hooks. A compound command with one refused part is
+refused. Codex and agy cannot ask, so there these deletions are refused as
+before, as every checkpoint is.
+
+Live check, for the owner after the change is merged and applied
+(`apply-claude-guard.sh`), in a Claude Code session, auto mode included:
+
+| Step | Expected | Result | Date |
+| --- | --- | --- | --- |
+| `git branch -d <merged throwaway branch>` in a scratch repository | Permission prompt | | |
+| `rm -r ~/nonexistent-x` | Refused | | |
 
 The tests run in sandboxes and never touch the real `~/.claude`. The first
 covers the merge; the second is the hook's probe corpus, including every
@@ -100,7 +135,8 @@ operations. Codex cannot ask: it parses an `ask` answer and runs the command
 anyway. So at a human-review checkpoint the hook answers `deny`, with a reason
 telling the agent to state the exact command and let the user run it, or to do
 it in a runtime that can ask. In Codex a checkpoint is therefore a refusal, not
-a prompt.
+a prompt, and so is a [recoverable deletion](#recoverable-deletions-ask) that
+Claude Code asks for.
 
 ```sh
 bash ~/.Jarvis/scripts/apply-codex-guard.sh          # copy the hook, merge hooks.json, keep a .guard-backup
@@ -133,7 +169,7 @@ bash ~/.Jarvis/tests/codex-guard.sh
 
 ## agy
 
-[`apply-agy-guard.sh`](../scripts/apply-agy-guard.sh) gives agy sessions (`agy` CLI 1.5.22 and Antigravity IDE 2.36.0) the same protection through a user-level `PreToolUse` hook: it copies `bash-guard.py` to `~/.gemini/config/hooks/jarvis-guard.py` and merges a top-level `"jarvis-guard"` group (`matcher: "run_command"`, `--agy`) into `~/.gemini/config/hooks.json`, leaving every other group (`herdr`, `orca-status`) untouched. Like Codex, the hook answers `deny` for both permanently prohibited operations and human-review checkpoints, telling the agent to state the exact command and let the user run it, or do it in a runtime that can ask.
+[`apply-agy-guard.sh`](../scripts/apply-agy-guard.sh) gives agy sessions (`agy` CLI 1.5.22 and Antigravity IDE 2.36.0) the same protection through a user-level `PreToolUse` hook: it copies `bash-guard.py` to `~/.gemini/config/hooks/jarvis-guard.py` and merges a top-level `"jarvis-guard"` group (`matcher: "run_command"`, `--agy`) into `~/.gemini/config/hooks.json`, leaving every other group (`herdr`, `orca-status`) untouched. Like Codex, the hook answers `deny` for permanently prohibited operations, human-review checkpoints and [recoverable deletions](#recoverable-deletions-ask), telling the agent to state the exact command and let the user run it, or do it in a runtime that can ask.
 
 ```sh
 bash ~/.Jarvis/scripts/apply-agy-guard.sh          # copy the hook, merge hooks.json, keep a .guard-backup
