@@ -36,6 +36,9 @@
 #                            codex_gh_config_dir are required, and the gh dir must be
 #                            another one than gh_config_dir. codex_login equal to login
 #                            is the same as not set. --setup never adds these keys.
+#   agy_ssh_key    --agy     agy's own private key for the same account (~ ok); must
+#                            differ from ssh_key and codex_ssh_key, so it can be revoked alone
+#   agy_author_name optional  commit author name under agy, default "agy"
 #
 # The checks follow the order a new machine is set up in, and the last line
 # names the earliest step still failing:
@@ -86,20 +89,32 @@
 # (Python 3.11+) on PATH. A new Codex session picks the policy up; a running one
 # keeps the old.
 #
-# Usage: apply-agent-identity.sh [--codex] [--check | --setup | --unapply]
+# --agy does the same for agy CLI, with the same account and its own key. agy
+# has no settings env, but inherits its launch environment into both run_command
+# and PreToolUse hooks (GIT_CONFIG_COUNT/KEY_n/VALUE_n included). A real --agy
+# run writes, only when every check passes: $AGY_CONFIG_DIR/bin/agy (default
+# ~/.gemini/config/bin/agy, mode 700), a wrapper that unsets hijacking variables,
+# exports the identity env and execs the real agy binary, and
+# $AGY_CONFIG_DIR/agent-identity.applied.json (mode 600, recording env, wrapper
+# path and sha256). The script never edits shell rc files; the owner prepends
+# ~/.gemini/config/bin to PATH or invokes the wrapper directly. Antigravity IDE
+# stays on the owner's identity.
+#
+# Usage: apply-agent-identity.sh [--codex | --agy] [--check | --setup | --unapply]
 #        apply-agent-identity.sh --require | --unrequire
 #   (none)     run every check; when all pass, write the identity into settings
 #   --check    run every check and write nothing
 #   --setup    guided setup of steps 1-4 on a new machine (needs a terminal)
 #   --unapply  remove exactly what a real run recorded, and the record
 #   --codex    the same, for Codex instead of Claude Code
+#   --agy      the same, for agy CLI instead of Claude Code
 #   --require  turn the guard's agent-identity switch on, for Claude Code and Codex together
 #   --unrequire  turn it off for both
 #   Exit: 0 all checks pass; 1 something to fix (nothing written); 2 usage or
 #   internal error.
 set -uo pipefail
 
-target=claude   # or codex, with --codex
+target=claude   # or codex (--codex), or agy (--agy)
 run_mode=apply  # apply | check: a --check also says an applied state that is stale or partial
 
 usage() { sed -n '/^# Usage:/,/2 usage or internal error/s/^# \{0,1\}//p' "$0"; }
@@ -154,7 +169,11 @@ step_name() {
     3) echo "add the key's .pub to the machine account on GitHub" ;;
     4) echo "log gh in as the machine account" ;;
     5) echo "make the machine account a Write collaborator on the repository" ;;
-    6) if [ "${target:-claude}" = codex ]; then echo "apply the identity to the Codex config"; else echo "apply the identity to the Claude Code settings"; fi ;;
+    6) case "${target:-claude}" in
+         codex) echo "apply the identity to the Codex config" ;;
+         agy)   echo "apply the identity to the agy wrapper" ;;
+         *)     echo "apply the identity to the Claude Code settings" ;;
+       esac ;;
   esac
 }
 print_next() { # all_ok_message
@@ -261,7 +280,7 @@ validate_author() {
 
 # --- the config file -----------------------------------------------------------------
 
-CFG_KEYS="login email ssh_key gh_config_dir repos author_name codex_ssh_key codex_author_name codex_login codex_email codex_gh_config_dir"
+CFG_KEYS="login email ssh_key gh_config_dir repos author_name codex_ssh_key codex_author_name codex_login codex_email codex_gh_config_dir agy_ssh_key agy_author_name"
 cfg_bad=0
 
 bad_line() { # line, what, fix
@@ -332,6 +351,7 @@ parse_config() {
   done <"$cfg_file"
   [ -n "$cfg_author_name" ] || cfg_author_name="Claude Code"
   [ -n "$cfg_codex_author_name" ] || cfg_codex_author_name="Codex"
+  [ -n "$cfg_agy_author_name" ] || cfg_agy_author_name="agy"
 }
 
 chk_value() { # key validator
@@ -365,9 +385,12 @@ load_config() { # parse and validate; prints the problems
   [ "$valid_author_name" = 1 ] || cfg_author_name="Claude Code"
   if [ "$line_codex_author_name" != 0 ]; then chk_value codex_author_name validate_author; else valid_codex_author_name=1; fi
   [ "$valid_codex_author_name" = 1 ] || cfg_codex_author_name="Codex"
+  if [ "$line_agy_author_name" != 0 ]; then chk_value agy_author_name validate_author; else valid_agy_author_name=1; fi
+  [ "$valid_agy_author_name" = 1 ] || cfg_agy_author_name="agy"
   # Codex's own key: only --codex needs it, and then it must be another key than ssh_key,
   # so it can be revoked alone. Claude mode only checks the syntax of a line that is there.
   if [ "$line_codex_ssh_key" != 0 ]; then chk_value codex_ssh_key validate_path; fi
+  if [ "$line_agy_ssh_key" != 0 ]; then chk_value agy_ssh_key validate_path; fi
   [ "$line_codex_login" = 0 ] || chk_value codex_login validate_login
   [ "$line_codex_email" = 0 ] || chk_value codex_email validate_email
   [ "$line_codex_gh_config_dir" = 0 ] || chk_value codex_gh_config_dir validate_gh_dir
@@ -376,7 +399,7 @@ load_config() { # parse and validate; prints the problems
     if [ "$line_codex_ssh_key" = 0 ]; then
       say MISSING "config key codex_ssh_key (required for --codex) is not in $cfg_file"
       fix "append Codex's key to $cfg_file: printf '%s\\n' $(shq "codex_ssh_key=~/.ssh/id_ed25519_agent_codex_$(host_tag)") >>$(q "$cfg_file")   (or: bash $self --setup --codex)"
-    elif [ "$valid_codex_ssh_key" = 1 ] && [ "$valid_ssh_key" = 1 ] && same_file "$(expand_path "$cfg_codex_ssh_key")" "$(expand_path "$cfg_ssh_key")"; then
+    elif [ "$valid_codex_ssh_key" = 1 ] && [ "$valid_ssh_key" = 1 ] && same_key "$(expand_path "$cfg_codex_ssh_key")" "$(expand_path "$cfg_ssh_key")"; then
       valid_codex_ssh_key=0
       say WRONG "config line $line_codex_ssh_key: codex_ssh_key=$cfg_codex_ssh_key is the same key as ssh_key=$cfg_ssh_key (line $line_ssh_key); Codex's key must be its own, so it can be revoked alone"
       fix "edit line $line_codex_ssh_key of $cfg_file: give codex_ssh_key another path, for example ~/.ssh/id_ed25519_agent_codex_$(host_tag)"
@@ -384,14 +407,32 @@ load_config() { # parse and validate; prints the problems
   else
     [ "$line_codex_ssh_key" != 0 ] || valid_codex_ssh_key=1
   fi
-  key_path=""; cfg_gh=""; ckey_path=""
+  if [ "$target" = agy ]; then
+    if [ "$line_agy_ssh_key" = 0 ]; then
+      say MISSING "config key agy_ssh_key (required for --agy) is not in $cfg_file"
+      fix "append agy's key to $cfg_file: printf '%s\\n' 'agy_ssh_key=~/.ssh/agy_ed25519' >>$(q "$cfg_file")   (or: bash $self --setup --agy)"
+    elif [ "$valid_agy_ssh_key" = 1 ] && [ "$valid_ssh_key" = 1 ] && same_key "$(expand_path "$cfg_agy_ssh_key")" "$(expand_path "$cfg_ssh_key")"; then
+      valid_agy_ssh_key=0
+      say WRONG "config line $line_agy_ssh_key: agy_ssh_key=$cfg_agy_ssh_key is the same key as ssh_key=$cfg_ssh_key (line $line_ssh_key); agy's key must be its own, so it can be revoked alone"
+      fix "edit line $line_agy_ssh_key of $cfg_file: give agy_ssh_key another path, for example ~/.ssh/agy_ed25519"
+    elif [ "$valid_agy_ssh_key" = 1 ] && [ "$line_codex_ssh_key" != 0 ] && [ "$valid_codex_ssh_key" = 1 ] && same_key "$(expand_path "$cfg_agy_ssh_key")" "$(expand_path "$cfg_codex_ssh_key")"; then
+      valid_agy_ssh_key=0
+      say WRONG "config line $line_agy_ssh_key: agy_ssh_key=$cfg_agy_ssh_key is the same key as codex_ssh_key=$cfg_codex_ssh_key (line $line_codex_ssh_key); agy's key must be its own, so it can be revoked alone"
+      fix "edit line $line_agy_ssh_key of $cfg_file: give agy_ssh_key another path, for example ~/.ssh/agy_ed25519"
+    fi
+  else
+    [ "$line_agy_ssh_key" != 0 ] || valid_agy_ssh_key=1
+  fi
+  key_path=""; cfg_gh=""; ckey_path=""; akey_path=""
   [ "$valid_ssh_key" = 1 ] && key_path=$(expand_path "$cfg_ssh_key")
   [ "$valid_codex_ssh_key" = 1 ] && ckey_path=$(expand_path "$cfg_codex_ssh_key")
+  [ "$valid_agy_ssh_key" = 1 ] && akey_path=$(expand_path "$cfg_agy_ssh_key")
   [ "$valid_gh_config_dir" = 1 ] && cfg_gh=$(expand_path "$cfg_gh_config_dir")
   cfg_ready=0
   if [ "$cfg_bad" = 0 ] && [ "$valid_login" = 1 ] && [ "$valid_email" = 1 ] && [ "$valid_ssh_key" = 1 ] \
     && [ "$valid_gh_config_dir" = 1 ] && [ "$valid_repos" = 1 ] && [ "$valid_author_name" = 1 ] \
-    && [ "$valid_codex_author_name" = 1 ] && [ "$valid_codex_ssh_key" = 1 ]; then
+    && [ "$valid_codex_author_name" = 1 ] && [ "$valid_codex_ssh_key" = 1 ] \
+    && [ "$valid_agy_author_name" = 1 ] && [ "$valid_agy_ssh_key" = 1 ]; then
     cfg_ready=1
   fi
   return 0
@@ -470,10 +511,24 @@ codex_effective() {
 # when Codex has an account of its own.
 lref() { if [ "${codex_separate:-0}" = 1 ]; then printf 'codex_login=%s (line %s)' "$cfg_login" "$line_codex_login"; else printf 'login=%s' "$cfg_login"; fi; }
 lkey() { if [ "${codex_separate:-0}" = 1 ]; then printf 'codex_login'; else printf 'login'; fi; }
-cfg_author() { if [ "$target" = codex ]; then printf '%s' "$cfg_codex_author_name"; else printf '%s' "$cfg_author_name"; fi; }
+cfg_author() {
+  case $target in
+    codex) printf '%s' "$cfg_codex_author_name" ;;
+    agy)   printf '%s' "$cfg_agy_author_name" ;;
+    *)     printf '%s' "$cfg_author_name" ;;
+  esac
+}
 same_file() { # two expanded paths: equal as text, or the same file on disk
   [ "$1" = "$2" ] && return 0
   [ -e "$1" ] && [ -e "$2" ] && [ "$1" -ef "$2" ]
+}
+same_key() { # two expanded key paths: same file on disk, or same public key blob in <key>.pub
+  same_file "$1" "$2" && return 0
+  [ -f "$1.pub" ] && [ -r "$1.pub" ] && [ -f "$2.pub" ] && [ -r "$2.pub" ] || return 1
+  local k1 k2
+  k1=$(awk 'NF >= 2 && $1 !~ /^#/ { print $2; exit }' "$1.pub" 2>/dev/null)
+  k2=$(awk 'NF >= 2 && $1 !~ /^#/ { print $2; exit }' "$2.pub" 2>/dev/null)
+  [ -n "$k1" ] && [ "$k1" = "$k2" ]
 }
 host_tag() { (hostname -s 2>/dev/null || hostname 2>/dev/null || echo host) | head -n 1 | tr -c 'A-Za-z0-9_\n-' '_'; }
 
@@ -614,6 +669,7 @@ chk_ssh() {
   local key pub keyok=1 m kvalid=$valid_ssh_key kname=ssh_key hint="--setup"
   key=$key_path
   if [ "$target" = codex ]; then kvalid=$valid_codex_ssh_key; kname=codex_ssh_key; key=$ckey_path; hint="--setup --codex"; fi
+  if [ "$target" = agy ]; then kvalid=$valid_agy_ssh_key; kname=agy_ssh_key; key=$akey_path; hint="--setup --agy"; fi
   if [ "$kvalid" != 1 ] || [ "$valid_login" != 1 ]; then
     say SKIP "SSH key and GitHub's answer to it (need a valid login and $kname in the config)"; return
   fi
@@ -732,6 +788,10 @@ chk_tokens() {
     # for every command it runs, and gh treats an empty token or host as unset. This
     # process's own environment is not what Codex's commands get.
     say OK "the policy this script writes blanks GH_TOKEN, GITHUB_TOKEN, GH_ENTERPRISE_TOKEN, GITHUB_ENTERPRISE_TOKEN and GH_HOST for every command Codex runs, so none of them can override the agent's gh login"
+    return
+  fi
+  if [ "$target" = agy ]; then
+    say OK "the wrapper this script writes unsets GH_TOKEN, GITHUB_TOKEN, GH_ENTERPRISE_TOKEN, GITHUB_ENTERPRISE_TOKEN, GH_HOST and GIT_CONFIG_PARAMETERS before launching agy, so none of them can override the agent's identity"
     return
   fi
   local v val found=0 why
@@ -1885,6 +1945,325 @@ $tmp_cfg"
   return 0
 }
 
+# --- --agy: the wrapper script and its record -----------------------------------------------------------
+
+file_sha256() {
+  if command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1" | awk '{print $1}'
+  elif command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{print $1}'
+  else python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$1"
+  fi
+}
+
+agy_scratch() {
+  [ -n "${agy_tmp:-}" ] && return 0
+  agy_tmp=$(mktemp -d "${TMPDIR:-/tmp}/apply-agent-identity-agy.XXXXXX") || die "cannot create a temporary directory"
+  tmpdirs="$tmpdirs
+$agy_tmp"
+}
+
+build_agy_want() {
+  awant=$(jq -n --arg name "$cfg_agy_author_name" --arg email "$cfg_email" --arg key "$akey_path" \
+    --arg gh "$cfg_gh" --arg login "$cfg_login" '{
+      GIT_AUTHOR_NAME: $name, GIT_COMMITTER_NAME: $name,
+      GIT_AUTHOR_EMAIL: $email, GIT_COMMITTER_EMAIL: $email,
+      GIT_SSH_COMMAND: ("ssh -F /dev/null -i " + $key + " -o IdentitiesOnly=yes"),
+      GH_CONFIG_DIR: $gh, JARVIS_AGENT_IDENTITY: $login,
+      GIT_CONFIG_COUNT: "2",
+      GIT_CONFIG_KEY_0: "url.git@github.com:.insteadOf", GIT_CONFIG_VALUE_0: "https://github.com/",
+      GIT_CONFIG_KEY_1: "credential.helper", GIT_CONFIG_VALUE_1: "",
+      GIT_TERMINAL_PROMPT: "0", GIT_ASKPASS: "/usr/bin/false", SSH_ASKPASS: "/usr/bin/false"}')
+  local ssh_cmd="ssh -F /dev/null -i $akey_path -o IdentitiesOnly=yes"
+  local agy_cfg_export=""
+  if [ "$agy_home" != "$HOME/.gemini/config" ]; then
+    agy_cfg_export="export AGY_CONFIG_DIR=$(shq "$agy_home")
+"
+  fi
+  awrapper_content=$(cat <<WRAP_HEAD
+#!/bin/bash -p
+# Managed by Jarvis apply-agent-identity.sh --agy; change it through that script.
+set -u
+
+is_managed_wrapper() {
+  local _l1="" _l2=""
+  { IFS= read -r -n 128 _l1; IFS= read -r -n 128 _l2; } < "\$1" 2>/dev/null || true
+  if [[ "\$_l2" == '# Managed by Jarvis apply-agent-identity.sh --agy'* ]]; then return 0; fi
+  return 1
+}
+
+real_agy=""
+IFS=':' read -r -a path_dirs <<< "\${PATH:-}"
+for d in \${path_dirs[@]+"\${path_dirs[@]}"}; do
+  [ -n "\$d" ] || continue
+  cand="\$d/agy"
+  [ -x "\$cand" ] && [ ! -d "\$cand" ] || continue
+  if is_managed_wrapper "\$cand"; then continue; fi
+  real_agy="\$cand"
+  break
+done
+if [ -z "\$real_agy" ] && [ -x "\$HOME/.local/bin/agy" ] && [ ! -d "\$HOME/.local/bin/agy" ] && ! is_managed_wrapper "\$HOME/.local/bin/agy"; then
+  real_agy="\$HOME/.local/bin/agy"
+fi
+if [ -z "\$real_agy" ]; then
+  printf 'agy wrapper: could not find the real agy binary on PATH or at %s\\n' "\$HOME/.local/bin/agy" >&2
+  exit 127
+fi
+
+unset GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN GH_HOST GIT_CONFIG_PARAMETERS
+unset GIT_CONFIG_COUNT GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE
+for _v in \$(compgen -v GIT_CONFIG_KEY_ 2>/dev/null || true) \$(compgen -v GIT_CONFIG_VALUE_ 2>/dev/null || true); do
+  unset "\$_v"
+done
+unset _v
+
+export GIT_AUTHOR_NAME=$(shq "$cfg_agy_author_name")
+export GIT_COMMITTER_NAME=$(shq "$cfg_agy_author_name")
+export GIT_AUTHOR_EMAIL=$(shq "$cfg_email")
+export GIT_COMMITTER_EMAIL=$(shq "$cfg_email")
+export GIT_SSH_COMMAND=$(shq "$ssh_cmd")
+export GH_CONFIG_DIR=$(shq "$cfg_gh")
+export JARVIS_AGENT_IDENTITY=$(shq "$cfg_login")
+export GIT_CONFIG_COUNT='2'
+export GIT_CONFIG_KEY_0='url.git@github.com:.insteadOf'
+export GIT_CONFIG_VALUE_0='https://github.com/'
+export GIT_CONFIG_KEY_1='credential.helper'
+export GIT_CONFIG_VALUE_1=''
+export GIT_TERMINAL_PROMPT='0'
+export GIT_ASKPASS='/usr/bin/false'
+export SSH_ASKPASS='/usr/bin/false'
+${agy_cfg_export}
+exec "\$real_agy" "\$@"
+WRAP_HEAD
+  printf x)
+  awrapper_content=${awrapper_content%x}
+}
+
+agy_record_ok() { # JSON text -> 0 when it is a usable record
+  jq -e 'type == "object" and (.env | type) == "object" and (.wrapper | type) == "string"
+    and (.wrapper_sha256 | type) == "string"' >/dev/null 2>&1 <<<"$1"
+}
+
+snapshot_agy() {
+  arec_state=absent; arec_json='{}'
+  if [ -e "$agy_record" ] || [ -L "$agy_record" ]; then
+    arec_json=$(cat "$agy_record" 2>/dev/null)
+    if agy_record_ok "$arec_json"; then
+      arec_state=ok
+    else
+      arec_state=bad; arec_json='{}'
+    fi
+  fi
+}
+
+chk_agy_config() {
+  step 6
+  aplan_wrap=none; aplan_rec=none
+  agy_def_ok=(); agy_def_miss=()
+  snapshot_agy
+  local bad_before=$problems
+  if [ "$arec_state" = bad ]; then
+    say WRONG "$agy_record is not a record this script wrote (a JSON object with env, wrapper and wrapper_sha256)"
+    fix "inspect $(q "$agy_record"); if $(q "$agy_wrapper") is not ours you can delete the record, then re-run"
+    return
+  fi
+  if [ "$arec_state" = ok ]; then
+    local recw recsha
+    recw=$(jq -r '.wrapper' <<<"$arec_json"); recsha=$(jq -r '.wrapper_sha256' <<<"$arec_json")
+    if [ "$recw" != "$agy_wrapper" ]; then
+      say WRONG "the record names the wrapper $recw, but this run would use $agy_wrapper (AGY_CONFIG_DIR differs)"
+      fix "run it with the same AGY_CONFIG_DIR as the apply, or --unapply --agy there first"
+    elif [ -e "$agy_wrapper" ] || [ -L "$agy_wrapper" ]; then
+      if [ -f "$agy_wrapper" ] && [ ! -L "$agy_wrapper" ] && [ "$(file_sha256 "$agy_wrapper" 2>/dev/null)" = "$recsha" ]; then
+        say OK "$agy_wrapper is what this script wrote (sha256 matches the record)"
+      else
+        say WRONG "CONFLICT: $agy_wrapper was changed since this script wrote it (sha256 differs from the record)"
+        fix "restore it, or move it away and re-run; this script does not overwrite a wrapper it did not write"
+      fi
+    elif [ "$run_mode" = check ]; then
+      say MISSING "$agy_wrapper is missing although the record $agy_record exists, so agy runs without the agent identity"
+      fix "bash $self --agy"
+    else
+      agy_def_ok+=("$agy_wrapper is not there: a real run writes it again")
+      agy_def_miss+=("$agy_wrapper is missing although the record exists, and this run writes nothing because of the problems above")
+    fi
+  elif [ -e "$agy_wrapper" ] || [ -L "$agy_wrapper" ]; then
+    say WRONG "CONFLICT: $agy_wrapper exists, but there is no record of this script writing it"
+    fix "move $(q "$agy_wrapper") away if it is not yours, then re-run"
+  else
+    say OK "$agy_wrapper does not exist yet: it can be written"
+  fi
+  if [ "$cfg_ready" != 1 ]; then
+    say SKIP "the wrapper this script would write (need a valid config)"; return
+  fi
+  [ "$problems" = "$bad_before" ] || return 0
+  agy_scratch
+  build_agy_want
+  printf '%s' "$awrapper_content" >"$agy_tmp/want.agy"
+  awant_sha=$(file_sha256 "$agy_tmp/want.agy")
+  aplan_wrap=write
+  if [ -f "$agy_wrapper" ] && [ ! -L "$agy_wrapper" ] && [ "$(file_sha256 "$agy_wrapper" 2>/dev/null)" = "$awant_sha" ] && [ "$(mode_of "$agy_wrapper")" = 700 ]; then
+    aplan_wrap=none
+  fi
+  anew_record=$(jq -n --argjson env "$awant" --arg wrap "$agy_wrapper" --arg sha "$awant_sha" \
+    --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+    '{version: 1, env: $env, wrapper: $wrap, wrapper_sha256: $sha, applied_at: $ts}')
+  if [ "$arec_state" = ok ] && [ "$(jq -S 'del(.applied_at)' <<<"$anew_record")" = "$(jq -S 'del(.applied_at)' <<<"$arec_json")" ]; then
+    aplan_rec=none
+  else
+    aplan_rec=write
+  fi
+  local n=0
+  [ "$aplan_wrap" = none ] || n=$((n + 1))
+  [ "$aplan_rec" = none ] || n=$((n + 1))
+  say OK "agy wrapper: $n file(s) to write ($aplan_wrap wrapper, $aplan_rec record), the rest already in place"
+  local cmd_agy
+  cmd_agy=$(command -v agy 2>/dev/null || true)
+  if [ -z "$cmd_agy" ] || ! same_file "$cmd_agy" "$agy_wrapper"; then
+    say WARN "command -v agy resolves to ${cmd_agy:-nothing}, not $agy_wrapper; prepend $(dirname "$agy_wrapper") to PATH in your shell rc, or invoke $agy_wrapper directly"
+    fix "add to your shell rc (e.g. ~/.zshrc): export PATH=\"$(dirname "$agy_wrapper"):\$PATH\"   (or invoke $(q "$agy_wrapper") directly)"
+  else
+    say OK "command -v agy resolves to $agy_wrapper"
+  fi
+}
+
+flush_agy_deferred() {
+  local i=0 others=$problems
+  step 6
+  while [ "$i" -lt "${#agy_def_ok[@]}" ]; do
+    if [ "$others" = 0 ]; then
+      say OK "${agy_def_ok[$i]}"
+    else
+      say MISSING "${agy_def_miss[$i]}"
+      fix "bash $self --agy"
+    fi
+    i=$((i + 1))
+  done
+  agy_def_ok=(); agy_def_miss=()
+}
+
+chk_agy_git() {
+  step 6
+  if [ "$cfg_ready" != 1 ]; then say SKIP "the agent's git under agy's env (needs a valid config)"; return; fi
+  agy_scratch
+  build_agy_want
+  local gitenv=() kv r list fetch push want_url origins form
+  while IFS= read -r kv; do gitenv+=("$kv"); done < <(jq -r 'to_entries[] | "\(.key)=\(.value)"' <<<"$awant")
+  agy_git() {
+    env -u GIT_CONFIG_PARAMETERS -u GIT_CONFIG_GLOBAL -u GIT_CONFIG_SYSTEM \
+      -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE \
+      -u GIT_OBJECT_DIRECTORY -u GIT_ALTERNATE_OBJECT_DIRECTORIES -u GIT_NAMESPACE \
+      "${gitenv[@]}" git "$@"
+  }
+  gitc init -q --bare "$agy_tmp/r.git" 2>/dev/null || { say WRONG "git could not create a scratch repository in $agy_tmp"; fix "check that git works and $agy_tmp is writable"; return; }
+  gitc -C "$agy_tmp/r.git" remote add origin https://github.com/placeholder/placeholder.git 2>/dev/null
+  list=$(printf '%s' "$cfg_repos" | tr ',' '\n')
+  while IFS= read -r r; do
+    for form in "https://github.com/$r.git" "git@github.com:$r.git"; do
+      gitc -C "$agy_tmp/r.git" remote set-url origin "$form" 2>/dev/null
+      fetch=$(agy_git -C "$agy_tmp/r.git" remote get-url origin 2>&1)
+      push=$(agy_git -C "$agy_tmp/r.git" remote get-url --push origin 2>&1)
+      want_url="git@github.com:$r.git"
+      if [ "$fetch" = "$want_url" ] && [ "$push" = "$want_url" ]; then
+        say OK "git: $form fetches and pushes as $want_url under agy's env"
+      else
+        origins=$(agy_git -C "$agy_tmp/r.git" config --show-origin --get-regexp '^url\..*' 2>/dev/null | head -n 8)
+        say WRONG "git: $form becomes $fetch (fetch) and $push (push) under agy's env, not $want_url, so agy could push over HTTPS as another account"
+        fix "remove or change the url rewrite that wins, so it no longer touches https://github.com/ or git@github.com: (file, then key and value)
+${origins:-no url.* line is set in any git config file; check includeIf and .git/config of the repository}"
+      fi
+    done
+  done <<<"$list"
+  if printf 'protocol=https\nhost=github.com\n\n' | agy_git -C "$agy_tmp/r.git" credential fill >/dev/null 2>&1; then
+    say WRONG "git: under agy's env asking for HTTPS credentials for github.com succeeds, so a push over HTTPS would use someone's account"
+    fix "find the credential helper or askpass that answers under agy's env"
+  else
+    say OK "git: under agy's env asking for HTTPS credentials for github.com fails without a prompt, so agy cannot push over HTTPS"
+  fi
+}
+
+do_apply_agy() {
+  if [ "$aplan_wrap" = none ] && [ "$aplan_rec" = none ]; then
+    echo "apply-agent-identity: $agy_wrapper already carries the agent identity"
+    return 0
+  fi
+  local tmp_rec="" tmp_wrap="" wrote_rec=0
+  if [ "$aplan_rec" != none ]; then
+    mkdir -p "$agy_home" || die "cannot create $agy_home; nothing was written"
+    tmp_rec=$(mktemp "$agy_record.XXXXXX") || die "cannot create a temporary file beside $agy_record; nothing was written"
+    tmpfiles="$tmpfiles
+$tmp_rec"
+    jq . <<<"$anew_record" >"$tmp_rec" || die "cannot write temporary record $tmp_rec; nothing was written"
+    chmod 600 "$tmp_rec" || die "cannot set mode 600 on $tmp_rec; nothing was written"
+  fi
+  if [ "$aplan_wrap" != none ]; then
+    mkdir -p -m 700 "$(dirname "$agy_wrapper")" || die "cannot create $(dirname "$agy_wrapper"); nothing was written"
+    tmp_wrap=$(mktemp "$agy_wrapper.XXXXXX") || die "cannot create a temporary file beside $agy_wrapper; nothing was written"
+    tmpfiles="$tmpfiles
+$tmp_wrap"
+    printf '%s' "$awrapper_content" >"$tmp_wrap" || die "cannot write temporary wrapper $tmp_wrap; nothing was written"
+    chmod 700 "$tmp_wrap" || die "cannot set mode 700 on $tmp_wrap; nothing was written"
+  fi
+  # Record first, wrapper second, so a partial write never leaves an unrecorded wrapper.
+  if [ -n "$tmp_rec" ]; then
+    if ! mv "$tmp_rec" "$agy_record"; then
+      die "failed to move record to $agy_record; nothing was written ($agy_record and $agy_wrapper were not updated)"
+    fi
+    wrote_rec=1
+  fi
+  if [ -n "$tmp_wrap" ]; then
+    if ! mv "$tmp_wrap" "$agy_wrapper"; then
+      if [ "$wrote_rec" = 1 ]; then
+        die "failed to move wrapper to $agy_wrapper; $agy_record was written, but $agy_wrapper was not written"
+      else
+        die "failed to move wrapper to $agy_wrapper; $agy_wrapper was not written"
+      fi
+    fi
+  fi
+  echo "apply-agent-identity: wrote $agy_wrapper (mode 700) and $agy_record (mode 600)"
+  echo "apply-agent-identity: prepend $(dirname "$agy_wrapper") to PATH in your shell rc (this script never edits rc files), or invoke $agy_wrapper directly."
+  echo "apply-agent-identity: Antigravity IDE stays on the owner's identity."
+}
+
+do_unapply_agy() {
+  step 6
+  snapshot_agy
+  if [ "$arec_state" = absent ]; then
+    say OK "no record at $agy_record: nothing to remove"
+    return 0
+  fi
+  if [ "$arec_state" = bad ]; then
+    say WRONG "$agy_record is not a record this script wrote"
+    fix "inspect $(q "$agy_record") by hand; nothing was changed"
+    return 1
+  fi
+  local recw recsha
+  recw=$(jq -r '.wrapper' <<<"$arec_json"); recsha=$(jq -r '.wrapper_sha256' <<<"$arec_json")
+  if [ "$recw" != "$agy_wrapper" ]; then
+    say WRONG "the record names the wrapper $recw, not $agy_wrapper; refusing to remove it"
+    fix "run with the same AGY_CONFIG_DIR as the apply, or inspect $(q "$agy_record") by hand; nothing was changed"
+    return 1
+  fi
+  if [ -e "$recw" ] || [ -L "$recw" ]; then
+    if [ -f "$recw" ] && [ ! -L "$recw" ] && [ "$(file_sha256 "$recw" 2>/dev/null)" = "$recsha" ]; then
+      if ! rm -f "$recw" || [ -e "$recw" ] || [ -L "$recw" ]; then
+        say WRONG "could not remove $recw; keeping $agy_record"
+        fix "make $(dirname "$recw") writable, then re-run --unapply --agy"
+        return 1
+      fi
+      echo "apply-agent-identity: removed $recw"
+    else
+      say WRONG "CONFLICT: $recw was changed since this script wrote it (sha256 differs from the record); refusing to remove it"
+      fix "inspect $(q "$recw"); remove it and $(q "$agy_record") by hand if you want it gone; nothing was changed"
+      return 1
+    fi
+  else
+    echo "apply-agent-identity: $recw is already absent"
+  fi
+  rm -f "$agy_record"
+  echo "apply-agent-identity: removed $agy_record; agy CLI no longer runs with the agent identity"
+  return 0
+}
+
 # --- the agent-identity switch: --require, --unrequire and what --check says about it ---------------------
 
 # The guard refuses every GitHub write from a runtime whose identity is not applied when its switch is on.
@@ -2417,7 +2796,7 @@ run_checks() {
   problems=0 warns=0 next_step=0 next_cmd="" next_net=0 last_bad=0
   gh_ok=0; plan_n_write=0
   valid_login=0 valid_ssh_key=0 valid_gh_config_dir=0 valid_repos=0 cfg_ready=0
-  if [ "$target" = codex ]; then ccfg_sum=$(sum_of "$codex_cfg"); else snapshot_settings; fi
+  if [ "$target" = codex ]; then ccfg_sum=$(sum_of "$codex_cfg"); elif [ "$target" != agy ]; then snapshot_settings; fi
   chk_config_file
   if [ "$have_cfg" = 1 ]; then
     chk_ssh
@@ -2434,11 +2813,15 @@ run_checks() {
     chk_codex_config
     chk_codex_git
     flush_codex_deferred
+  elif [ "$target" = agy ]; then
+    chk_agy_config
+    chk_agy_git
+    flush_agy_deferred
   else
     chk_settings
     chk_git_urls
   fi
-  if [ "$run_mode" = check ]; then
+  if [ "$run_mode" = check ] && [ "$target" != agy ]; then
     chk_switch
     if [ "$target" = codex ]; then chk_codex_trust; fi
   fi
@@ -2454,6 +2837,11 @@ finish_checks() { # prints the state, Next and the summary
       if [ "$cplan_cfg" = none ] && [ "$cplan_git" = none ] && [ "$cplan_rec" = none ]; then
         state=applied
         ready_msg="nothing — the identity is already applied; a new Codex session uses it"
+      fi
+    elif [ "$target" = agy ]; then
+      if [ "$aplan_wrap" = none ] && [ "$aplan_rec" = none ]; then
+        state=applied
+        ready_msg="nothing — the identity is already applied; launch agy through $agy_wrapper"
       fi
     else
       plan_settings 2>/dev/null
@@ -2496,10 +2884,69 @@ pause() { # message
 
 validate_codex_key() { # a path for Codex's key: valid, and not the Claude key
   validate_path "$1" || return 1
-  if same_file "$(expand_path "$1")" "$(expand_path "$cfg_ssh_key")"; then
+  if same_key "$(expand_path "$1")" "$(expand_path "$cfg_ssh_key")"; then
     echo "is the same key as ssh_key=$cfg_ssh_key; Codex's key must be its own, so it can be revoked alone"
     return 1
   fi
+  return 0
+}
+
+validate_agy_key() { # a path for agy's key: valid, and not Claude's or Codex's key
+  validate_path "$1" || return 1
+  if same_key "$(expand_path "$1")" "$(expand_path "$cfg_ssh_key")"; then
+    echo "is the same key as ssh_key=$cfg_ssh_key; agy's key must be its own, so it can be revoked alone"
+    return 1
+  fi
+  if [ -n "${cfg_codex_ssh_key:-}" ] && same_key "$(expand_path "$1")" "$(expand_path "$cfg_codex_ssh_key")"; then
+    echo "is the same key as codex_ssh_key=$cfg_codex_ssh_key; agy's key must be its own, so it can be revoked alone"
+    return 1
+  fi
+  return 0
+}
+
+# --setup --agy, step 1: the config file exists already (Claude Code was set up first); add
+# agy's key (and author name) to it after asking, changing none of its lines.
+setup_agy_config() {
+  local add="" now tmp ans_key ans_author
+  if [ ! -e "$cfg_file" ]; then
+    echo "  does not exist. agy uses the same account as Claude Code, so create the file first:"
+    echo "    bash $self --setup"
+    echo "  then re-run: bash $self --setup --agy"
+    return 1
+  fi
+  if [ ! -f "$cfg_file" ] || [ ! -r "$cfg_file" ]; then
+    echo "  $cfg_file is not a readable regular file; fix that first (the check below says how)."
+    return 0
+  fi
+  parse_config >/dev/null
+  if [ "$line_agy_ssh_key" != 0 ]; then
+    echo "  already has agy_ssh_key (line $line_agy_ssh_key): left as it is (edit it by hand to change a value)."
+    return 0
+  fi
+  ask "  agy private key path" validate_agy_key "~/.ssh/agy_ed25519"; ans_key=$ASK
+  add="agy_ssh_key=$ans_key"
+  if [ "$line_agy_author_name" = 0 ]; then
+    ask "  agy commit author name" validate_author "agy"; ans_author=$ASK
+    add="$add
+agy_author_name=$ans_author"
+  fi
+  echo "  $cfg_file has no agy_ssh_key. These lines would be appended; every existing line stays as it is:"
+  printf '%s\n' "$add" | sed 's/^/    /'
+  if ! confirm "  append them?"; then
+    echo "  skipped: nothing was appended."
+    return 0
+  fi
+  now=$(cksum <"$cfg_file")
+  [ "$now" = "$setup_cfg_sum" ] || die "$cfg_file changed since it was read; nothing was written, run --setup --agy again"
+  tmp=$(mktemp "$cfg_file.XXXXXX") || die "cannot create a temporary file beside $cfg_file"
+  tmpfiles="$tmpfiles
+$tmp"
+  cp -p "$cfg_file" "$tmp"
+  { if [ -s "$cfg_file" ] && [ "$(tail -c 1 "$cfg_file" | od -An -tx1 | tr -d ' \n')" != 0a ]; then printf '\n'; fi
+    printf '%s\n' "$add"; } >>"$tmp"
+  [ "$(cksum <"$cfg_file")" = "$setup_cfg_sum" ] || die "$cfg_file changed while this ran; nothing was written, run --setup --agy again"
+  mv "$tmp" "$cfg_file"
+  echo "  appended to $cfg_file"
   return 0
 }
 
@@ -2552,10 +2999,13 @@ setup_steps() {
   host=$(host_tag)
   setup_cfg_sum=absent
   [ ! -f "$cfg_file" ] || setup_cfg_sum=$(cksum <"$cfg_file")
-  echo "Agent identity setup for this machine$([ "$target" = codex ] && echo ", for Codex")."
+  echo "Agent identity setup for this machine$([ "$target" = codex ] && echo ", for Codex")$([ "$target" = agy ] && echo ", for agy")."
   if [ "$target" = codex ]; then
     echo "It adds Codex's own SSH key to the config file and creates it after asking, and tells you what to do on GitHub."
     echo "It never writes $codex_cfg and never touches your own gh login or keys."
+  elif [ "$target" = agy ]; then
+    echo "It adds agy's own SSH key to the config file and creates it after asking, and tells you what to do on GitHub."
+    echo "It never writes $agy_wrapper, never edits shell rc files, and never touches your own gh login or keys."
   else
     echo "It creates the config file and this machine's SSH key after asking, and tells you what to do on GitHub."
     echo "It never writes $settings and never touches your own gh login or keys."
@@ -2564,6 +3014,8 @@ setup_steps() {
   echo "== Step 1 of 5: the config file ($cfg_file)"
   if [ "$target" = codex ]; then
     setup_codex_config || return 1
+  elif [ "$target" = agy ]; then
+    setup_agy_config || return 1
   elif [ -e "$cfg_file" ]; then
     echo "  already exists: left as it is (edit it by hand to change a value)."
   else
@@ -2608,10 +3060,15 @@ author_name=$ans_author"
     [ "$line_codex_email" = 0 ] || chk_value codex_email validate_email >/dev/null
     [ "$line_codex_gh_config_dir" = 0 ] || chk_value codex_gh_config_dir validate_gh_dir >/dev/null
     codex_effective >/dev/null
+  elif [ "$target" = agy ]; then
+    if [ "$line_agy_ssh_key" != 0 ]; then
+      chk_value agy_ssh_key validate_agy_key >/dev/null
+    fi
   fi
   if [ "$valid_login" != 1 ] || [ "$valid_ssh_key" != 1 ] || [ "$valid_gh_config_dir" != 1 ] \
     || { [ "$target" = codex ] && [ "$valid_email" != 1 ]; } \
-    || { [ "$target" = codex ] && [ "$valid_codex_ssh_key" != 1 ]; }; then
+    || { [ "$target" = codex ] && [ "$valid_codex_ssh_key" != 1 ]; } \
+    || { [ "$target" = agy ] && [ "$valid_agy_ssh_key" != 1 ]; }; then
     echo; echo "The config file has problems that need editing by hand; the check below lists them."
     echo
     run_checks; print_next "run without --check to apply"
@@ -2620,18 +3077,20 @@ author_name=$ans_author"
   key_path=$(expand_path "$cfg_ssh_key"); cfg_gh=$(expand_path "$cfg_gh_config_dir")
   skey=$key_path
   [ "$target" != codex ] || { ckey_path=$(expand_path "$cfg_codex_ssh_key"); skey=$ckey_path; }
+  [ "$target" != agy ] || { akey_path=$(expand_path "$cfg_agy_ssh_key"); skey=$akey_path; }
   pub=$skey.pub
 
   echo
-  echo "== Step 2 of 5: $([ "$target" = codex ] && echo "Codex's own" || echo "this machine's") SSH key ($skey)"
+  echo "== Step 2 of 5: $([ "$target" = codex ] && echo "Codex's own" || { [ "$target" = agy ] && echo "agy's own" || echo "this machine's"; }) SSH key ($skey)"
   if [ -e "$skey" ] || [ -L "$skey" ]; then
     echo "  the key file already exists: left untouched, never overwritten."
   elif [ -e "$pub" ] || [ -L "$pub" ]; then
     echo "  $pub exists but $skey does not. Not generating: ssh-keygen would overwrite that .pub."
-    echo "  Move $pub away, or point $([ "$target" = codex ] && echo codex_ssh_key || echo ssh_key) at the matching private key, then re-run."
+    echo "  Move $pub away, or point $([ "$target" = codex ] && echo codex_ssh_key || { [ "$target" = agy ] && echo agy_ssh_key || echo ssh_key; }) at the matching private key, then re-run."
   else
     comment="$cfg_login@$host"
     [ "$target" != codex ] || comment="$cfg_login@$host-codex"
+    [ "$target" != agy ] || comment="agy-$host"
     echo "  will run: ssh-keygen -t ed25519 -N '' -C $comment -f $skey"
     echo "  (no passphrase: the agent runs unattended; the key is mode 600 and works for one account only)"
     if confirm "  generate it?"; then
@@ -2667,7 +3126,7 @@ author_name=$ans_author"
   if command -v gh >/dev/null; then
     probe_gh
     if [ "$gh_state" = ok ] && [ "$(lc "$gh_who")" = "$(lc "$cfg_login")" ]; then
-      echo "  $cfg_gh is already logged in as $gh_who$([ "$target" = codex ] && echo " (the login is shared with Claude Code)"): nothing to do."
+      echo "  $cfg_gh is already logged in as $gh_who$([ "$target" = codex ] || [ "$target" = agy ] && echo " (the login is shared with Claude Code)"): nothing to do."
     else
       echo "  Run this in another terminal and sign in as $cfg_login, not as yourself:"
       echo "    $(gh_login_cmd "$cfg_gh")"
@@ -2701,7 +3160,7 @@ author_name=$ans_author"
 
 setup_main() {
   if [ ! -t 0 ]; then
-    die "--setup is interactive and needs a terminal, but stdin is not one. Run it yourself: bash $self --setup$([ "$target" = codex ] && echo " --codex")"
+    die "--setup is interactive and needs a terminal, but stdin is not one. Run it yourself: bash $self --setup$([ "$target" = codex ] && echo " --codex")$([ "$target" = agy ] && echo " --agy")"
   fi
   setup_steps
 }
@@ -2721,15 +3180,19 @@ init() {
   codex_cfg=$(resolve_links "$codex_home/config.toml")
   cg_file="$codex_home/agent-identity.gitconfig"
   cg_record="$codex_home/agent-identity.applied.json"
+  agy_home="${AGY_CONFIG_DIR:-$HOME/.gemini/config}"
+  agy_wrapper="$agy_home/bin/agy"
+  agy_record="$agy_home/agent-identity.applied.json"
   sw_record="$claude_home/agent-identity.require.json"
   cg_script="$(dirname "$self")/apply-codex-guard.sh"
 }
 
 main() {
-  local mode=apply have_mode=0 have_codex=0 a
+  local mode=apply have_mode=0 have_target=0 a
   for a in "$@"; do
     case $a in
-      --codex) [ "$have_codex" = 0 ] || { usage >&2; exit 2; }; have_codex=1; target=codex ;;
+      --codex) [ "$have_target" = 0 ] || { usage >&2; exit 2; }; have_target=1; target=codex ;;
+      --agy)   [ "$have_target" = 0 ] || { usage >&2; exit 2; }; have_target=1; target=agy ;;
       --check|--setup|--unapply|--require|--unrequire|-h|--help)
         [ "$have_mode" = 0 ] || { usage >&2; exit 2; }
         have_mode=1
@@ -2744,7 +3207,7 @@ main() {
       *) usage >&2; exit 2 ;;
     esac
   done
-  case $mode in require|unrequire) [ "$have_codex" = 0 ] || { usage >&2; exit 2; } ;; esac
+  case $mode in require|unrequire) [ "$have_target" = 0 ] || { usage >&2; exit 2; } ;; esac
   trap cleanup EXIT
   init
   run_mode=$mode
@@ -2753,8 +3216,10 @@ main() {
     unrequire) do_unrequire; exit $? ;;
     unapply)
       local urc
-      if [ "$target" = codex ]; then do_unapply_codex; urc=$?; else do_unapply; urc=$?; fi
-      [ "$urc" != 0 ] || note_switch_stays
+      if [ "$target" = codex ]; then do_unapply_codex; urc=$?
+      elif [ "$target" = agy ]; then do_unapply_agy; urc=$?
+      else do_unapply; urc=$?; fi
+      [ "$urc" != 0 ] || [ "$target" = agy ] || note_switch_stays
       exit "$urc" ;;
     setup) setup_main; exit $? ;;
   esac
@@ -2773,7 +3238,9 @@ main() {
     fi
     exit 0
   fi
-  if [ "$target" = codex ]; then do_apply_codex; else do_apply; fi
+  if [ "$target" = codex ]; then do_apply_codex
+  elif [ "$target" = agy ]; then do_apply_agy
+  else do_apply; fi
 }
 
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then main "$@"; fi

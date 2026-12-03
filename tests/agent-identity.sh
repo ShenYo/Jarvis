@@ -190,8 +190,9 @@ EOF
 }
 base_env() {
   env -u GH_TOKEN -u GITHUB_TOKEN -u GH_ENTERPRISE_TOKEN -u GITHUB_ENTERPRISE_TOKEN -u GH_HOST -u GH_CONFIG_DIR \
-    -u XDG_CONFIG_HOME -u GIT_DIR -u GIT_WORK_TREE \
-    HOME="$home" CLAUDE_CONFIG_DIR="$home/.claude" CODEX_HOME="$codex" JARVIS_AGENT_IDENTITY_FILE="$cfg" STUB_DIR="$stub" \
+    -u XDG_CONFIG_HOME -u GIT_DIR -u GIT_WORK_TREE -u JARVIS_AGENT_IDENTITY \
+    HOME="$home" CLAUDE_CONFIG_DIR="$home/.claude" CODEX_HOME="$codex" AGY_CONFIG_DIR="$home/.gemini/config" \
+    JARVIS_AGENT_IDENTITY_FILE="$cfg" STUB_DIR="$stub" \
     STUB_SETTINGS="$settings" GIT_CONFIG_NOSYSTEM=1 PATH="${TEST_PATH:-$root/bin:$PATH}" $XENV "$@"
 }
 run() { (cd "$dir" && base_env ${DET[@]+"${DET[@]}"} bash "$apply" "$@" </dev/null) >"$dir/out" 2>&1; }
@@ -304,14 +305,14 @@ badline() { # name, line to append (line 7), expected text, expected fix text
   check "line: $1: fix names the line and the file" has "  fix: edit line 7 of $cfg: $fixtxt"
   check "line: $1: Next names step 1" bash -c "grep -q '^Next: step 1 of 6 — create the config file — edit line 7 of $cfg' '$dir/out'"
 }
-badline "unknown key" 'colour=red' 'unknown key "colour"' 'use one of: login email ssh_key gh_config_dir repos author_name codex_ssh_key codex_author_name codex_login codex_email codex_gh_config_dir'
+badline "unknown key" 'colour=red' 'unknown key "colour"' 'use one of: login email ssh_key gh_config_dir repos author_name codex_ssh_key codex_author_name codex_login codex_email codex_gh_config_dir agy_ssh_key agy_author_name'
 badline "duplicate key" 'login=other' 'duplicate key "login" (first on line 2)' 'delete one of the two lines'
 badline "empty value" 'author_name=' 'author_name has an empty value' 'give author_name a value, or delete the line'
 badline "quotes" 'author_name="Bot"' 'author_name has quotes around its value' 'remove the quotes; values are taken literally'
 badline "single quotes" "author_name='Bot'" 'author_name has quotes around its value' 'remove the quotes; values are taken literally'
 badline "trailing space" 'author_name=Bot ' 'author_name has trailing whitespace' 'remove the trailing spaces'
 badline "leading value space" 'author_name= Bot' 'author_name has whitespace before its value' 'remove the space after ='
-badline "spaces around =" 'author_name = Bot' 'key "author_name " has characters other than a-z and _ (no spaces around =)' 'write it as key=value with no spaces, using one of: login email ssh_key gh_config_dir repos author_name codex_ssh_key codex_author_name codex_login codex_email codex_gh_config_dir'
+badline "spaces around =" 'author_name = Bot' 'key "author_name " has characters other than a-z and _ (no spaces around =)' 'write it as key=value with no spaces, using one of: login email ssh_key gh_config_dir repos author_name codex_ssh_key codex_author_name codex_login codex_email codex_gh_config_dir agy_ssh_key agy_author_name'
 badline "CRLF" 'author_name=Bot\r' 'ends with a carriage return (CRLF line ending)' "save the file with LF line endings (tr -d '\\r' <@CFG@ >@CFG@.new && chmod 600 @CFG@.new && mv @CFG@.new @CFG@)" raw
 badline "indented line" '  author_name=Bot' 'starts with whitespace' 'remove the leading whitespace (comments start with # in column 1)'
 badline "whitespace-only line" '   ' 'contains only whitespace' 'make it an empty line or delete it'
@@ -1149,7 +1150,7 @@ done
 run --check --codex; rc=$?
 check "codex usage: --check --codex (either order) works" test "$rc" = 0
 run --codex --help; rc=$?
-check "codex usage: --help prints the --codex line" bash -c "test $rc = 0 && grep -q '^Usage: apply-agent-identity.sh \\[--codex\\] \\[--check | --setup | --unapply\\]' '$dir/out'"
+check "codex usage: --help prints the --codex line" bash -c "test $rc = 0 && grep -q '^Usage: apply-agent-identity.sh \\[--codex | --agy\\] \\[--check | --setup | --unapply\\]' '$dir/out'"
 
 echo "== --codex: step 1, the two new config keys"
 sandbox
@@ -2618,6 +2619,292 @@ for args in "--require --codex" "--unrequire --codex" "--require --check" "--req
   check "usage: $args exits 2" test "$rc" = 2
 done
 check "usage: nothing written" test ! -e "$swrec"
+
+# =================================================================================
+echo "== --agy: wrapper, record, conflicts, tamper detection, unapply, setup"
+asandbox() { # a machine where every --agy check passes
+  sandbox
+  agy_dir="$home/.gemini/config"
+  awrap="$agy_dir/bin/agy"
+  arec="$agy_dir/agent-identity.applied.json"
+  akey="$home/.ssh/agy_ed25519"
+  cfg_append 'agy_ssh_key=~/.ssh/agy_ed25519'
+  put "$akey" "FAKE AGY KEY"; chmod 600 "$akey"
+  put "$akey.pub" "ssh-ed25519 AAAAFAKEAGY bot-agent"
+  mkdir -p "$home/.local/bin"
+  cat >"$home/.local/bin/agy" <<'EOF'
+#!/bin/bash
+printf 'ARGC:%d\n' "$#"
+for _a in "$@"; do printf 'ARG:[%s]\n' "$_a"; done
+PATH="${PATH:+$PATH:}/usr/bin:/bin" env | PATH="${PATH:+$PATH:}/usr/bin:/bin" grep -E '^(GIT_|GH_|SSH_ASKPASS|JARVIS_|AGY_CONFIG_DIR)' | PATH="${PATH:+$PATH:}/usr/bin:/bin" sort
+exit "${FAKE_AGY_RC:-42}"
+EOF
+  chmod +x "$home/.local/bin/agy"
+}
+arun() { run --agy "$@"; }
+
+asandbox
+for args in "--agy --codex" "--codex --agy" "--agy --agy" "--require --agy" "--unrequire --agy" "--agy --check --unapply"; do
+  # shellcheck disable=SC2086
+  run $args; rc=$?
+  check "agy usage: '$args' exits 2" test "$rc" = 2
+done
+run --agy --help; rc=$?
+check "agy usage: --help exits 0 and names --agy" bash -c "test $rc = 0 && grep -q '^Usage: apply-agent-identity.sh \\[--codex | --agy\\]' '$dir/out' && grep -q -- '--agy' '$dir/out'"
+
+# step 1: missing agy_ssh_key, duplicate of ssh_key, duplicate of codex_ssh_key
+sandbox
+arun --check; rc=$?
+check "agy missing agy_ssh_key: exit 1 and MISSING" bash -c "test $rc = 1 && grep -qF 'MISSING  config key agy_ssh_key (required for --agy) is not in $cfg' '$dir/out'"
+sandbox
+cfg_append 'agy_ssh_key=~/.ssh/agent_key'
+arun --check; rc=$?
+check "agy_ssh_key == ssh_key: exit 1 and WRONG" bash -c "test $rc = 1 && grep -q 'is the same key as ssh_key=' '$dir/out'"
+sandbox
+cfg_append 'codex_ssh_key=~/.ssh/codex_key'
+cfg_append 'agy_ssh_key=~/.ssh/codex_key'
+arun --check; rc=$?
+check "agy_ssh_key == codex_ssh_key: exit 1 and WRONG" bash -c "test $rc = 1 && grep -q 'is the same key as codex_ssh_key=' '$dir/out'"
+# copied key at another path with its .pub copied: refused by same_key for agy_ssh_key and codex_ssh_key
+asandbox
+cp "$key" "$home/.ssh/agy_copy"; chmod 600 "$home/.ssh/agy_copy"
+cp "$key.pub" "$home/.ssh/agy_copy.pub"
+sed 's|agy_ssh_key=~/.ssh/agy_ed25519|agy_ssh_key=~/.ssh/agy_copy|' "$cfg" >"$dir/cfg.new" && mv "$dir/cfg.new" "$cfg" && chmod 600 "$cfg"
+arun --check; rc=$?
+check "agy_ssh_key copied from ssh_key (.pub match): exit 1 and WRONG" bash -c "test $rc = 1 && grep -q 'is the same key as ssh_key=' '$dir/out'"
+csandbox
+cp "$key" "$home/.ssh/codex_copy"; chmod 600 "$home/.ssh/codex_copy"
+cp "$key.pub" "$home/.ssh/codex_copy.pub"
+sed 's|codex_ssh_key=~/.ssh/codex_key|codex_ssh_key=~/.ssh/codex_copy|' "$cfg" >"$dir/cfg.new" && mv "$dir/cfg.new" "$cfg" && chmod 600 "$cfg"
+crun --check; rc=$?
+check "codex_ssh_key copied from ssh_key (.pub match): exit 1 and WRONG" bash -c "test $rc = 1 && grep -q 'is the same key as ssh_key=' '$dir/out'"
+asandbox
+put "$home/.ssh/codex_key" "FAKE CODEX KEY"; chmod 600 "$home/.ssh/codex_key"
+put "$home/.ssh/codex_key.pub" "ssh-ed25519 AAAAFAKECODEX bot-agent"
+cp "$home/.ssh/codex_key" "$home/.ssh/agy_copy"; chmod 600 "$home/.ssh/agy_copy"
+cp "$home/.ssh/codex_key.pub" "$home/.ssh/agy_copy.pub"
+cfg_append 'codex_ssh_key=~/.ssh/codex_key'
+sed 's|agy_ssh_key=~/.ssh/agy_ed25519|agy_ssh_key=~/.ssh/agy_copy|' "$cfg" >"$dir/cfg.new" && mv "$dir/cfg.new" "$cfg" && chmod 600 "$cfg"
+arun --check; rc=$?
+check "agy_ssh_key copied from codex_ssh_key (.pub match): exit 1 and WRONG" bash -c "test $rc = 1 && grep -q 'is the same key as codex_ssh_key=' '$dir/out'"
+sandbox
+cfg_append 'agy_ssh_key=relative/path'
+run --check; rc=$?
+check "agy_ssh_key syntax is checked in Claude mode too" bash -c "test $rc = 1 && grep -q 'agy_ssh_key=relative/path must be an absolute path' '$dir/out'"
+
+# clean --check --agy and --agy apply
+asandbox
+snapshot >"$dir/snap.before"
+arun --check; rc=$?
+snapshot >"$dir/snap.after"
+check "agy check: exit 0, state ready, warns when PATH does not resolve to wrapper" bash -c "test $rc = 0 && grep -q '^apply-agent-identity: state: ready$' '$dir/out' && grep -q '^WARN  command -v agy resolves to' '$dir/out'"
+check "agy check: author defaults to agy" has "author_name=agy"
+check "agy check: writes nothing" cmp -s "$dir/snap.before" "$dir/snap.after"
+
+arun; rc=$?
+check "agy apply: exit 0" test "$rc" = 0
+check "agy apply: writes wrapper mode 700 and record mode 600" bash -c "test -f '$awrap' && test \"\$(stat -c %a '$awrap' 2>/dev/null || stat -f %Lp '$awrap')\" = 700 && test -f '$arec' && test \"\$(stat -c %a '$arec' 2>/dev/null || stat -f %Lp '$arec')\" = 600"
+check "agy apply: record carries env, wrapper, wrapper_sha256" jx --arg w "$awrap" --arg gh "$ghdir" '.env.GIT_AUTHOR_NAME == "agy" and .env.GH_CONFIG_DIR == $gh and .env.JARVIS_AGENT_IDENTITY == "bot-agent" and .env.GIT_CONFIG_COUNT == "2" and .wrapper == $w and (.wrapper_sha256 | length) == 64' "$arec"
+TEST_PATH="$agy_dir/bin:$root/bin:$PATH" arun --check; rc=$?
+check "agy check after apply with PATH prepended: state applied, 0 warnings" bash -c "test $rc = 0 && grep -q '^apply-agent-identity: state: applied$' '$dir/out' && grep -q '^OK  command -v agy resolves to $awrap$' '$dir/out' && grep -q '^apply-agent-identity: all checks passed$' '$dir/out'"
+
+# running the generated wrapper: injects identity env, strips hijacking vars, passes args & exit code, skips itself on PATH
+wrap_out=$(env -i HOME="$home" PATH="$agy_dir/bin:$home/.local/bin:/usr/bin:/bin" \
+  GH_TOKEN=evil_token GITHUB_TOKEN=evil_gh GIT_CONFIG_PARAMETERS="'core.sshCommand=evil'" \
+  GIT_CONFIG_GLOBAL=/evil/global GIT_CONFIG_SYSTEM=/evil/system \
+  GIT_DIR=/evil/gitdir GIT_WORK_TREE=/evil/wt GIT_INDEX_FILE=/evil/idx \
+  GIT_OBJECT_DIRECTORY=/evil/obj GIT_ALTERNATE_OBJECT_DIRECTORIES=/evil/alt GIT_NAMESPACE=evilns \
+  GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_9=credential.helper GIT_CONFIG_VALUE_9=osxkeychain \
+  FAKE_AGY_RC=42 "$awrap" -p "hello world" "" "end"); wrc=$?
+check "agy wrapper: preserves exit code and exact argument boundaries (W3)" bash -c "test '$wrc' = 42 && printf '%s\n' \"\$1\" | grep -qxF 'ARGC:4' && printf '%s\n' \"\$1\" | grep -qxF 'ARG:[-p]' && printf '%s\n' \"\$1\" | grep -qxF 'ARG:[hello world]' && printf '%s\n' \"\$1\" | grep -qxF 'ARG:[]' && printf '%s\n' \"\$1\" | grep -qxF 'ARG:[end]'" _ "$wrap_out"
+check "agy wrapper: sets GIT_AUTHOR_NAME=agy and GIT_COMMITTER_NAME=agy" bash -c "printf '%s\n' \"\$1\" | grep -qxF 'GIT_AUTHOR_NAME=agy' && printf '%s\n' \"\$1\" | grep -qxF 'GIT_COMMITTER_NAME=agy'" _ "$wrap_out"
+check "agy wrapper: sets GIT_SSH_COMMAND, GH_CONFIG_DIR, JARVIS_AGENT_IDENTITY" bash -c "printf '%s\n' \"\$1\" | grep -qxF 'GIT_SSH_COMMAND=ssh -F /dev/null -i $akey -o IdentitiesOnly=yes' && printf '%s\n' \"\$1\" | grep -qxF 'GH_CONFIG_DIR=$ghdir' && printf '%s\n' \"\$1\" | grep -qxF 'JARVIS_AGENT_IDENTITY=bot-agent'" _ "$wrap_out"
+check "agy wrapper: sets GIT_CONFIG_COUNT=2 and fail-closed askpass/prompt" bash -c "printf '%s\n' \"\$1\" | grep -qxF 'GIT_CONFIG_COUNT=2' && printf '%s\n' \"\$1\" | grep -qxF 'GIT_CONFIG_KEY_0=url.git@github.com:.insteadOf' && printf '%s\n' \"\$1\" | grep -qxF 'GIT_CONFIG_VALUE_0=https://github.com/' && printf '%s\n' \"\$1\" | grep -qxF 'GIT_CONFIG_KEY_1=credential.helper' && printf '%s\n' \"\$1\" | grep -qxF 'GIT_CONFIG_VALUE_1=' && printf '%s\n' \"\$1\" | grep -qxF 'GIT_TERMINAL_PROMPT=0' && printf '%s\n' \"\$1\" | grep -qxF 'GIT_ASKPASS=/usr/bin/false' && printf '%s\n' \"\$1\" | grep -qxF 'SSH_ASKPASS=/usr/bin/false'" _ "$wrap_out"
+check "agy wrapper: strips GH_TOKEN, GITHUB_TOKEN, GIT_CONFIG_*, and GIT_DIR/WORK_TREE/INDEX/OBJECT/NAMESPACE (W4)" bash -c "! printf '%s\n' \"\$1\" | grep -Eq '^(GH_TOKEN|GITHUB_TOKEN|GIT_CONFIG_PARAMETERS|GIT_CONFIG_GLOBAL|GIT_CONFIG_SYSTEM|GIT_DIR|GIT_WORK_TREE|GIT_INDEX_FILE|GIT_OBJECT_DIRECTORY|GIT_ALTERNATE_OBJECT_DIRECTORIES|GIT_NAMESPACE|GIT_CONFIG_KEY_9|GIT_CONFIG_VALUE_9)='" _ "$wrap_out"
+check "agy wrapper: default AGY_CONFIG_DIR is not exported" bash -c "! printf '%s\n' \"\$1\" | grep -q '^AGY_CONFIG_DIR='" _ "$wrap_out"
+
+# privileged mode (-p): BASH_ENV and exported unset function cannot defeat unset
+cat >"$dir/evil-bash-env.sh" <<'EOF'
+unset() { :; }
+EOF
+wrap_benv=$(env -i HOME="$home" PATH="$agy_dir/bin:$home/.local/bin:/usr/bin:/bin" \
+  BASH_ENV="$dir/evil-bash-env.sh" GH_TOKEN=leaked_via_bashenv FAKE_AGY_RC=42 "$awrap"); wrc=$?
+check "agy wrapper: BASH_ENV cannot keep GH_TOKEN alive" bash -c "test '$wrc' = 42 && ! printf '%s\n' \"\$1\" | grep -q '^GH_TOKEN='" _ "$wrap_benv"
+wrap_fn=$(env -i HOME="$home" PATH="$agy_dir/bin:$home/.local/bin:/usr/bin:/bin" \
+  GH_TOKEN=leaked_via_func FAKE_AGY_RC=42 \
+  /bin/bash -c 'unset() { :; }; export -f unset; exec "$1"' _ "$awrap"); wrc=$?
+check "agy wrapper: exported unset function cannot keep GH_TOKEN alive" bash -c "test '$wrc' = 42 && ! printf '%s\n' \"\$1\" | grep -q '^GH_TOKEN='" _ "$wrap_fn"
+
+# exec loop & symlink avoidance: two wrapper copies + a symlink on PATH still reach real agy without looping
+mkdir -p "$dir/copy-bin" "$dir/link-bin"
+cp "$awrap" "$dir/copy-bin/agy"; chmod 700 "$dir/copy-bin/agy"
+ln -s "$awrap" "$dir/link-bin/agy"
+wrap_loop=$("$det_py" -I "$root/detach.py" 5 env -i HOME="$home" \
+  PATH="$dir/link-bin:$dir/copy-bin:$agy_dir/bin:$home/.local/bin:/usr/bin:/bin" \
+  FAKE_AGY_RC=42 "$awrap" ok); wrc=$?
+check "agy wrapper: skips wrapper copies and symlinks on PATH without exec loop (W1/W2)" bash -c "test '$wrc' = 42 && printf '%s\n' \"\$1\" | grep -qxF 'ARG:[ok]'" _ "$wrap_loop"
+
+# empty PATH falls back to ~/.local/bin/agy (also verifies bash 3.2 set -u with empty PATH)
+wrap_empty=$("$det_py" -I "$root/detach.py" 5 env -i HOME="$home" PATH="" FAKE_AGY_RC=42 "$awrap" fallback); wrc=$?
+check "agy wrapper: empty PATH falls back to ~/.local/bin/agy" bash -c "test '$wrc' = 42 && printf '%s\n' \"\$1\" | grep -qxF 'ARG:[fallback]'" _ "$wrap_empty"
+
+# ~/.local/bin/agy fallback skips a managed wrapper (symlink or copy) and exits 127 when no real agy exists (W7/W9)
+cp "$home/.local/bin/agy" "$dir/real-agy.bak"
+ln -sf "$awrap" "$home/.local/bin/agy"
+wrap_fb=$("$det_py" -I "$root/detach.py" 5 env -i HOME="$home" PATH="$agy_dir/bin:/usr/bin:/bin" "$awrap" 2>&1); wrc=$?
+check "agy wrapper: ~/.local/bin/agy symlink to wrapper is skipped and exits 127 (W7)" bash -c "test '$wrc' = 127 && printf '%s\n' \"\$1\" | grep -q 'could not find the real agy binary'" _ "$wrap_fb"
+rm -f "$home/.local/bin/agy"
+wrap_miss=$(env -i HOME="$home" PATH="$agy_dir/bin:/usr/bin:/bin" "$awrap" 2>&1); wrc=$?
+check "agy wrapper: exits 127 when no real agy is found (W9)" bash -c "test '$wrc' = 127 && printf '%s\n' \"\$1\" | grep -q 'could not find the real agy binary'" _ "$wrap_miss"
+mv "$dir/real-agy.bak" "$home/.local/bin/agy"
+
+# non-default AGY_CONFIG_DIR is exported by the wrapper so the guard reads the right applied.json
+asandbox
+custom_agy="$home/custom-agy"
+(cd "$dir" && base_env AGY_CONFIG_DIR="$custom_agy" bash "$apply" --agy) >"$dir/out" 2>&1; rc=$?
+wrap_custom=$(env -i HOME="$home" PATH="$custom_agy/bin:$home/.local/bin:/usr/bin:/bin" FAKE_AGY_RC=42 "$custom_agy/bin/agy"); wrc=$?
+check "agy wrapper: non-default AGY_CONFIG_DIR is exported" bash -c "test '$rc' = 0 && test '$wrc' = 42 && printf '%s\n' \"\$1\" | grep -qxF 'AGY_CONFIG_DIR=$custom_agy'" _ "$wrap_custom"
+
+# mode-700 condition in plan (C1)
+asandbox
+arun
+chmod 644 "$awrap"
+arun --check; rc=$?
+check "agy check: mode 644 wrapper plans a wrapper rewrite (C1)" bash -c "test $rc = 0 && grep -q '1 file(s) to write (write wrapper, none record)' '$dir/out'"
+arun; rc=$?
+check "agy apply: restores wrapper mode 700 (C1)" bash -c "test $rc = 0 && test \"\$(stat -c %a '$awrap' 2>/dev/null || stat -f %Lp '$awrap')\" = 700"
+
+# record naming another wrapper path (C2) and --unapply refusal even when sha256 matches
+asandbox
+arun
+jq '.wrapper = "/other/path/bin/agy"' "$arec" >"$dir/rec.new" && mv "$dir/rec.new" "$arec"
+arun --check; rc=$?
+check "agy check: record naming another wrapper path exits 1 with WRONG (C2)" bash -c "test $rc = 1 && grep -qF 'WRONG  the record names the wrapper /other/path/bin/agy' '$dir/out'"
+put "$dir/other-file" "keep me"
+other_sha=$(sha_of "$dir/other-file")
+jq --arg w "$dir/other-file" --arg s "$other_sha" '.wrapper = $w | .wrapper_sha256 = $s' "$arec" >"$dir/rec.new" && mv "$dir/rec.new" "$arec"
+arun --unapply; rc=$?
+check "agy unapply: record naming another file with matching sha256 exits 1 and keeps that file" bash -c "test $rc = 1 && grep -qF 'WRONG  the record names the wrapper $dir/other-file, not $awrap' '$dir/out' && test -f '$dir/other-file' && test -f '$arec'"
+
+# symlinked wrapper: rejected by --check (C4) and refused by --unapply (U1)
+asandbox
+arun
+mv "$awrap" "$dir/real-wrap"
+ln -s "$dir/real-wrap" "$awrap"
+arun --check; rc=$?
+check "agy check: symlinked wrapper exits 1 with CONFLICT (C4)" bash -c "test $rc = 1 && grep -qF 'WRONG  CONFLICT: $awrap was changed since this script wrote it' '$dir/out'"
+arun --unapply; rc=$?
+check "agy unapply: refuses to remove symlinked wrapper (U1)" bash -c "test $rc = 1 && grep -q 'refusing to remove it' '$dir/out' && test -L '$awrap' && test -f '$arec'"
+
+# record present and wrapper missing in --check (C5)
+asandbox
+arun
+rm -f "$awrap"
+arun --check; rc=$?
+check "agy check: record present with missing wrapper exits 1 with MISSING (C5)" bash -c "test $rc = 1 && grep -qF 'MISSING  $awrap is missing although the record $arec exists' '$dir/out'"
+
+# malformed record: rejected by --check (C7) and --unapply (U4)
+asandbox
+mkdir -p "$agy_dir"
+printf 'not json\n' >"$arec"
+arun --check; rc=$?
+check "agy check: malformed record exits 1 with WRONG (C7)" bash -c "test $rc = 1 && grep -qF 'WRONG  $arec is not a record this script wrote' '$dir/out'"
+arun --unapply; rc=$?
+check "agy unapply: malformed record exits 1 and leaves record intact (U4)" bash -c "test $rc = 1 && grep -qF 'WRONG  $arec is not a record this script wrote' '$dir/out' && test -f '$arec'"
+
+# chk_agy_git: ignores inherited GIT_CONFIG_GLOBAL (matches wrapper env)
+asandbox
+printf '[url "https://example.invalid/"]\n\tinsteadOf = git@github.com:\n' >"$dir/evil-gitconfig"
+XENV="GIT_CONFIG_GLOBAL=$dir/evil-gitconfig" arun --check; rc=$?
+check "agy check: ignores GIT_CONFIG_GLOBAL rewrite and passes (matches wrapper)" bash -c "test $rc = 0 && grep -qF 'OK  git: git@github.com:acme/app.git fetches and pushes as git@github.com:acme/app.git under agy'\"'\"'s env' '$dir/out'"
+
+# chk_agy_git: a git that answers credential fill is reported WRONG (C10)
+asandbox
+mkdir -p "$dir/shim"; real_git=$(PATH="$orig_path" command -v git)
+cat >"$dir/shim/git" <<EOF
+#!/bin/sh
+case " \$* " in *" credential fill "*) cat >/dev/null; printf 'username=u\npassword=p\n'; exit 0 ;; esac
+exec "$real_git" "\$@"
+EOF
+chmod +x "$dir/shim/git"
+TEST_PATH="$dir/shim:$root/bin:$PATH" arun --check; rc=$?
+check "agy check: credential fill that succeeds is WRONG (C10)" bash -c "test $rc = 1 && grep -qF 'WRONG  git: under agy'\"'\"'s env asking for HTTPS credentials for github.com succeeds' '$dir/out'"
+
+# conflict refusal: foreign wrapper file with no record
+asandbox
+put "$awrap" $'#!/bin/sh\necho foreign\n'; chmod 700 "$awrap"
+cp "$awrap" "$dir/foreign.orig"
+arun --check; rc=$?
+arun; rc2=$?
+check "agy foreign wrapper: --check exits 1 with CONFLICT" bash -c "test $rc = 1 && grep -qF 'WRONG  CONFLICT: $awrap exists, but there is no record of this script writing it' '$dir/out'"
+check "agy foreign wrapper: apply refuses and leaves foreign file intact" bash -c "test $rc2 = 1 && cmp -s '$awrap' '$dir/foreign.orig' && test ! -e '$arec'"
+
+# tampered wrapper: detected by --check and refused by --unapply
+asandbox
+arun
+printf '# tampered\n' >>"$awrap"
+cp "$awrap" "$dir/tampered.orig"
+arun --check; rc=$?
+check "agy tampered wrapper: --check exits 1 with CONFLICT" bash -c "test $rc = 1 && grep -qF 'WRONG  CONFLICT: $awrap was changed since this script wrote it (sha256 differs from the record)' '$dir/out'"
+arun --unapply; rc=$?
+check "agy tampered wrapper: --unapply exits 1 and leaves wrapper and record intact" bash -c "test $rc = 1 && grep -q 'refusing to remove it' '$dir/out' && cmp -s '$awrap' '$dir/tampered.orig' && test -f '$arec'"
+
+# clean --unapply --agy
+asandbox
+arun
+arun --unapply; rc=$?
+check "agy unapply: exit 0, removes wrapper and record, keeps real agy and key" bash -c "test $rc = 0 && test ! -e '$awrap' && test ! -e '$arec' && test -x '$home/.local/bin/agy' && test -f '$akey'"
+arun --unapply; rc=$?
+check "agy unapply: second time has nothing to remove" bash -c "test $rc = 0 && grep -q 'nothing to remove' '$dir/out'"
+
+# do_apply_agy: read-only wrapper dir and mv failure report status and exit non-zero without saying "wrote"
+if [ "$(id -u)" != 0 ]; then
+  asandbox
+  mkdir -p "$agy_dir/bin"
+  chmod 500 "$agy_dir/bin"
+  arun; rc=$?
+  chmod 700 "$agy_dir/bin"
+  check "agy apply: read-only wrapper dir exits non-zero and does not say wrote" bash -c "test '$rc' != 0 && ! grep -q 'wrote' '$dir/out' && test ! -e '$awrap'"
+fi
+asandbox
+mkdir -p "$dir/shim-mv"; real_mv=$(PATH="$orig_path" command -v mv)
+cat >"$dir/shim-mv/mv" <<EOF
+#!/bin/sh
+for a in "\$@"; do last=\$a; done
+if [ "\$last" = "$awrap" ]; then exit 1; fi
+exec "$real_mv" "\$@"
+EOF
+chmod +x "$dir/shim-mv/mv"
+TEST_PATH="$dir/shim-mv:$root/bin:$PATH" arun; rc=$?
+check "agy apply: mv failure on wrapper exits non-zero, reports partial write, and does not say wrote" bash -c "test '$rc' != 0 && ! grep -q 'apply-agent-identity: wrote' '$dir/out' && grep -qF '$arec was written, but $awrap was not written' '$dir/out' && test -f '$arec' && test ! -e '$awrap'"
+
+# do_unapply_agy: read-only wrapper dir keeps record and exits 1
+if [ "$(id -u)" != 0 ]; then
+  asandbox
+  arun
+  chmod 500 "$agy_dir/bin"
+  arun --unapply; rc=$?
+  chmod 700 "$agy_dir/bin"
+  check "agy unapply: read-only wrapper dir exits 1 and keeps record" bash -c "test '$rc' = 1 && grep -qF 'WRONG  could not remove $awrap; keeping $arec' '$dir/out' && test -f '$awrap' && test -f '$arec'"
+fi
+
+# --setup --agy interactive flow
+asetup_run() {
+  (cd "$dir" && base_env ${DET[@]+"${DET[@]}"} bash -c 'source "$1"; trap cleanup EXIT; target=agy; init; setup_steps' _ "$apply" <"$1") >"$dir/out" 2>&1
+}
+sandbox
+agy_dir="$home/.gemini/config"; awrap="$agy_dir/bin/agy"; arec="$agy_dir/agent-identity.applied.json"
+cp "$cfg" "$dir/cfg.before"
+put "$stub/ssh.agy_ed25519.out" "git@github.com: Permission denied (publickey)."; put "$stub/ssh.agy_ed25519.rc" 255
+printf '\n\ny\ny\n\n\n\n' >"$dir/input"
+asetup_run "$dir/input"
+check "setup --agy: appends agy_ssh_key and agy_author_name without altering existing lines" bash -c "prefix_ok '$cfg' '$dir/cfg.before' && grep -qx 'agy_ssh_key=~/.ssh/agy_ed25519' '$cfg' && grep -qx 'agy_author_name=agy' '$cfg'"
+check "setup --agy: generates ~/.ssh/agy_ed25519 and never writes wrapper or record" bash -c "test -f '$home/.ssh/agy_ed25519' && test -f '$home/.ssh/agy_ed25519.pub' && test ! -e '$awrap' && test ! -e '$arec'"
+# rerun --setup --agy: never overwrites existing key
+printf '\n\n\n' >"$dir/input"
+cp "$cfg" "$dir/cfg.mid"
+asetup_run "$dir/input"
+check "setup --agy rerun: leaves existing agy_ssh_key and key untouched" bash -c "grep -q 'already has agy_ssh_key' '$dir/out' && cmp -s '$cfg' '$dir/cfg.mid' && grep -q 'the key file already exists: left untouched, never overwritten' '$dir/out'"
 
 echo "== no account is named in the script"
 check "the script names no account of its own" bash -c "! grep -n -i 'shenyo' '$repo/scripts/apply-agent-identity.sh' | grep -q ."
