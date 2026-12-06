@@ -59,6 +59,9 @@ must not inherit the author's conversation.
   self-contained brief, or run `codex exec --ephemeral`, on Codex's `strong`
   tier in [`model-routing.md`](./model-routing.md). You can also ask the owner
   to have Claude Code review it.
+- **A PR opened from agy:** run a fresh headless agy on agy's `strong` tier,
+  `agy --model '<display name>' -p="$(cat <brief>)"`, with the review brief. You
+  can also ask the owner to have Claude Code review it.
 
 The reviewer is always the one named here. A Skill whose description claims
 review requests, such as `orchestration` ("Have Codex (or Claude) review this

@@ -22,12 +22,11 @@ verification. This file decides only how that work is handed out and checked.
 | Implementer | Bounded feature, fix, refactor, review or synthesis work | Task-wide policy, or edits that overlap another assignee's |
 | Worker | Search, exact mechanical work, focused checks, read-back verification | Ambiguous design decisions, or broad implementation |
 
-The Commander is the main session. The tiers in
-[`model-routing.md`](./model-routing.md) carry the other roles in every CLI: a
-Worker is `fast`, an Implementer is `default` when the change is already
-specified and the Commander when it still needs design, and a fresh verifier
-is `strong`, or `default` for a check with a known pass condition. A tool with no separate execution facility keeps the role
-boundaries by using a bounded, fresh execution context.
+The Commander is the main session. The other roles get the tier of the task
+they are given, in [`model-routing.md`](./model-routing.md); an Implementer
+whose change still needs design is the Commander itself. A tool with no
+separate execution facility keeps the role boundaries by using a bounded,
+fresh execution context.
 
 Split, parallel or fan-out work goes to these model subagents, whether the
 session or the user starts it, even where the vendored `orchestration` Skill

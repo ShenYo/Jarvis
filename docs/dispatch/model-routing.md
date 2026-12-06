@@ -17,12 +17,15 @@ Tasks map to a tier, never to a model name. Only section 2 maps tiers to models.
 
 ## 1. Tiers
 
-| Tier | For | Role ([policy](./policy.md#roles)) |
-| --- | --- | --- |
-| `fast` | Mechanical, small, easy to verify | Worker |
-| `default` | Ordinary implementation | Implementer |
-| `strong` | Reasoning, cross-file or high-risk work, independent review | Fresh verifier |
-| `escalation` | Only after the Commander itself has failed | Asked of the user first; never dispatched unasked |
+| Tier | For |
+| --- | --- |
+| `fast` | Mechanical, small, easy to verify |
+| `default` | Ordinary implementation |
+| `strong` | Reasoning, cross-file or high-risk work, independent review |
+| `escalation` | Only after the Commander itself has failed; asked of the user first, never dispatched unasked |
+
+A [role](./policy.md#roles) has no tier of its own: a Worker, an Implementer
+or a fresh verifier gets the tier of the task it is given, in section 3.
 
 ## 2. Tier → model
 
@@ -51,8 +54,8 @@ ID is what that CLI's model flag accepts.
    Sonnet (balanced), Sol ≈ Opus ("everyday coding", the default), Astra ≈
    Fable ("hardest projects", four times Sol's price). Codex is not the main
    agent. **TODO** (owner to re-check): the IDs marked TODO in the table.
-   The owner's unpaid ChatGPT account answers only `gpt-6-luna`, so none of
-   them could be confirmed: `codex debug models` does not list them, and
+   Of the table's IDs, the owner's unpaid ChatGPT account answers only
+   `gpt-6-luna`, so the others could not be confirmed: `codex debug models` does not list them, and
    `codex exec -m` refuses them as "not supported when using Codex with a
    ChatGPT account", which does not say whether they exist. Also each tier's
    effort.
@@ -85,8 +88,8 @@ one tier up from `fast`; the rest of escalation is in
 
 On a rate-limit error, retry once one tier down on the same vendor (`strong`
 work never drops to `fast`), then stop and record the work as stuck in the
-task's handoff. Review and verification never step down: they wait, or stop
-and are recorded the same way. Moving work to another vendor needs the user,
+task's handoff. `fast` work and review and verification never step down:
+they wait, or stop and are recorded the same way. Moving work to another vendor needs the user,
 as above.
 
 **TODO**: quota-driven dispatch, such as handing all implementation out at
@@ -118,10 +121,10 @@ or for a cross-CLI agent the user names.
 
 - **An agent the Commander starts with `hc run` is a dispatch**, under this
   file and [`policy.md`](./policy.md): launch it as
-  `hc run --bg --name <name> --cwd <worktree> <command> "<brief>"`, where
-  `<command>` carries the tier's model and effort (section 6). Its report,
-  sent back with `hc send`, ends with `DONE`, `BLOCKED:` or `UNVERIFIED:`. It
-  starts no agents of its own.
+  `hc run --bg --name <name> --cwd <worktree> <command>`, where `<command>`
+  is the interactive form in section 6, carrying the tier's model and effort
+  and the brief. Its report, sent back with `hc send`, ends with `DONE`,
+  `BLOCKED:` or `UNVERIFIED:`. It starts no agents of its own.
 - **An agent the owner started is a peer**, not an assignee: its model is the
   owner's choice, and it may commit under its own task. Message it only about
   the task the owner gave it; handing it new work needs the user. Its reports
@@ -133,7 +136,8 @@ or for a cross-CLI agent the user names.
 ## 6. Commands
 
 A writer runs in its own worktree with edits allowed; a reader drops the
-worktree and write flags.
+worktree and write flags. `<brief>` is the brief's absolute path in the
+Commander's checkout, so it reads from any worktree.
 
 ```sh
 # Claude Code subagent: Agent tool, model=<alias>, effort=<effort>; a writer adds isolation="worktree"
@@ -143,14 +147,18 @@ cd <worktree> && claude -p --model <alias> --effort <effort> --permission-mode a
 # Codex; a reader drops -C and --sandbox and adds --ephemeral
 codex exec -C <worktree> --sandbox workspace-write -m <model> -c model_reasoning_effort=<effort> "$(cat <brief>)"
 
-# agy; the effort is part of the display name. Attach the prompt to -p, or -p swallows the next flag
+# agy; the effort is part of the display name. Attach the prompt as -p=, or agy takes the next flag as the prompt
 cd <worktree> && agy --model '<display name>' --mode accept-edits -p="$(cat <brief>)"
 ```
 
-Under Herdr the agent stays interactive, so `<command>` drops the print flag
-and the brief: `claude --model <alias> --effort <effort>`,
-`codex --no-daemon -m <model> -c model_reasoning_effort=<effort>` (hc needs
-`--no-daemon` for Codex), or `agy --model '<display name>'`.
+Under Herdr the agent stays interactive, so each command gives the brief as
+its first prompt instead of printing (a reader drops the write flags):
+
+```sh
+claude --model <alias> --effort <effort> --permission-mode acceptEdits "$(cat <brief>)"
+codex --no-daemon -m <model> -c model_reasoning_effort=<effort> --sandbox workspace-write "$(cat <brief>)"  # hc needs --no-daemon
+agy --model '<display name>' --mode accept-edits -i="$(cat <brief>)"
+```
 
 ## 7. Brief header and local files
 
@@ -160,11 +168,15 @@ A brief follows [`policy.md`](./policy.md#the-brief) and
 ```markdown
 - Tier: <fast|default|strong|escalation>
 - Assignee: <claude|codex|agy> / <model>
-- Worktree: <path>; editable paths: <exact paths>; read-only: <paths>
+- Worktree: <path; none for a reader; isolation for a Claude Code subagent>
+- Editable paths: <exact paths, or none>; read-only: <paths>
 ```
 
 Briefs, reports and handoffs are the agents' local memory and stay out of
-Git, under the repository's ignored scratch directory (`docs/temp/` here):
+Git, in the Commander's checkout under the repository's ignored scratch
+directory (`docs/temp/` here). The Commander writes the brief and saves the
+assignee's final output as its report; an assignee in a worktree writes
+neither, since that worktree is removed after integration.
 
 | File | Path |
 | --- | --- |

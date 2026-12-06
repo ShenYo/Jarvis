@@ -12,7 +12,8 @@ docs/dispatch/model-routing.md) and prints one status per row:
   - Claude Code: with --live, the alias answers a one-word prompt; without,
     UNVERIFIED.
 A cell marked TODO that the CLI does not offer is UNVERIFIED, not FAIL. A
-tier missing from the table fails. A Claude Code or Codex CLI older than npm's
+tier missing from the table, a tier listed twice, a short row and an unknown
+column fail. A Claude Code or Codex CLI older than npm's
 newest warns.
 Exit 1 when any row FAILs, so exit 1 means the table needs an edit; WARN and
 UNVERIFIED do not fail.
@@ -56,12 +57,20 @@ def parse_table(path):
         sys.exit(f"no routing-table markers in {path}")
     rows = [r for r in m.group(1).strip().splitlines() if r.startswith("|")]
     header = [c.strip() for c in rows[0].strip("|").split("|")]
+    for cli in header[1:]:
+        if cli not in CHECKS:
+            report("FAIL", "table", f"unknown column {cli!r}; expected {', '.join(CHECKS)}")
     table = {cli: {} for cli in header[1:]}
     for row in rows[1:]:
         cells = [c.strip() for c in row.strip("|").split("|")]
         if set(cells[0]) <= set("-: "):
             continue  # the separator row
         tier = cells[0].strip("`")
+        if len(cells) != len(header):
+            report("FAIL", "table", f"row {tier!r} has {len(cells)} cells, the header {len(header)}")
+        if any(tier in rows_ for rows_ in table.values()):
+            report("FAIL", "table", f"tier {tier!r} appears twice")
+            continue
         for cli, cell in zip(header[1:], cells[1:]):
             ids = re.findall(r"`([^`]+)`", cell)
             table[cli][tier] = (ids[0] if ids else None, "TODO" in cell)

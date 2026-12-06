@@ -13,9 +13,8 @@ listed in [`codex-pending-action-items.md`](./codex-pending-action-items.md).
 
 ## Role routing
 
-A Worker runs Codex's `fast` tier, an Implementer `default`, and a fresh
-verifier `strong`, with the models and efforts in
-[`model-routing.md`](./model-routing.md). The Commander is the interactive
+Each child gets the tier of its task, and that tier's Codex model and
+effort, from [`model-routing.md`](./model-routing.md). The Commander is the interactive
 session, so its model is the `model` in `~/.codex/config.toml`; it prefers the
 `strong` model. An older CLI is the first thing to check when a model errors:
 on codex-cli 0.153.4 a ChatGPT account was refused models that 0.164.0 served.
@@ -39,11 +38,12 @@ on codex-cli 0.153.4 a ChatGPT account was refused models that 0.164.0 served.
 - Four agents may be active at once, the root included, so the Commander runs
   at most three children.
 
-Root and children start in one working directory, so a child that writes
-files gets its own worktree
-([workspace ownership](./policy.md#workspace-ownership)): the Commander
-creates it, and the brief names its path and the child's editable paths in it.
-A child that finds it needs a path outside them stops and reports it.
+Root and children start in one working directory, and nothing confines a
+native child's edits to another directory. So native children only read; a
+writer gets its own worktree
+([workspace ownership](./policy.md#workspace-ownership)) and runs as
+`codex exec -C <worktree> --sandbox workspace-write` ([CLI fallback](#cli-fallback)),
+which roots its sandbox there.
 
 ## Dispatch and integration
 
@@ -54,8 +54,7 @@ A child that finds it needs a path outside them stops and reports it.
 3. Children report under the policy's contract. The Commander checks each
    worktree's diff, integrates it and reports to the user.
 4. Where fresh verification is required, use a child that did not write the
-   work: `default` for a check with a known pass condition, `strong` for a
-   behavioural or implementation review.
+   work, on the tier its task gets.
 
 Children may run scoped checks and edit their assigned files. A child never
 commits, pushes, opens pull requests, writes to GitHub, deletes files or
