@@ -1,10 +1,9 @@
 # Model routing
 
-> **中文摘要**：Commander 派工給 subagent 時，選 Tier 與模型的規則，Claude Code、Codex、agy 共用。
-> 任務只對應 Tier，Tier 再對應各家模型；模型名稱只出現在第 2 節，模型有更新時手動執行
-> `scripts/check-model-routing.py` 檢查。預設派給自家模型，跨廠商仍須使用者點名；
-> CLI 內建的分工（如 agy Orchestrator）只當 Commander 的設定，不與派工疊用；
-> Herdr `hc run` 開的 agent 也算派工，`hc send` 給 owner 開的 peer agent 只是協調。
+> **中文摘要**：Commander 派工給 subagent 時選 Tier 與模型的規則，Claude Code、Codex、agy 共用；
+> Tier 對應模型只寫在第 2 節，模型有更新時手動執行 `scripts/check-model-routing.py` 檢查。
+> 預設派給自家模型，跨廠商仍須使用者點名；agy Orchestrator 等 CLI 內建分工不與派工疊用；
+> Herdr `hc run` 開的 agent 算派工，`hc send` 給 owner 開的 peer agent 只是協調。
 
 This is the Commander's guideline for choosing a subagent's tier and model,
 in Claude Code, Codex CLI and Antigravity CLI (`agy`). The Commander
@@ -14,7 +13,7 @@ the roles, the brief, the report contract, workspace ownership and
 escalation. This file does not choose the Commander's own model, which is the
 owner's CLI setting.
 
-Tasks map to a tier, never to a model name. Only section 2 names models.
+Tasks map to a tier, never to a model name. Only section 2 maps tiers to models.
 
 ## 1. Tiers
 
@@ -35,9 +34,9 @@ ID is what that CLI's model flag accepts.
 | Tier | Claude Code | Codex CLI | agy |
 | --- | --- | --- | --- |
 | `fast` | `haiku`, effort `medium` | `gpt-6-luna`, effort `medium` | `Gemini 4 Hydrogen (Medium)` |
-| `default` | `sonnet`, effort `medium` | `gpt-6.1-terra`, effort `medium` | `Gemini 4 Hydrogen (Medium)` |
-| `strong` | `opus`, effort `high` | `gpt-6.2-sol`, effort `high` | `Gemini 4 Neon (High)` |
-| `escalation` | `fable` | `gpt-6.2-astra`, effort `high` | `Gemini 4 Carbon (High)` |
+| `default` | `sonnet`, effort `medium` | `gpt-6.1-terra`, effort `medium`, TODO | `Gemini 4 Hydrogen (Medium)` |
+| `strong` | `opus`, effort `high` | `gpt-6.2-sol`, effort `high`, TODO | `Gemini 4 Neon (High)` |
+| `escalation` | `fable`, effort chosen with the user | `gpt-6.2-astra`, effort `high`, TODO | `Gemini 4 Carbon (High)` |
 <!-- routing-table:end -->
 
 1. **Claude Code** aliases follow the newest model of each family (on
@@ -50,10 +49,13 @@ ID is what that CLI's model flag accepts.
 3. **Codex** families map to Claude by OpenAI's published positioning, read
    through third-party write-ups: Luna ≈ Haiku ("easier tasks"), Terra ≈
    Sonnet (balanced), Sol ≈ Opus ("everyday coding", the default), Astra ≈
-   Fable ("hardest projects", four times Sol's price). The owner's unpaid
-   ChatGPT account answers only `gpt-6-luna`; Codex is not the main agent.
-   **TODO** (owner to re-check): that `gpt-6.1-terra` is still the newest
-   Terra, and each tier's effort.
+   Fable ("hardest projects", four times Sol's price). Codex is not the main
+   agent. **TODO** (owner to re-check): the IDs marked TODO in the table.
+   The owner's unpaid ChatGPT account answers only `gpt-6-luna`, so none of
+   them could be confirmed: `codex debug models` does not list them, and
+   `codex exec -m` refuses them as "not supported when using Codex with a
+   ChatGPT account", which does not say whether they exist. Also each tier's
+   effort.
 4. The **Commander or Planner** prefers its CLI's `strong` model. That is the
    owner's CLI setting (`~/.claude/settings.json`, `~/.codex/config.toml`,
    agy `settings.json`); this file only recommends it.
@@ -68,8 +70,9 @@ use the same tier on that vendor.
 | Task | Tier |
 | --- | --- |
 | Pure lookup: find where something is, read it back, report | `fast` |
-| Typo, rename, formatting, comments, batch edits already specified | `fast` |
-| Unit tests for a clear spec; checks with a known pass condition | `fast` |
+| Typo, rename, formatting, comments | `fast` |
+| Unit tests for a clear spec | `fast` |
+| Batch edits already made elsewhere; tests or checks with a known pass condition | `default` |
 | Search and summarise; implement one specified feature | `default` |
 | Read a large codebase or many files and summarise it | `default` |
 | Debugging an unknown cause; cross-file refactor; architecture | `strong`, kept by the Commander |
@@ -82,7 +85,9 @@ one tier up from `fast`; the rest of escalation is in
 
 On a rate-limit error, retry once one tier down on the same vendor (`strong`
 work never drops to `fast`), then stop and record the work as stuck in the
-task's handoff. Moving it to another vendor needs the user, as above.
+task's handoff. Review and verification never step down: they wait, or stop
+and are recorded the same way. Moving work to another vendor needs the user,
+as above.
 
 **TODO**: quota-driven dispatch, such as handing all implementation out at
 70% of the Commander's 5-hour usage and stopping at 90%, needs a hook that
@@ -91,9 +96,8 @@ reports that usage; none exists yet.
 ## 4. Vendor-internal delegation
 
 Some CLIs split a session's own work between models: agy's
-`Orchestrator (<planner>)` plans on the planner (Neon, Carbon or Argon) and
-executes on Hydrogen or Claude Sonnet 5.5, in the same context and
-workspace. That is the Commander's own engine, not a dispatch target:
+`Orchestrator (<planner>)` plans on one model and executes on another, in
+the same context and workspace. That is the Commander's own engine, not a dispatch target:
 
 - **Choose by what the work needs.** Work that needs a worktree, parallel
   runs, a fresh context or independent verification is dispatched under this
@@ -113,11 +117,11 @@ subagents; `hc` is for an agent the user asks to be interactive or watchable,
 or for a cross-CLI agent the user names.
 
 - **An agent the Commander starts with `hc run` is a dispatch**, under this
-  file and [`policy.md`](./policy.md): the tier's model and effort go in the
-  launch command (`claude --model <alias>`, `codex -m <model>`,
-  `agy --model '<display name>'`), `--cwd` is its worktree, the brief carries
-  the header in section 7, and its report, sent back with `hc send`, ends with
-  `DONE`, `BLOCKED:` or `UNVERIFIED:`. It starts no agents of its own.
+  file and [`policy.md`](./policy.md): launch it as
+  `hc run --bg --name <name> --cwd <worktree> <command> "<brief>"`, where
+  `<command>` carries the tier's model and effort (section 6). Its report,
+  sent back with `hc send`, ends with `DONE`, `BLOCKED:` or `UNVERIFIED:`. It
+  starts no agents of its own.
 - **An agent the owner started is a peer**, not an assignee: its model is the
   owner's choice, and it may commit under its own task. Message it only about
   the task the owner gave it; handing it new work needs the user. Its reports
@@ -128,17 +132,25 @@ or for a cross-CLI agent the user names.
 
 ## 6. Commands
 
+A writer runs in its own worktree with edits allowed; a reader drops the
+worktree and write flags.
+
 ```sh
-# Claude Code subagent: Agent tool, model=<alias>, effort=<effort>, isolation="worktree"
-# Claude Code headless (Codex or agy as Commander), run in the assignee's worktree
-claude -p --model <alias> "$(cat <brief>)"
+# Claude Code subagent: Agent tool, model=<alias>, effort=<effort>; a writer adds isolation="worktree"
+# Claude Code headless (Codex or agy as Commander)
+cd <worktree> && claude -p --model <alias> --effort <effort> --permission-mode acceptEdits "$(cat <brief>)"
 
-# Codex, run in the assignee's worktree
-codex exec -m <model> -c model_reasoning_effort=<effort> "$(cat <brief>)"
+# Codex; a reader drops -C and --sandbox and adds --ephemeral
+codex exec -C <worktree> --sandbox workspace-write -m <model> -c model_reasoning_effort=<effort> "$(cat <brief>)"
 
-# agy: attach the prompt to -p, or -p swallows the next flag
-agy --model '<display name>' -p="$(cat <brief>)"
+# agy; the effort is part of the display name. Attach the prompt to -p, or -p swallows the next flag
+cd <worktree> && agy --model '<display name>' --mode accept-edits -p="$(cat <brief>)"
 ```
+
+Under Herdr the agent stays interactive, so `<command>` drops the print flag
+and the brief: `claude --model <alias> --effort <effort>`,
+`codex --no-daemon -m <model> -c model_reasoning_effort=<effort>` (hc needs
+`--no-daemon` for Codex), or `agy --model '<display name>'`.
 
 ## 7. Brief header and local files
 
@@ -146,7 +158,7 @@ A brief follows [`policy.md`](./policy.md#the-brief) and
 [`prompt-templates.md`](./prompt-templates.md), and opens with:
 
 ```markdown
-- Tier: <fast|default|strong>
+- Tier: <fast|default|strong|escalation>
 - Assignee: <claude|codex|agy> / <model>
 - Worktree: <path>; editable paths: <exact paths>; read-only: <paths>
 ```
@@ -164,15 +176,16 @@ Git, under the repository's ignored scratch directory (`docs/temp/` here):
 
 When a vendor ships or retires a model, the owner runs
 [`scripts/check-model-routing.py`](../../scripts/check-model-routing.py). It
-reads the section 2 table and fails a model the CLI no longer offers:
+reads the section 2 table and fails a model the CLI does not offer, so exit 1
+means the table needs an edit:
 
 | CLI | Source | Costs tokens |
 | --- | --- | --- |
 | Claude Code | `claude -p --model <alias>` answers | With `--live` only |
 | Codex | `codex debug models`; with `--live`, `codex exec -m <model>` answers | With `--live` only |
-| agy | The model list agy prints for an unknown `--model` | No |
+| agy | `agy models` | No |
 
-A model marked *Legacy* or hidden warns. It also compares the Claude Code and
-Codex versions with npm's newest. On the owner's unpaid Codex account the
-`default`, `strong` and `escalation` Codex rows fail by design of the account,
-not of the table.
+A model marked *Legacy* or hidden warns, and so does a Claude Code or Codex
+CLI older than npm's newest. A cell marked TODO that the CLI does not offer is
+UNVERIFIED rather than a failure: it waits for the owner's re-check. A missing
+tier fails.

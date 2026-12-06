@@ -5,13 +5,17 @@ Usage: scripts/check-model-routing.py [--live] [ROUTING_MD]
 
 Run by hand when a vendor ships or retires a model. Reads the table between
 the routing-table markers in ROUTING_MD (default
-docs/dispatch/model-routing.md) and checks:
-  - Codex: every model is in `codex debug models`; hidden or Legacy warns;
-    with --live it must answer.
-  - agy: every model is in the list agy prints for an unknown --model.
-  - Claude Code: with --live, every alias answers a one-line prompt.
-  - Each CLI's version against the newest published one.
-Exit 0 when nothing FAILs; 1 otherwise. WARN and UNVERIFIED do not fail.
+docs/dispatch/model-routing.md) and prints one status per row:
+  - Codex: the model is in `codex debug models`; hidden or Legacy warns; with
+    --live it must also answer a one-word prompt.
+  - agy: the model is in `agy models`.
+  - Claude Code: with --live, the alias answers a one-word prompt; without,
+    UNVERIFIED.
+A cell marked TODO that the CLI does not offer is UNVERIFIED, not FAIL. A
+tier missing from the table fails. A Claude Code or Codex CLI older than npm's
+newest warns.
+Exit 1 when any row FAILs, so exit 1 means the table needs an edit; WARN and
+UNVERIFIED do not fail.
 """
 import json
 import os
@@ -21,9 +25,11 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
+TIERS = ("fast", "default", "strong", "escalation")
 args = [a for a in sys.argv[1:] if not a.startswith("--")]
 LIVE = "--live" in sys.argv
 ROUTING = Path(args[0]) if args else REPO / "docs" / "dispatch" / "model-routing.md"
+PROMPT = "Reply with the single word OK."
 
 results = []  # (status, subject, detail)
 
@@ -33,84 +39,103 @@ def report(status, subject, detail=""):
 
 
 def run(cmd, timeout=60):
+    """Return (exit code, stdout, stderr); exit code None if it could not run."""
     try:
         p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout,
-                           cwd=os.environ.get("TMPDIR", "/tmp"))
-        return p.returncode, p.stdout + p.stderr
+                           cwd=os.environ.get("TMPDIR", "/tmp"), stdin=subprocess.DEVNULL)
+        return p.returncode, p.stdout, p.stderr
     except (OSError, subprocess.TimeoutExpired) as e:
-        return None, str(e)
+        return None, "", str(e)
 
 
 def parse_table(path):
+    """Return {cli: {tier: (model or None, todo)}} from the marked table."""
     text = path.read_text()
     m = re.search(r"<!-- routing-table:begin -->(.*?)<!-- routing-table:end -->", text, re.S)
     if not m:
         sys.exit(f"no routing-table markers in {path}")
     rows = [r for r in m.group(1).strip().splitlines() if r.startswith("|")]
     header = [c.strip() for c in rows[0].strip("|").split("|")]
-    table = {}
-    for row in rows[2:]:
+    table = {cli: {} for cli in header[1:]}
+    for row in rows[1:]:
         cells = [c.strip() for c in row.strip("|").split("|")]
+        if set(cells[0]) <= set("-: "):
+            continue  # the separator row
         tier = cells[0].strip("`")
         for cli, cell in zip(header[1:], cells[1:]):
             ids = re.findall(r"`([^`]+)`", cell)
-            table.setdefault(cli, {})[tier] = ids[0] if ids else cell
+            table[cli][tier] = (ids[0] if ids else None, "TODO" in cell)
     return table
 
 
+def unoffered(cli, tier, model, todo, offered):
+    if todo:
+        report("UNVERIFIED", f"{cli} {tier}", f"{model}: TODO, not offered here ({offered})")
+    else:
+        report("FAIL", f"{cli} {tier}", f"{model} not offered ({offered})")
+
+
+def live_probe(cmd):
+    code, out, err = run(cmd, timeout=180)
+    return code == 0 and "OK" in out, (out.strip() or err.strip())[-120:]
+
+
 def check_codex(models):
-    code, out = run(["codex", "debug", "models"])
+    code, out, err = run(["codex", "debug", "models"])
     try:
-        cat = json.loads(out[out.index("{"):])
-    except ValueError:
-        report("UNVERIFIED", "codex", f"could not read the model catalog: {out.strip()[:200]}")
+        catalog = json.loads(out)["models"]
+    except (ValueError, KeyError, TypeError):
+        report("UNVERIFIED", "codex", f"could not read `codex debug models`: {(err or out).strip()[:200]}")
         return
-    by_slug = {m["slug"]: m for m in cat.get("models", [])}
-    for tier, model in models.items():
-        if model in ("TODO", "\u2014"):
-            continue
+    by_slug = {m["slug"]: m for m in catalog}
+    for tier, (model, todo) in models.items():
         m = by_slug.get(model)
         if not m:
-            report("FAIL", f"codex {tier}", f"{model} not in catalog ({', '.join(by_slug)})")
+            unoffered("codex", tier, model, todo, ", ".join(by_slug))
             continue
-        if m.get("visibility") != "list" or "legacy" in (m.get("description") or "").lower():
-            report("WARN", f"codex {tier}", f"{model}: {m.get('visibility')}, {m.get('description')}")
         if LIVE:
-            code, out = run(["codex", "exec", "--ephemeral", "--skip-git-repo-check", "-m", model,
-                             "-c", "model_reasoning_effort=low", "Reply with the single word OK."], timeout=180)
-            ok = code == 0 and "ERROR" not in out
-            report("PASS" if ok else "FAIL", f"codex {tier} live", f"{model}: {out.strip().splitlines()[-1][:120] if out.strip() else ''}")
-        elif m.get("visibility") == "list":
+            ok, detail = live_probe(["codex", "exec", "--ephemeral", "--skip-git-repo-check", "-m", model,
+                                     "-c", "model_reasoning_effort=low", PROMPT])
+            if not ok:
+                report("FAIL", f"codex {tier}", f"{model} did not answer: {detail}")
+                continue
+        stale = m.get("visibility") != "list" or "legacy" in (m.get("description") or "").lower()
+        if stale:
+            report("WARN", f"codex {tier}", f"{model}: {m.get('visibility')}, {m.get('description')}")
+        else:
             report("PASS", f"codex {tier}", model)
 
 
 def check_agy(models):
-    code, out = run(["agy", "--model", "no-such-model-probe", "--print-timeout", "30s", "-p=ok"])
-    if "Available models:" not in out:
-        report("UNVERIFIED", "agy", f"could not read the model list: {out.strip()[:200]}")
+    code, out, err = run(["agy", "models"])
+    offered = set()
+    for line in out.splitlines():
+        offered.update(part.strip() for part in line.split("\t") if part.strip())
+    if code != 0 or not offered:
+        report("UNVERIFIED", "agy", f"could not read `agy models`: {(err or out).strip()[:200]}")
         return
-    offered = {l.strip() for l in out.split("Available models:", 1)[1].splitlines() if l.strip()}
-    for tier, model in models.items():
-        if model in ("TODO", "—"):
-            continue
-        report("PASS" if model in offered else "FAIL", f"agy {tier}",
-               model if model in offered else f"{model} not offered")
+    for tier, (model, todo) in models.items():
+        if model in offered:
+            report("PASS", f"agy {tier}", model)
+        else:
+            unoffered("agy", tier, model, todo, "see `agy models`")
 
 
 def check_claude(models):
-    for tier, model in models.items():
-        if model in ("TODO", "\u2014"):
-            continue
+    for tier, (model, todo) in models.items():
         if not LIVE:
             report("UNVERIFIED", f"claude {tier}", f"{model}: run with --live to probe")
             continue
-        code, out = run(["claude", "-p", "--model", model, "Reply with the single word OK."], timeout=120)
-        report("PASS" if code == 0 and "OK" in out else "FAIL", f"claude {tier}", f"{model}: {out.strip()[:120]}")
+        ok, detail = live_probe(["claude", "-p", "--model", model, PROMPT])
+        if ok:
+            report("PASS", f"claude {tier}", model)
+        else:
+            unoffered("claude", tier, model, todo, detail)
 
 
 def version_of(cmd):
-    code, out = run(cmd)
-    m = re.search(r"\d+\.\d+\.\d+", out or "")
+    code, out, err = run(cmd)
+    m = re.search(r"\d+\.\d+\.\d+", out)
     return m.group(0) if m else None
 
 
@@ -124,18 +149,25 @@ def check_versions():
         if not local or not latest:
             report("UNVERIFIED", f"{name} version", f"local={local} latest={latest}")
         elif tuple(map(int, local.split("."))) < tuple(map(int, latest.split("."))):
-            report("FAIL", f"{name} version", f"{local} < {latest}; upgrade, then re-run")
+            report("WARN", f"{name} version", f"{local} < {latest}; upgrade, then re-run")
         else:
             report("PASS", f"{name} version", local)
-    report("UNVERIFIED", "agy version", f"{version_of(['agy', '--version'])}: no published-version source yet")
+
+
+CHECKS = {"Claude Code": check_claude, "Codex CLI": check_codex, "agy": check_agy}
 
 
 def main():
     table = parse_table(ROUTING)
     check_versions()
-    check_codex(table.get("Codex CLI", {}))
-    check_agy(table.get("agy", {}))
-    check_claude(table.get("Claude Code", {}))
+    for cli, check in CHECKS.items():
+        rows = table.get(cli, {})
+        for tier in TIERS:
+            if tier not in rows or rows[tier][0] is None:
+                report("FAIL", f"{cli} {tier}", "no model in the table")
+        present = {t: v for t, v in rows.items() if v[0] is not None}
+        if present:
+            check(present)
     for status, subject, detail in results:
         print(f"{status:<11} {subject:<22} {detail}")
     sys.exit(1 if any(s == "FAIL" for s, _, _ in results) else 0)

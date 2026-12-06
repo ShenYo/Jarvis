@@ -53,8 +53,9 @@ A child that finds it needs a path outside them stops and reports it.
    or check a finished result.
 3. Children report under the policy's contract. The Commander checks each
    worktree's diff, integrates it and reports to the user.
-4. Where fresh verification is required, use a `strong`-tier child that did
-   not write the work.
+4. Where fresh verification is required, use a child that did not write the
+   work: `default` for a check with a known pass condition, `strong` for a
+   behavioural or implementation review.
 
 Children may run scoped checks and edit their assigned files. A child never
 commits, pushes, opens pull requests, writes to GitHub, deletes files or

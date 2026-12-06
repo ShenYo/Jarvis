@@ -26,7 +26,7 @@ The Commander is the main session. The tiers in
 [`model-routing.md`](./model-routing.md) carry the other roles in every CLI: a
 Worker is `fast`, an Implementer is `default` when the change is already
 specified and the Commander when it still needs design, and a fresh verifier
-is `strong`. A tool with no separate execution facility keeps the role
+is `strong`, or `default` for a check with a known pass condition. A tool with no separate execution facility keeps the role
 boundaries by using a bounded, fresh execution context.
 
 Split, parallel or fan-out work goes to these model subagents, whether the
@@ -71,15 +71,18 @@ branch, one writer per worktree; a read-only assignee needs none. In Claude
 Code, dispatch with `isolation: "worktree"`; in Codex and agy, the Commander
 creates the worktree and names its path in the brief. Before dispatch, give
 each writer its exact editable paths and its read-only context paths inside
-that worktree. An assignee that finds it needs a path outside them stops and
-reports `BLOCKED` instead of editing.
+that worktree. Parallel writers are allowed only when their editable paths
+do not overlap. A worktree starts from a commit, so the Commander commits the
+base a writer needs before dispatching it. An assignee that finds it needs a
+path outside its own stops and reports `BLOCKED` instead of editing.
 
 An assignee never commits, pushes or writes to GitHub. The Commander checks
 the report and the worktree's diff, then brings the change into the working
-branch under the repository's Git rules. Removing a worktree that still holds
-changes discards them, which the
-[Git safety boundary](../git-guideline/safety-boundary.md) leaves to a person:
-the Commander names the `git worktree remove` command and the owner runs it.
+branch under the repository's Git rules. Removing a worktree and deleting a
+branch are never the agent's under the
+[Git safety boundary](../git-guideline/safety-boundary.md): after
+integrating, the Commander names each `git worktree remove --force <path>`
+and `git branch -D <branch>` for the assignee, and the owner runs them.
 
 ## Escalation and de-escalation
 

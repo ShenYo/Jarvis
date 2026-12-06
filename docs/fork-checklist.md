@@ -57,7 +57,7 @@ in `docs/git-guideline/safety-boundary.md`.
 Enable GitHub Actions on your fork, or the required checks never report and
 nothing can merge.
 
-## 3. Review the marked sections of `.agents/AGENTS.md`
+## 3. Review the marked sections of `.agents/AGENTS.md` and the model table
 
 [`.agents/AGENTS.md`](../.agents/AGENTS.md) is linked as `~/.claude/CLAUDE.md`,
 so a fork would otherwise load the owner's taste as its own rules. Four sections
