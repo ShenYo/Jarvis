@@ -5,8 +5,9 @@
 # `claude`, `codex` and `agy` CLIs offer, and with `npm view` for versions. CI
 # has none of those CLIs, so each case puts fakes first on PATH and points the
 # script at a fixture routing document. The fake `claude` records any `-p`
-# call; no case passes --live, so none may be recorded. Each case asserts the
-# exit status and the printed lines, and a "!" pattern must NOT appear.
+# call; a case that does not set LIVE=1 must record none. The --live cases
+# use the fakes too, never a real CLI. Each case asserts the exit status and
+# the printed lines, and a "!" pattern must NOT appear.
 #
 # SCRIPT_UNDER_TEST=<path> runs another copy of the script, so a mutated copy
 # can be shown to fail this test.
@@ -72,6 +73,9 @@ fixture() {
   good_agy >"$d/agy.tsv"
   echo "claude 2.0.0" >"$d/claude.ver"
   echo "codex-cli 1.0.0" >"$d/codex.ver"
+  echo OK >"$d/probe.ans"
+  echo 0 >"$d/probe.rc"
+  echo 0 >"$d/agy.rc"
   echo "2.0.0" >"$d/npm.claude"
   echo "1.0.0" >"$d/npm.codex"
   doc "$d/doc.md"
@@ -79,7 +83,7 @@ fixture() {
 #!/usr/bin/env bash
 case "${1:-}" in
   --version) cat "$FAKE_DIR/claude.ver" ;;
-  *) echo "$*" >>"$FAKE_DIR/claude.calls"; echo OK ;;
+  *) echo "$*" >>"$FAKE_DIR/claude.calls"; cat "$FAKE_DIR/probe.ans"; exit "$(cat "$FAKE_DIR/probe.rc")" ;;
 esac
 FAKE
   cat >"$b/codex" <<'FAKE'
@@ -87,12 +91,13 @@ FAKE
 case "${1:-}" in
   --version) cat "$FAKE_DIR/codex.ver" ;;
   debug) cat "$FAKE_DIR/codex.err" >&2; cat "$FAKE_DIR/codex.json" ;;
-  *) echo "$*" >>"$FAKE_DIR/codex.calls"; echo OK ;;
+  *) echo "$*" >>"$FAKE_DIR/codex.calls"; cat "$FAKE_DIR/probe.ans"; exit "$(cat "$FAKE_DIR/probe.rc")" ;;
 esac
 FAKE
   cat >"$b/agy" <<'FAKE'
 #!/usr/bin/env bash
 cat "$FAKE_DIR/agy.tsv"
+exit "$(cat "$FAKE_DIR/agy.rc")"
 FAKE
   cat >"$b/npm" <<'FAKE'
 #!/usr/bin/env bash
@@ -106,13 +111,15 @@ FAKE
 
 # expect <name> <want-exit> <pattern>... : run the script on the fixture and
 # check the exit status and that every extended-regex pattern matches a line
-# of output; a pattern starting with "!" must match none. The fake `claude`
-# must also never have been asked to answer a prompt.
+# of output; a pattern starting with "!" must match none. With LIVE=1 the
+# script gets --live; otherwise the fake `claude` must never have been asked
+# to answer a prompt.
 expect() {
-  local name=$1 want_exit=$2 d="$root/$1" got p bad=""
+  local name=$1 want_exit=$2 d="$root/$1" got p bad="" live=()
   shift 2
   total=$((total + 1))
-  FAKE_DIR="$d" PATH="$d/bin:$PATH" python3 "$script" "$d/doc.md" >"$d/out.log" 2>&1
+  [ "${LIVE:-}" = 1 ] && live=(--live)
+  FAKE_DIR="$d" PATH="$d/bin:$PATH" python3 "$script" ${live[@]+"${live[@]}"} "$d/doc.md" >"$d/out.log" 2>&1
   got=$?
   [ "$got" = "$want_exit" ] || bad="exit $got, want $want_exit"
   for p in "$@"; do
@@ -122,7 +129,7 @@ expect() {
       grep -Eq -- "$p" "$d/out.log" || bad="$bad; missing /$p/"
     fi
   done
-  [ ! -e "$d/claude.calls" ] || bad="$bad; claude was asked to answer: $(head -1 "$d/claude.calls")"
+  [ "${LIVE:-}" = 1 ] || [ ! -e "$d/claude.calls" ] || bad="$bad; claude was asked to answer: $(head -1 "$d/claude.calls")"
   if [ -z "$bad" ]; then
     echo "ok   $name: exit $want_exit"
   else
@@ -210,6 +217,104 @@ expect version-lag 0 '^WARN +claude version +2.0.0 < 2.1.0' '^WARN +codex versio
 fixture claude-unverified
 expect claude-unverified 0 '^UNVERIFIED +claude fast +haiku' '^UNVERIFIED +claude escalation +fable' \
   '!^PASS +claude (fast|default|strong|escalation)' '!^FAIL +claude'
+
+# A failing `agy models` is UNVERIFIED even when it printed something.
+fixture agy-exit
+echo 1 >"$root/agy-exit/agy.rc"
+expect agy-exit 0 '^UNVERIFIED +agy +could not read' '!^PASS +agy' '!^FAIL'
+
+# An `agy models` that prints nothing is UNVERIFIED, not a failure.
+fixture agy-empty
+: >"$root/agy-empty/agy.tsv"
+expect agy-empty 0 '^UNVERIFIED +agy +could not read' '!^PASS +agy' '!^FAIL'
+
+# A CLI whose version cannot be read is UNVERIFIED, not a pass.
+fixture version-unknown
+echo "claude (no number)" >"$root/version-unknown/claude.ver"
+expect version-unknown 0 '^UNVERIFIED +claude version' '^PASS +codex version' '!^PASS +claude version' '!^FAIL'
+
+# A local CLI newer than npm's is current.
+fixture version-ahead
+echo "2.1.338" >"$root/version-ahead/claude.ver"
+echo "2.1.337" >"$root/version-ahead/npm.claude"
+expect version-ahead 0 '^PASS +claude version +2.1.338' '!^WARN' '!^FAIL'
+
+# Versions compare as numbers: 2.1.9 is older than 2.1.10.
+fixture version-numeric
+echo "2.1.9" >"$root/version-numeric/claude.ver"
+echo "2.1.10" >"$root/version-numeric/npm.claude"
+expect version-numeric 0 '^WARN +claude version +2.1.9 < 2.1.10' '!^PASS +claude version' '!^FAIL'
+
+# A cell with no backticked model fails for that CLI and tier only.
+fixture no-model-cell
+sed 's/^| `default` .*/| `default` | none | none | none |/' "$root/no-model-cell/doc.md" >"$root/no-model-cell/doc.new"
+mv "$root/no-model-cell/doc.new" "$root/no-model-cell/doc.md"
+expect no-model-cell 1 '^FAIL +Claude Code default +no model in the table' \
+  '^FAIL +Codex CLI default +no model in the table' '^FAIL +agy default +no model in the table' \
+  '!^FAIL +(Claude Code|Codex CLI|agy) (fast|strong|escalation)' '!^PASS +(codex|agy) default' '^PASS +codex fast'
+
+# The escalation row is required like the others.
+fixture escalation-deleted
+doc "$root/escalation-deleted/doc.md" "" escalation
+expect escalation-deleted 1 '^FAIL +Claude Code escalation +no model in the table' \
+  '^FAIL +Codex CLI escalation +no model in the table' '^FAIL +agy escalation +no model in the table' \
+  '^PASS +codex strong'
+
+# A TODO cell whose model the CLI does offer is a pass.
+fixture todo-offered
+doc "$root/todo-offered/doc.md" fast
+sed 's/^\(| `default` .*`Gemini Display Two`\) |$/\1, TODO |/' "$root/todo-offered/doc.md" >"$root/todo-offered/doc.new"
+mv "$root/todo-offered/doc.new" "$root/todo-offered/doc.md"
+grep -q 'Display Two`, TODO' "$root/todo-offered/doc.md" || echo "fixture todo-offered: agy TODO not applied" >&2
+expect todo-offered 0 '^PASS +codex fast +gpt-a' '^PASS +agy default +Gemini Display Two' \
+  '!^UNVERIFIED +(codex|agy)' '!^FAIL'
+
+# agy matches whole names: "Gemini 4 Neon" is not "Gemini 4 Neon (High)".
+fixture agy-substring
+printf 'gem-id-1\tGemini 4 Neon (High)\ngem-id-2\tGemini Display Two\n' >"$root/agy-substring/agy.tsv"
+sed 's/`gem-id-1`/`Gemini 4 Neon`/' "$root/agy-substring/doc.md" >"$root/agy-substring/doc.new"
+mv "$root/agy-substring/doc.new" "$root/agy-substring/doc.md"
+expect agy-substring 1 '^FAIL +agy fast +Gemini 4 Neon not offered' '^PASS +agy strong'
+
+# --live: a probe that answers OK passes (fakes only).
+fixture live-ok
+LIVE=1 expect live-ok 0 '^PASS +claude fast +haiku' '^PASS +claude escalation +fable' \
+  '^PASS +codex fast +gpt-a' '^PASS +codex escalation +gpt-d' '!^UNVERIFIED +claude' '!^FAIL'
+if [ ! -s "$root/live-ok/claude.calls" ] || [ ! -s "$root/live-ok/codex.calls" ]; then
+  echo "FAIL live-ok: --live did not call the fake claude and codex"
+  fails=$((fails + 1))
+fi
+
+# --live: an answer without OK fails, even with exit 0.
+fixture live-nope
+echo NOPE >"$root/live-nope/probe.ans"
+LIVE=1 expect live-nope 1 '^FAIL +claude fast +haiku' '^FAIL +claude escalation' \
+  '^FAIL +codex fast +gpt-a did not answer' '^FAIL +codex escalation' '!^PASS +(claude|codex) (fast|default|strong|escalation)'
+
+# --live: a probe that exits nonzero fails, even if it printed OK.
+fixture live-exit
+echo 1 >"$root/live-exit/probe.rc"
+LIVE=1 expect live-exit 1 '^FAIL +claude fast +haiku' '^FAIL +claude escalation' \
+  '^FAIL +codex fast +gpt-a did not answer' '^FAIL +codex escalation' '!^PASS +(claude|codex) (fast|default|strong|escalation)'
+
+# A tier listed twice fails.
+fixture tier-twice
+sed 's/^<!-- routing-table:end -->/| `fast` | `haiku` | `gpt-a` | `gem-id-1` |\
+&/' "$root/tier-twice/doc.md" >"$root/tier-twice/doc.new"
+mv "$root/tier-twice/doc.new" "$root/tier-twice/doc.md"
+expect tier-twice 1 "^FAIL +table +tier 'fast' appears twice"
+
+# A row with fewer cells than the header fails.
+fixture short-row
+sed '/^| `strong`/s/ `gem-id-2` |$//' "$root/short-row/doc.md" >"$root/short-row/doc.new"
+mv "$root/short-row/doc.new" "$root/short-row/doc.md"
+expect short-row 1 "^FAIL +table +row 'strong' has 3 cells, the header 4"
+
+# A column the script does not know fails.
+fixture unknown-column
+sed 's/^| Tier .*/| Tier | Claude Code | Codex CLI | agy | Gemini CLI |/' "$root/unknown-column/doc.md" >"$root/unknown-column/doc.new"
+mv "$root/unknown-column/doc.new" "$root/unknown-column/doc.md"
+expect unknown-column 1 "^FAIL +table +unknown column 'Gemini CLI'"
 
 echo
 if [ "$fails" -gt 0 ]; then echo "$fails of $total failed"; exit 1; fi
