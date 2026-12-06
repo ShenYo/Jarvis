@@ -191,7 +191,7 @@ EOF
 base_env() {
   env -u GH_TOKEN -u GITHUB_TOKEN -u GH_ENTERPRISE_TOKEN -u GITHUB_ENTERPRISE_TOKEN -u GH_HOST -u GH_CONFIG_DIR \
     -u XDG_CONFIG_HOME -u GIT_DIR -u GIT_WORK_TREE \
-    HOME="$home" CLAUDE_CONFIG_DIR="$home/.claude" CODEX_HOME="$codex" JARVIS_AGENT_IDENTITY_FILE="$cfg" STUB_DIR="$stub" \
+    HOME="$home" CLAUDE_CONFIG_DIR="${CCD:-$home/.claude}" CODEX_HOME="$codex" JARVIS_AGENT_IDENTITY_FILE="$cfg" STUB_DIR="$stub" \
     STUB_SETTINGS="$settings" GIT_CONFIG_NOSYSTEM=1 PATH="${TEST_PATH:-$root/bin:$PATH}" $XENV "$@"
 }
 run() { (cd "$dir" && base_env ${DET[@]+"${DET[@]}"} bash "$apply" "$@" </dev/null) >"$dir/out" 2>&1; }
@@ -2677,6 +2677,56 @@ check "temp files: TMPDIR with a newline: exits 2" test "$rc" = 2
 check "temp files: TMPDIR with a newline: says so" has "TMPDIR contains a newline"
 check "temp files: TMPDIR with a newline: the path before the newline is kept" test -f "$victim"
 check "temp files: TMPDIR with a newline: nothing is created in it" test -z "$(find "$victim"$'\n'"x" -mindepth 1 -print)"
+
+# the paths a temporary file is made beside count too: a newline in CLAUDE_CONFIG_DIR is refused, naming the variable
+sandbox; victim="$dir/victim"; : >"$victim"; mkdir "$victim"$'\n'"x"
+CCD="$victim"$'\n'"x" run --check; rc=$?
+check "temp files: CLAUDE_CONFIG_DIR with a newline: exits 2" test "$rc" = 2
+check "temp files: CLAUDE_CONFIG_DIR with a newline: names the variable" has "settings contains a newline"
+check "temp files: CLAUDE_CONFIG_DIR with a newline: the path before the newline is kept" test -f "$victim"
+check "temp files: CLAUDE_CONFIG_DIR with a newline: nothing is created" test -z "$(find "$victim"$'\n'"x" -mindepth 1 -print)"
+
+# a TERM while the snapshot's copy is held: cleanup must remove the snapshot (a cp shim holds on the snapfile's name)
+mkdir -p "$dir/cpshim"; real_cp=$(PATH="$orig_path" command -v cp)
+cat >"$root/cpshim.sh" <<EOF2
+#!/bin/sh
+# holds the HOLD_N-th copy to a snapshot name made by the HOLD_ARG process: records the script's pid and its own, then sleeps until killed
+for last; do :; done
+case \$last in
+  */apply-agent-identity.??????)
+    # only the copies of the process started with HOLD_ARG: --require runs --check children of its own
+    case \$(ps -o command= -p \$PPID) in *" \$HOLD_ARG"*) ;; *) exec "$real_cp" "\$@" ;; esac
+    n=\$(cat "\$HOLD_STATE/count" 2>/dev/null || echo 0); n=\$((n + 1)); echo \$n >"\$HOLD_STATE/count"
+    if [ "\$n" = "\$HOLD_N" ]; then echo \$PPID >"\$HOLD_STATE/script.pid"; echo \$\$ >"\$HOLD_STATE/held.pid"; exec sleep 60; fi ;;
+esac
+exec "$real_cp" "\$@"
+EOF2
+held_term() { # sandbox kind, the HOLD_N to hold, then the arguments for the script: holds, checks the snapshot, sends TERM
+  local kind=$1 hn=$2 t sp hp; shift 2
+  "$kind"; tn=$((tn + 1)); t="$dir/tmp$tn"; mkdir "$t" "$dir/hold$tn"
+  mkdir -p "$dir/cpshim"; cp "$root/cpshim.sh" "$dir/cpshim/cp"; chmod +x "$dir/cpshim/cp"
+  XENV="TMPDIR=$t HOLD_STATE=$dir/hold$tn HOLD_N=$hn HOLD_ARG=$1"
+  (cd "$dir" && TEST_PATH="$dir/cpshim:$root/bin:$orig_path" base_env ${DET[@]+"${DET[@]}"} bash "$apply" "$@" </dev/null >"$dir/out" 2>&1) &
+  pid=$!
+  for _ in $(seq 1 240); do [ -f "$dir/hold$tn/held.pid" ] && break; sleep 0.5; done
+  XENV=""
+  sp=$(cat "$dir/hold$tn/script.pid" 2>/dev/null); hp=$(cat "$dir/hold$tn/held.pid" 2>/dev/null)
+  held_snap=$(find "$t" -name 'apply-agent-identity.*' -print | tr '\n' ' ')
+  [ -z "$sp" ] || kill -TERM "$sp" 2>/dev/null; [ -z "$hp" ] || kill -TERM "$hp" 2>/dev/null
+  wait "$pid"; rc=$?
+  [ -z "$hp" ] || kill -KILL "$hp" 2>/dev/null
+  left=$(find "$t" -name 'apply-agent-identity.*' -print | tr '\n' ' ')
+}
+if [ "$(id -u)" != 0 ]; then
+  held_term sandbox 1 --check
+  check "temp files: TERM during the snapshot copy of --check: the copy was held" test -n "$held_snap"
+  check "temp files: TERM during the snapshot copy of --check: exits by TERM (143, or 241 through detach.py)" test "$rc" = 143 -o "$rc" = 241
+  check "temp files: TERM during the snapshot copy of --check: leaves nothing in TMPDIR${left:+ (left: $left)}" test -z "$left"
+  held_term rsandbox 2 --require
+  check "temp files: TERM during --require's own snapshot: the copy was held" test -n "$held_snap"
+  check "temp files: TERM during --require's own snapshot: exits by TERM (143, or 241 through detach.py)" test "$rc" = 143 -o "$rc" = 241
+  check "temp files: TERM during --require's own snapshot: leaves nothing in TMPDIR${left:+ (left: $left)}" test -z "$left"
+fi
 
 echo "== no account is named in the script"
 check "the script names no account of its own" bash -c "! grep -n -i 'shenyo' '$repo/scripts/apply-agent-identity.sh' | grep -q ."
