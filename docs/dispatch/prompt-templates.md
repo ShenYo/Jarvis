@@ -120,9 +120,10 @@ Criteria:
 - Scope: unrelated changes are absent.
 - <the repository's own review checks>
 - Suppressions: grep the diff for lint and type-check suppressions; each one
-  the task did not ask for is a blocking finding.
-For each finding: file:line, severity, a one-sentence defect, and a concrete
-failure scenario. End with a verdict: APPROVE, or NEEDS WORK with the blocking
-items.
+  the task did not ask for is a blocker.
+For each finding: file:line and a one-sentence defect. Give its severity
+(blocker, concern or nit) and end with the verdict, exactly as section "How it
+reports" of ~/.Jarvis/docs/dispatch/review-loop.md defines them; a blocker
+carries its concrete failure scenario.
 <closing block>
 ```
