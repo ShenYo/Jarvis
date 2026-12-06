@@ -221,21 +221,24 @@ CLI 1.5.21 confirmed that `agy` passes its launch environment verbatim into both
 A real `--agy` run writes, only when every check passes:
 
 - `${AGY_CONFIG_DIR:-~/.gemini/config}/bin/agy` (mode 700): a generated wrapper script
-  that finds the real `agy` binary on `PATH` (skipping its own directory and itself,
-  falling back to `~/.local/bin/agy`), unsets hijacking variables (`GH_TOKEN`,
-  `GITHUB_TOKEN`, `GH_ENTERPRISE_TOKEN`, `GITHUB_ENTERPRISE_TOKEN`, `GH_HOST`,
-  `GIT_CONFIG_PARAMETERS`, `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM`, `GIT_DIR`,
-  `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_OBJECT_DIRECTORY`,
+  that checks `JARVIS_AGY_WRAPPED` (exiting 126 if already set so a non-managed shim
+  cannot loop back into it), finds the real `agy` binary on `PATH` (skipping any
+  candidate whose second line is the managed header — copies, symlinks, and hardlinks —
+  wherever it is, and falling back to `~/.local/bin/agy`), unsets hijacking variables
+  (`GH_TOKEN`, `GITHUB_TOKEN`, `GH_ENTERPRISE_TOKEN`, `GITHUB_ENTERPRISE_TOKEN`,
+  `GH_HOST`, `GIT_CONFIG_PARAMETERS`, `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM`,
+  `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_OBJECT_DIRECTORY`,
   `GIT_ALTERNATE_OBJECT_DIRECTORIES`, `GIT_NAMESPACE`, and any inherited `GIT_CONFIG_*`),
-  exports the identity environment, and `exec`s the real binary.
+  pins `AGY_CONFIG_DIR` (exported when non-default, unset in the default case), exports
+  the identity environment and `JARVIS_AGY_WRAPPED=1`, and `exec`s the real binary.
 - `${AGY_CONFIG_DIR:-~/.gemini/config}/agent-identity.applied.json` (mode 600): records
   the `env` map, wrapper path, and wrapper `sha256`.
 
 Because `agy` preserves `GIT_CONFIG_COUNT`, HTTPS remotes are forced onto SSH with
-`GIT_CONFIG_COUNT=2` (`url.git@github.com:.insteadOf=https://github.com/` and an empty
-`credential.helper`), outranking both `~/.gitconfig` and per-repo `.git/config`, paired
-with fail-closed `GIT_TERMINAL_PROMPT=0`, `GIT_ASKPASS=/usr/bin/false`, and
-`SSH_ASKPASS=/usr/bin/false`.
+`GIT_CONFIG_COUNT=2` (`url.git@github.com:.insteadOf=https://github.com/`, outranking
+`~/.gitconfig`, and an empty `credential.helper`, outranking both `~/.gitconfig` and
+per-repo `.git/config`), paired with fail-closed `GIT_TERMINAL_PROMPT=0`,
+`GIT_ASKPASS=/usr/bin/false`, and `SSH_ASKPASS=/usr/bin/false`.
 
 The script never edits shell rc files. To use the wrapper by default, prepend
 `$HOME/.gemini/config/bin` to `PATH` in your own shell rc (for example `~/.zshrc`), or
@@ -261,7 +264,8 @@ file-editing tools are not seen by the `run_command` guard, so a session can mod
 `agy` CLI session act as the owner with no refusal, because `--require-identity` stays
 off for `agy`. Both `apply-agent-identity.sh --check --agy` and `scripts/doctor.sh`
 verify the wrapper's `sha256` against `agent-identity.applied.json` and report any
-change, so run `scripts/doctor.sh` after any doubt.
+change, so run `scripts/doctor.sh` after any doubt. A repository's own longer
+`url.*.insteadOf` rewrite wins (Git uses the longest match), see #136.
 
 **Antigravity IDE stays on the owner's identity.** Antigravity IDE (observed on 2.36.0)
 is a signed macOS app bundle launched by LaunchServices with no per-app environment
