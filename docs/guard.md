@@ -76,7 +76,11 @@ mode the classifier is the layer for those, and it is not deterministic. It
 reads `python -c`, `node -e` and similar code only for directory-tree deletion
 and for strings that are themselves git, gh or rm commands. `git rm` asks,
 including `--cached`, and is refused with `-f`/`--force`; to take a file back
-out of the index without a prompt, use `git restore --staged <path>`.
+out of the index without a prompt, use `git restore --staged <path>`. An
+`rm -r` the hook asks for is resolved when the hook runs, not when the
+approved command runs: another process (a background job from an earlier
+call, say) that swaps a path component for a link in between can still
+redirect it.
 
 ### Recoverable deletions ask
 
@@ -98,22 +102,32 @@ the owner then answers the prompt. `--d`/`--de` for `--delete` asks as well.
 every target is a literal absolute path that, with symlinks resolved, lies
 strictly under `$TMPDIR` or the Claude Code scratchpad
 (`/private/tmp/claude-<uid>/`). A relative path, `~`, a variable, a
-substitution, a glob or a brace, a path that resolves outside those roots
-(`$TMPDIR/../x`, or a symlink under `$TMPDIR` pointing elsewhere), the root
-itself, or an `rm -r` with no target is refused. An `rm` reached through
-`xargs`, with any options, is always refused, because `xargs` adds targets at
-run time. So is an `rm -r` that shares the line with any command other than
+substitution, a glob or a brace, a zsh glob character (`^`, `#`, `(`, `)`,
+`!`), any `<` or `>` on the line (zsh reads `<->` as a numeric glob), a path
+that resolves outside those roots (`$TMPDIR/../x`, or a symlink under
+`$TMPDIR` pointing elsewhere), the root itself, or an `rm -r` with no target is
+refused. The program has to be `rm`, `/bin/rm` or `/usr/bin/rm` itself, with
+no assignment (`PATH=…`, `BASH_ENV=…`) and no wrapper (`env`, `nice`, `nohup`,
+`command`, `exec`, `time`, …) before it. Under `sudo` or `doas` it is refused:
+another user can reach paths the guard could not resolve, and a sudo deletion
+is the owner's to run. An `rm -r` reached through `xargs` is always refused,
+because `xargs` adds targets at run time. So is an `rm -r` that shares the line with any command other than
 `rm` (`ln`, `mv`, `cp`, `mkdir`, `cd`, a shell, anything), since that command
 could link or move the target after the guard resolved it; `rm -r $T/a && rm
--r $T/b` still asks. `$TMPDIR` counts only when it resolves under
-`/private/var/folders/` or `/private/tmp/` and does not hold the home
-directory; the scratchpad only when it is a real directory, not a symlink,
-owned by this user.
+-r $T/b` still asks. `$TMPDIR` counts only when it resolves to a real
+directory owned by this user, under `/private/var/folders/` or `/private/tmp/`
+(or `/tmp/` off macOS), that does not hold the home directory; the scratchpad
+only when it is a real directory, not a symlink, owned by this user.
 
 If the hook is not running at all, the text rules are the only layer, and the
 recursive `rm` rules there ask. So `permissions.deny` also names the `rm -r`
-targets that can never be a temporary root, in every spelling the ask list
-uses: those starting with `~`, `$HOME`, `/Users/` or `.`, and `/` itself.
+targets that can never be a temporary root: a word starting with `~`,
+`$HOME`, `/Users/` or `.`, or `/` itself, right after `rm -r`, `-R`, `-fr`,
+`-fR`, `-rf`, `-Rf` or `--recursive`, or after a later `-r…`, `-R…` or
+`--recursive…` word (`rm -f -r ~/x`); and `"~`, `"$HOME`, `${HOME` or
+`"/Users/` in the same places. Other spellings, such as `rm -vrf ~/x` or
+`rm -dr ~/x`, are left to the hook. Likewise `git rm -f…`, `-rf…`, `-fr…`,
+`--f…` and a later `-f…` or `--f…` word are denied there.
 
 Everything else stays refused: force push and rewriting pushed history,
 `reset --hard`, `git clean`, `stash drop`/`clear`, discarding changes with

@@ -1408,7 +1408,6 @@ reset_stub
 echo "== recoverable deletions ask in Claude Code; the rest, and every one under Codex, stay denied (#129)"
 hook_args=""
 tmpd="$root/tmpdir"; mkdir -p "$tmpd/keep"; ln -s "$root/home" "$tmpd/link-out"
-scratch="/private/tmp/claude-$(id -u)"
 TMPDIR="$tmpd" probe ask 'git branch -d old'
 TMPDIR="$tmpd" probe ask 'git branch --delete old'
 TMPDIR="$tmpd" probe ask 'git tag -d v1'
@@ -1429,7 +1428,6 @@ TMPDIR="$tmpd" probe ask "rm -rf '$tmpd/a' '$tmpd/b'"
 TMPDIR="$tmpd" probe ask "rm -fr $tmpd/keep"
 TMPDIR="$tmpd" probe ask "rm -R $tmpd/keep/"
 TMPDIR="$tmpd" probe ask "rm --recursive $tmpd/keep"
-TMPDIR="$tmpd" probe ask "rm -r $scratch/build"
 TMPDIR="$tmpd" probe deny "rm -r $tmpd"
 TMPDIR="$tmpd" probe deny "rm -r ~"
 TMPDIR="$tmpd" probe deny "rm -r ~/nonexistent-x"
@@ -1475,7 +1473,12 @@ TMPDIR="$tmpd" probe deny "mv ~/real $tmpd/moved && rm -r $tmpd/moved"
 TMPDIR="$tmpd" probe deny "cd $tmpd && rm -r $tmpd/keep"
 TMPDIR="$tmpd" probe deny "bash -c 'rm -r $tmpd/keep'"
 TMPDIR="$tmpd" probe ask "rm -r $tmpd/a && rm -r $tmpd/b"
-TMPDIR="$tmpd" probe ask "sudo rm -r $tmpd/keep"
+# Under sudo or doas the rm runs as another user, who can traverse what realpath could not.
+TMPDIR="$tmpd" probe deny "sudo rm -r $tmpd/keep"
+TMPDIR="$tmpd" probe deny "doas rm -r $tmpd/keep"
+mkdir -p "$tmpd/locked"; ln -s "$root/home" "$tmpd/locked/h"; chmod 000 "$tmpd/locked"
+TMPDIR="$tmpd" probe deny "sudo rm -r $tmpd/locked/h/x"
+TMPDIR="$tmpd" reason_is "sudo rm -r: the reason names sudo as the owner's to run" "*under sudo or doas*owner's to run*" "sudo rm -r $tmpd/keep"
 # A substitution inside a target is not literal.
 TMPDIR="$tmpd" probe deny "rm -r $tmpd/keep/\$(cat list)"
 TMPDIR="$tmpd" probe deny "rm -r $tmpd/keep/\`cat list\`"
@@ -1487,6 +1490,94 @@ cd "$repo"
 # $TMPDIR counts only under /private/var/folders or /private/tmp, and not when it holds HOME.
 TMPDIR=/etc probe deny 'rm -r /etc/x'
 TMPDIR="$root" probe deny "rm -r $root/x"
+# Review round 2 of PR #131.
+# A $TMPDIR under /tmp resolves under /private/tmp/ on macOS and /tmp/ on Linux: both ask.
+pt=$(mktemp -d /tmp/bash-guard-pt.XXXXXX)
+TMPDIR="$pt" probe ask "rm -r $pt/x"
+rmdir "$pt"
+# A $TMPDIR this user does not own, such as /private/var/folders/xx above T and C, is not a root.
+vf=$(cd -P "$root" && pwd -P); vf=${vf#/private/var/folders/}
+if [ "$vf" != "$(cd -P "$root" && pwd -P)" ]; then
+  vf="/private/var/folders/${vf%%/*}"
+  if [ "$(stat -f %u "$vf" 2>/dev/null || stat -c %u "$vf")" != "$(id -u)" ]; then
+    TMPDIR="$vf" probe deny "rm -r $vf/zz/x"
+  fi
+fi
+# zsh reads <->, <1-9>, ^, # and (…) as globs, not literal path text.
+TMPDIR="$tmpd" probe deny "rm -r $tmpd/z/<->/bin"
+TMPDIR="$tmpd" probe deny "rm -r $tmpd/z/<1-9>/bin"
+TMPDIR="$tmpd" probe deny "rm -rf $tmpd/z/<->"
+TMPDIR="$tmpd" probe deny "rm -r $tmpd/a^b"
+TMPDIR="$tmpd" probe deny "rm -r $tmpd/a#"
+TMPDIR="$tmpd" probe deny "rm -r $tmpd/a(/)"
+TMPDIR="$tmpd" probe deny "rm -r '$tmpd/a>b'"
+TMPDIR="$tmpd" probe deny "rm -r $tmpd/a!"
+TMPDIR="$tmpd" probe ask "rm -r $tmpd/keep"
+# Only the real rm, with nothing before it, takes the ask path.
+TMPDIR="$tmpd" probe deny "PATH=$tmpd/bin:/usr/bin rm -r $tmpd/keep/a"
+TMPDIR="$tmpd" probe deny "env PATH=$tmpd/bin rm -r $tmpd/keep/a"
+TMPDIR="$tmpd" probe deny "$tmpd/bin/rm -r $tmpd/keep/a"
+TMPDIR="$tmpd" probe deny "./rm -r $tmpd/keep/a"
+TMPDIR="$tmpd" probe deny "BASH_ENV=x rm -r $tmpd/keep/a"
+TMPDIR="$tmpd" probe deny "DYLD_INSERT_LIBRARIES=x rm -r $tmpd/keep/a"
+TMPDIR="$tmpd" probe deny "X=1 rm -r $tmpd/keep/a"
+TMPDIR="$tmpd" probe deny "nice rm -r $tmpd/keep/a"
+TMPDIR="$tmpd" probe deny "command rm -r $tmpd/keep/a"
+TMPDIR="$tmpd" probe deny "time rm -r $tmpd/keep/a"
+TMPDIR="$tmpd" probe ask "/bin/rm -r $tmpd/keep"
+TMPDIR="$tmpd" probe ask "/usr/bin/rm -r $tmpd/keep"
+# time's own -p is not the command.
+TMPDIR="$tmpd" probe deny 'time -p rm -rf ~/x'
+TMPDIR="$tmpd" probe deny 'time -p git push --force'
+TMPDIR="$tmpd" probe deny "time -p rm -r $tmpd/keep"
+TMPDIR="$tmpd" probe allow 'time ls'
+# A bare assignment shares the line too.
+TMPDIR="$tmpd" probe deny "X=1; rm -r $tmpd/a"
+# The scratchpad root is fixed in the guard, so the suite loads the guard as a
+# module and points SCRATCH_ROOT_FMT at directories of its own.
+sp="$root/scratch"; mkdir -p "$sp"
+out=$("$py" -I - "$hook" "$sp" "$tmpd" <<'EOF'
+import importlib.util, os, sys
+sys.dont_write_bytecode = True  # leave no __pycache__ beside the guard
+hook, base, tmpd = sys.argv[1:4]
+spec = importlib.util.spec_from_file_location("guard", hook)
+g = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(g)
+uid = os.getuid()
+
+def answer(cmd):
+    r = g.decide(cmd, base)
+    return "deny" if r.deny else ("ask" if r.ask else "allow")
+
+def check(label, want, cmd):
+    got = answer(cmd)
+    print(("ok   %-5s %s" % (want, label)) if got == want else
+          ("FAIL want %s got %s: %s" % (want, got, label)))
+
+os.environ["TMPDIR"] = "/"  # only the scratchpad can make a root
+os.mkdir(os.path.join(base, "real-%d" % uid))
+os.mkdir(os.path.join(base, "dir-99999"))
+os.symlink(os.path.join(base, "real-%d" % uid), os.path.join(base, "link-%d" % uid))
+g.SCRATCH_ROOT_FMT = os.path.join(base, "real-%d")
+check("scratchpad: a real directory owned by this user", "ask", "rm -r %s/real-%d/build" % (base, uid))
+g.SCRATCH_ROOT_FMT = os.path.join(base, "link-%d")
+check("scratchpad: a symlink to one", "deny", "rm -r %s/link-%d/build" % (base, uid))
+g.SCRATCH_ROOT_FMT = os.path.join(base, "missing-%d")
+check("scratchpad: missing", "deny", "rm -r %s/missing-%d/build" % (base, uid))
+g.SCRATCH_ROOT_FMT = os.path.join(base, "dir-%d")
+real_getuid = os.getuid
+os.getuid = lambda: 99999
+check("scratchpad: owned by another uid", "deny", "rm -r %s/dir-99999/build" % base)
+g.SCRATCH_ROOT_FMT = "/nonexistent/claude-%d"
+os.environ["TMPDIR"] = tmpd
+check("TMPDIR owned by another uid", "deny", "rm -r %s/keep" % tmpd)
+os.getuid = real_getuid
+check("TMPDIR owned by this user", "ask", "rm -r %s/keep" % tmpd)
+EOF
+)
+printf '%s\n' "$out"
+total=$((total + $(printf '%s\n' "$out" | grep -c .)))
+fails=$((fails + $(printf '%s\n' "$out" | grep -c '^FAIL')))
 # The ask reason tells the agent what to state before the call.
 total=$((total + 1))
 jq -n --arg c 'git branch -d old' --arg d "$feat" '{tool_name: "Bash", tool_input: {command: $c}, cwd: $d}' >"$root/in.json"

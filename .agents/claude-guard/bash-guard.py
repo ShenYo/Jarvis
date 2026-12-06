@@ -809,11 +809,14 @@ def strip_options(name, argv, res):
 
 def unwrap(argv, res, seen=None):
     """Strip assignments and wrapper commands; return the real argv. The
-    wrappers' names are added to `seen` when it is given."""
+    wrappers' names, and "=" for each assignment, are added to `seen` when
+    it is given."""
     while argv:
         m = ASSIGN.match(argv[0])
         if m:
             check_assignment(m.group(1), m.group(2), res)
+            if seen is not None:
+                seen.append("=")  # an assignment before the command
             argv = argv[1:]
             continue
         name = os.path.basename(argv[0])
@@ -832,14 +835,22 @@ def unwrap(argv, res, seen=None):
 
 
 def analyze_argv(argv, ctx, res, depth, bodies, piped=()):
+    wrappers = []
     while argv and argv[0] in KEYWORDS:
+        if argv[0] == "time":
+            wrappers.append("time")
+            argv = argv[1:]
+            while argv and argv[0] in ("-p", "--"):  # time's own options, not the command
+                stop, argv = argv[0] == "--", argv[1:]
+                if stop:
+                    break
+            continue
         argv = argv[1:]
     if not argv or argv[0] in ("for", "case", "select", "function"):
         if argv:
             res.not_rm = True
         return
     stdin = heredoc_bodies(argv, bodies) + stdin_files(argv, ctx) + list(piped)
-    wrappers = []
     argv = unwrap(plain_args(argv), res, wrappers)
     name = os.path.basename(argv[0]) if argv else ""
     if name != "rm":
@@ -887,7 +898,7 @@ def analyze_argv(argv, ctx, res, depth, bodies, piped=()):
     elif name == "gh":
         analyze_gh(args, ctx, res, stdin)
     elif name == "rm":
-        analyze_rm(args, res, "xargs" in wrappers)
+        analyze_rm(args, res, wrappers, argv[0])
     elif name == "find":
         analyze_find(args, ctx, res, depth, bodies)
 
@@ -1992,11 +2003,23 @@ def read_small(path, cwd=None):
 
 # --- rm, find -----------------------------------------------------------------
 
-def analyze_rm(args, res, xargs=False):
+# The only programs the rm -r ask path accepts, named as typed.
+REAL_RM = ("rm", "/bin/rm", "/usr/bin/rm")
+# Wrappers that run the command as another user.
+OTHER_USER = ("sudo", "doas")
+
+
+def analyze_rm(args, res, wrappers=(), program="rm"):
     o = parse(args)
     if "r" in o.short or "R" in o.short or has_long(o, "--recursive", 5):
-        if xargs:
+        if "xargs" in wrappers:
             res.no("rm -r under xargs deletes targets the guard cannot see")
+        elif any(w in OTHER_USER for w in wrappers):
+            res.no("rm -r under sudo or doas runs as another user, who can reach paths the guard "
+                   "cannot resolve (a sudo deletion is the owner's to run)")
+        elif wrappers or program not in REAL_RM:
+            res.no("rm -r with an assignment, a wrapper or a program other than rm, /bin/rm or "
+                   "/usr/bin/rm before it may not run the real rm")
         elif o.pos and all(temporary_path(t) for t in o.pos):
             res.undoable("rm -r deletes a directory tree under the temporary directory")
             res.rm_temp = True
@@ -2005,34 +2028,48 @@ def analyze_rm(args, res, xargs=False):
                    "absolute paths under $TMPDIR or the Claude Code scratchpad may be asked for)")
 
 
+# Claude Code's scratchpad root, by uid. Fixed here on purpose: nothing in the
+# hook's environment may widen it (the suite repoints it by loading the module).
+SCRATCH_ROOT_FMT = "/private/tmp/claude-%d"
+
+
+def owned_dir(path):
+    """A real directory, not a symlink, owned by this user."""
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return False
+    return stat.S_ISDIR(st.st_mode) and st.st_uid == os.getuid()
+
+
 def temporary_roots():
-    """$TMPDIR and the Claude Code scratchpad, symlinks resolved. $TMPDIR
-    counts only under /private/var/folders/ or /private/tmp/ and when it does
-    not hold the home directory; the scratchpad only as a real directory,
-    not a symlink, owned by this user."""
+    """$TMPDIR and the Claude Code scratchpad, symlinks resolved. Each counts
+    only as a real directory owned by this user. $TMPDIR also has to resolve
+    under /private/var/folders/ or /private/tmp/ (or /tmp/ off macOS) and must
+    not hold the home directory."""
     home = os.path.realpath(os.path.expanduser("~"))
+    prefixes = ("/private/var/folders/", "/private/tmp/")
+    if sys.platform != "darwin":
+        prefixes += ("/tmp/",)
     roots = []
     tmp = os.environ.get("TMPDIR") or ""
     if os.path.isabs(tmp):
         r = os.path.realpath(tmp)
-        if (r.startswith(("/private/var/folders/", "/private/tmp/"))
+        if (r.startswith(prefixes) and owned_dir(r)
                 and not (home + os.sep).startswith(r.rstrip(os.sep) + os.sep)):
             roots.append(r)
-    scratch = "/private/tmp/claude-%d" % os.getuid()
-    try:
-        st = os.lstat(scratch)
-    except OSError:
-        st = None
-    if st and stat.S_ISDIR(st.st_mode) and st.st_uid == os.getuid():
-        roots.append(scratch)
+    scratch = SCRATCH_ROOT_FMT % os.getuid()
+    if owned_dir(scratch) and owned_dir(os.path.realpath(scratch)):
+        roots.append(os.path.realpath(scratch))
     return roots
 
 
 def temporary_path(target):
     """True when the rm target is a literal absolute path that, symlinks
     resolved, lies strictly under a temporary root. A variable, a
-    substitution, a glob, a brace or a ~ is not literal."""
-    if not os.path.isabs(target) or "__SUBST__" in target or re.search(r"[$`*?\[\]{}~]", target):
+    substitution, a glob, a brace, a ~ or a zsh glob character (^ # ( ) !)
+    is not literal."""
+    if not os.path.isabs(target) or "__SUBST__" in target or re.search(r"[$`*?\[\]{}~^#()!]", target):
         return False
     path = os.path.realpath(target)
     return any(path.startswith(r + os.sep) for r in temporary_roots())
@@ -2068,6 +2105,9 @@ def decide(command, cwd):
     if res.rm_temp and res.not_rm:
         res.no("rm -r shares the line with another command, which could move or link its "
                "target before it runs (run the rm -r on its own)")
+    if res.rm_temp and re.search(r"[<>()]", command):
+        res.no("rm -r with < > ( or ) on the line, which zsh may read as a glob such as <->, "
+               "not as a redirect or subshell")
     res.judge_identity()
     if res.auto_merges and not (res.deny or res.unset or res.hijack):
         for form in res.auto_merges:
