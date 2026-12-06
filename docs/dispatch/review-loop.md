@@ -51,13 +51,14 @@ Friday installs (`.agents/docs/`, among them the Git safety boundary).
 The reviewer must be a fresh agent. It must not have written the change, and it
 must not inherit the author's conversation.
 
-- **A PR opened from Claude Code:** dispatch an `opus` subagent that is not a
-  fork, with the review brief in
+- **A PR opened from Claude Code:** dispatch a subagent on the `strong` tier
+  of [`model-routing.md`](./model-routing.md), not a fork, with the review
+  brief in
   [`prompt-templates.md`](./prompt-templates.md#5-review-a-fresh-verifier-never-the-author).
 - **A PR opened from Codex:** spawn a subagent with `fork_turns: "none"` and a
-  self-contained brief, or run `codex exec --ephemeral`, using the model
-  [`codex.md`](./codex.md) names for review. You can also ask the owner to have
-  Claude Code review it.
+  self-contained brief, or run `codex exec --ephemeral`, on Codex's `strong`
+  tier in [`model-routing.md`](./model-routing.md). You can also ask the owner
+  to have Claude Code review it.
 
 The reviewer is always the one named here. A Skill whose description claims
 review requests, such as `orchestration` ("Have Codex (or Claude) review this

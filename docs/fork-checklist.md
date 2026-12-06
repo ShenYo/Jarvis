@@ -60,11 +60,13 @@ nothing can merge.
 ## 3. Review the marked sections of `.agents/AGENTS.md`
 
 [`.agents/AGENTS.md`](../.agents/AGENTS.md) is linked as `~/.claude/CLAUDE.md`,
-so a fork would otherwise load the owner's taste as its own rules. Five sections
-carry a one-line marker. List them:
+so a fork would otherwise load the owner's taste as its own rules. Four sections
+carry a one-line marker, and the model table in
+[`docs/dispatch/model-routing.md`](./dispatch/model-routing.md) a fifth. List
+them:
 
 ```sh
-grep -n '<!-- \(PERSONAL\|MIXED\):' ~/.Jarvis/.agents/AGENTS.md
+grep -n '<!-- \(PERSONAL\|MIXED\):' ~/.Jarvis/.agents/AGENTS.md ~/.Jarvis/docs/dispatch/model-routing.md
 ```
 
 - `PERSONAL` is the owner's preference: reply language, the Traditional Chinese

@@ -1,32 +1,24 @@
 # Codex adapter
 
-> **中文摘要**：Codex 派工與協作：Commander 用 `gpt-6.1-sol`，Worker 用 `gpt-6-luna`。
+> **中文摘要**：Codex 派工與協作工具；各 role 的模型與 effort 見 `model-routing.md`，寫入的 child 各用一個 worktree。
 > 2026-11-04 已確認 `!` 的 GitHub API／SSH 為 agent 身分；外部終端機仍使用 owner 身分。
 > owner 已在 #53 以 ShenYo Approve agent 的 PR；本次另記錄 config 風險與 live guard 未攔截的結果。
 > 尚待驗證的項目見 [`codex-pending-action-items.md`](./codex-pending-action-items.md)。
 
 This adapter makes [`policy.md`](./policy.md) executable in Codex. The policy
 owns the roles, the brief, the report contract and escalation; this file only
-says which Codex model and tool carries each. What only Codex can still verify is
+says which Codex tool carries each; [`model-routing.md`](./model-routing.md)
+names the model and effort for each tier. What only Codex can still verify is
 listed in [`codex-pending-action-items.md`](./codex-pending-action-items.md).
 
 ## Role routing
 
-| Role | Codex model | Responsibility | Effort |
-| --- | --- | --- | --- |
-| Commander | `gpt-6.1-sol` | Root analysis, planning, architecture, integration, user communication | high; xhigh for genuine escalation |
-| Implementer | `gpt-6-luna` | Features, fixes, refactors and tests | medium; high for cross-file invariants |
-| Worker | `gpt-6-luna` | Search, exact mechanical edits, deterministic fresh checks | low; medium for bounded edits or checks |
-
-These are the owner's choice. Verified 2026-10-25 on this machine
-(codex-cli 0.164.0, ChatGPT sign-in): each answered a
-`codex exec -m <model>` run, and `~/.codex/models_cache.json` lists both. On
-codex-cli 0.153.4 both were refused for a ChatGPT account, so an older CLI is
-the first thing to check when an alias errors.
-
-The Commander is the interactive session, so its model is the `model` in
-`~/.codex/config.toml`, not this table; keep the two the same. Use only the
-aliases in this table; another alias needs the same check before it goes in.
+A Worker runs Codex's `fast` tier, an Implementer `default`, and a fresh
+verifier `strong`, with the models and efforts in
+[`model-routing.md`](./model-routing.md). The Commander is the interactive
+session, so its model is the `model` in `~/.codex/config.toml`; it prefers the
+`strong` model. An older CLI is the first thing to check when a model errors:
+on codex-cli 0.153.4 a ChatGPT account was refused models that 0.164.0 served.
 
 ## Native collaboration
 
@@ -42,14 +34,16 @@ aliases in this table; another alias needs the same check before it goes in.
   parent's model and effort and takes no override, so a child on another
   model or effort needs `"none"` and a self-contained brief. The tool accepts
   an override only on explicit instructions from the user, an applicable
-  `AGENTS.md` or a Skill; this table is that instruction.
+  `AGENTS.md` or a Skill; [`model-routing.md`](./model-routing.md) is that
+  instruction.
 - Four agents may be active at once, the root included, so the Commander runs
   at most three children.
 
-Root and children share one working directory. A child edits its named
-original files directly, and every agent sees the change at once. A
-discovered overlap means stop and report it: never race a concurrent edit,
-copy an implementation, or make a worktree by default.
+Root and children start in one working directory, so a child that writes
+files gets its own worktree
+([workspace ownership](./policy.md#workspace-ownership)): the Commander
+creates it, and the brief names its path and the child's editable paths in it.
+A child that finds it needs a path outside them stops and reports it.
 
 ## Dispatch and integration
 
@@ -57,10 +51,10 @@ copy an implementation, or make a worktree by default.
    each to an Implementer or a Worker.
 2. Implementers implement. Workers search, apply a proved mechanical pattern,
    or check a finished result.
-3. Children report under the policy's contract. The Commander integrates the
-   shared-workspace diff and reports to the user.
-4. Where fresh verification is required, use a Worker for deterministic checks
-   and an Implementer for behavioural or implementation review.
+3. Children report under the policy's contract. The Commander checks each
+   worktree's diff, integrates it and reports to the user.
+4. Where fresh verification is required, use a `strong`-tier child that did
+   not write the work.
 
 Children may run scoped checks and edit their assigned files. A child never
 commits, pushes, opens pull requests, writes to GitHub, deletes files or
@@ -75,11 +69,13 @@ Without native collaboration, keep the interactive session as Commander and
 use bounded headless runs:
 
 ```sh
-codex exec -m gpt-6-luna --sandbox workspace-write \
+codex exec -C <worktree> -m <model> --sandbox workspace-write \
   "Implement only the named files and acceptance criteria in this invocation."
-codex exec --ephemeral -m gpt-6-luna \
+codex exec --ephemeral -m <model> \
   "Read and verify only the named acceptance criteria in this invocation."
 ```
+
+Take `<model>` from the tier's row in [`model-routing.md`](./model-routing.md).
 
 Give `--sandbox workspace-write` only to a child that must edit files. The
 fallback keeps exclusive file ownership, the brief, the report contract and
