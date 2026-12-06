@@ -205,7 +205,7 @@ expand_path() { # ~ and ~/x only
   esac
 }
 mode_of() { stat -L -c %a "$1" 2>/dev/null || stat -L -f %Lp "$1" 2>/dev/null; }
-gitc() { env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git "$@"; }
+gitc() { env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_OBJECT_DIRECTORY -u GIT_ALTERNATE_OBJECT_DIRECTORIES -u GIT_NAMESPACE git "$@"; }
 norm_dir() { (cd -P "$1" 2>/dev/null && pwd -P) || printf '%s' "${1%/}"; }
 op_gh_dir() { printf '%s' "${XDG_CONFIG_HOME:-$HOME/.config}/gh"; }
 is_network() {
@@ -522,12 +522,15 @@ same_file() { # two expanded paths: equal as text, or the same file on disk
   [ "$1" = "$2" ] && return 0
   [ -e "$1" ] && [ -e "$2" ] && [ "$1" -ef "$2" ]
 }
-same_key() { # two expanded key paths: same file on disk, or same public key blob in <key>.pub
+same_key() { # two expanded key paths: same file, identical private key bytes, or same public key blob
   same_file "$1" "$2" && return 0
+  if [ -f "$1" ] && [ -r "$1" ] && [ -s "$1" ] && [ -f "$2" ] && [ -r "$2" ] && cmp -s "$1" "$2"; then
+    return 0
+  fi
   [ -f "$1.pub" ] && [ -r "$1.pub" ] && [ -f "$2.pub" ] && [ -r "$2.pub" ] || return 1
   local k1 k2
-  k1=$(awk 'NF >= 2 && $1 !~ /^#/ { print $2; exit }' "$1.pub" 2>/dev/null)
-  k2=$(awk 'NF >= 2 && $1 !~ /^#/ { print $2; exit }' "$2.pub" 2>/dev/null)
+  k1=$(awk '$1 !~ /^#/ { for (i = 1; i < NF; i++) if ($i ~ /^(ssh-|ecdsa-sha2-|sk-ssh-|sk-ecdsa-)/) { print $(i + 1); exit } }' "$1.pub" 2>/dev/null)
+  k2=$(awk '$1 !~ /^#/ { for (i = 1; i < NF; i++) if ($i ~ /^(ssh-|ecdsa-sha2-|sk-ssh-|sk-ecdsa-)/) { print $(i + 1); exit } }' "$2.pub" 2>/dev/null)
   [ -n "$k1" ] && [ "$k1" = "$k2" ]
 }
 host_tag() { (hostname -s 2>/dev/null || hostname 2>/dev/null || echo host) | head -n 1 | tr -c 'A-Za-z0-9_\n-' '_'; }
@@ -1973,15 +1976,21 @@ build_agy_want() {
       GIT_CONFIG_KEY_1: "credential.helper", GIT_CONFIG_VALUE_1: "",
       GIT_TERMINAL_PROMPT: "0", GIT_ASKPASS: "/usr/bin/false", SSH_ASKPASS: "/usr/bin/false"}')
   local ssh_cmd="ssh -F /dev/null -i $akey_path -o IdentitiesOnly=yes"
-  local agy_cfg_export=""
+  local agy_cfg_line
   if [ "$agy_home" != "$HOME/.gemini/config" ]; then
-    agy_cfg_export="export AGY_CONFIG_DIR=$(shq "$agy_home")
-"
+    agy_cfg_line="export AGY_CONFIG_DIR=$(shq "$agy_home")"
+  else
+    agy_cfg_line="unset AGY_CONFIG_DIR"
   fi
   awrapper_content=$(cat <<WRAP_HEAD
 #!/bin/bash -p
 # Managed by Jarvis apply-agent-identity.sh --agy; change it through that script.
 set -u
+
+if [ -n "\${JARVIS_AGY_WRAPPED:-}" ]; then
+  printf 'agy wrapper: recursive invocation detected (JARVIS_AGY_WRAPPED is already set)\\n' >&2
+  exit 126
+fi
 
 is_managed_wrapper() {
   local _l1="" _l2=""
@@ -2031,7 +2040,9 @@ export GIT_CONFIG_VALUE_1=''
 export GIT_TERMINAL_PROMPT='0'
 export GIT_ASKPASS='/usr/bin/false'
 export SSH_ASKPASS='/usr/bin/false'
-${agy_cfg_export}
+${agy_cfg_line}
+export JARVIS_AGY_WRAPPED='1'
+
 exec "\$real_agy" "\$@"
 WRAP_HEAD
   printf x)
@@ -2186,7 +2197,7 @@ do_apply_agy() {
     echo "apply-agent-identity: $agy_wrapper already carries the agent identity"
     return 0
   fi
-  local tmp_rec="" tmp_wrap="" wrote_rec=0
+  local tmp_rec="" tmp_wrap="" prev_rec="" had_prev_rec=0 wrote_rec=0
   if [ "$aplan_rec" != none ]; then
     mkdir -p "$agy_home" || die "cannot create $agy_home; nothing was written"
     tmp_rec=$(mktemp "$agy_record.XXXXXX") || die "cannot create a temporary file beside $agy_record; nothing was written"
@@ -2194,6 +2205,13 @@ do_apply_agy() {
 $tmp_rec"
     jq . <<<"$anew_record" >"$tmp_rec" || die "cannot write temporary record $tmp_rec; nothing was written"
     chmod 600 "$tmp_rec" || die "cannot set mode 600 on $tmp_rec; nothing was written"
+    if [ -e "$agy_record" ]; then
+      prev_rec=$(mktemp "$agy_record.prev.XXXXXX") || die "cannot create a backup of $agy_record; nothing was written"
+      tmpfiles="$tmpfiles
+$prev_rec"
+      cp -p "$agy_record" "$prev_rec" || die "cannot back up $agy_record; nothing was written"
+      had_prev_rec=1
+    fi
   fi
   if [ "$aplan_wrap" != none ]; then
     mkdir -p -m 700 "$(dirname "$agy_wrapper")" || die "cannot create $(dirname "$agy_wrapper"); nothing was written"
@@ -2203,19 +2221,31 @@ $tmp_wrap"
     printf '%s' "$awrapper_content" >"$tmp_wrap" || die "cannot write temporary wrapper $tmp_wrap; nothing was written"
     chmod 700 "$tmp_wrap" || die "cannot set mode 700 on $tmp_wrap; nothing was written"
   fi
-  # Record first, wrapper second, so a partial write never leaves an unrecorded wrapper.
+  # Record first, wrapper second; roll back the record if the wrapper move fails so the pair stays consistent.
   if [ -n "$tmp_rec" ]; then
     if ! mv "$tmp_rec" "$agy_record"; then
-      die "failed to move record to $agy_record; nothing was written ($agy_record and $agy_wrapper were not updated)"
+      die "failed to move record to $agy_record; nothing was changed and a rerun is safe"
     fi
     wrote_rec=1
   fi
   if [ -n "$tmp_wrap" ]; then
     if ! mv "$tmp_wrap" "$agy_wrapper"; then
       if [ "$wrote_rec" = 1 ]; then
-        die "failed to move wrapper to $agy_wrapper; $agy_record was written, but $agy_wrapper was not written"
+        if [ "$had_prev_rec" = 1 ]; then
+          if mv "$prev_rec" "$agy_record" 2>/dev/null; then
+            die "failed to move wrapper to $agy_wrapper; restored previous $agy_record, so nothing was changed and a rerun is safe"
+          else
+            die "failed to move wrapper to $agy_wrapper and could not restore previous $agy_record"
+          fi
+        else
+          if rm -f "$agy_record" 2>/dev/null && [ ! -e "$agy_record" ]; then
+            die "failed to move wrapper to $agy_wrapper; removed new $agy_record, so nothing was changed and a rerun is safe"
+          else
+            die "failed to move wrapper to $agy_wrapper and could not remove new $agy_record"
+          fi
+        fi
       else
-        die "failed to move wrapper to $agy_wrapper; $agy_wrapper was not written"
+        die "failed to move wrapper to $agy_wrapper; nothing was changed and a rerun is safe"
       fi
     fi
   fi
