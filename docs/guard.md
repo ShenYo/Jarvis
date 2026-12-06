@@ -76,7 +76,16 @@ mode the classifier is the layer for those, and it is not deterministic. It
 reads `python -c`, `node -e` and similar code only for directory-tree deletion
 and for strings that are themselves git, gh or rm commands. `git rm` asks,
 including `--cached`, and is refused with `-f`/`--force`; to take a file back
-out of the index without a prompt, use `git restore --staged <path>`. An
+out of the index without a prompt, use `git restore --staged <path>`.
+Where the hook cannot be sure what zsh will run, it refuses the whole
+command, whatever the command is: a `$'…'` string holding a `\u`, `\U`,
+`\x`, octal, `\c` or `\N` escape (zsh reads `$'-r\u66'` as `-rf`, with fewer
+digits than Python), one it cannot decode, and a `cd`, `pushd` or `popd`
+behind a wrapper other than `builtin`, `noglob`, `nocorrect`, `-` or `time`
+(`=cd`, `command cd`, `env cd`, `nice cd` and `nohup cd` do not move the
+shell). `$'…'` with `\n`, `\t`, `\\` or `\'` is still decoded. zsh's
+`repeat <n> cmd`, `coproc cmd` and the short form `if [[ … ]] cmd` (also
+`while`, `until`) are read as `cmd`. An
 `rm -r` the hook asks for is resolved when the hook runs, not when the
 approved command runs: another process (a background job from an earlier
 call, say), or another user on a shared host, that swaps a path component for
@@ -114,7 +123,7 @@ options at the first operand and deletes `./-foo` (`rm -rf -- <path>` still
 asks). The program has to be `rm`, `/bin/rm` or `/usr/bin/rm` itself, with no
 assignment (`PATH=…`, `BASH_ENV=…`) and no wrapper (`env`, `nice`, `nohup`,
 `command`, `exec`, `time`, the zsh precommand modifiers `nocorrect` and `-`,
-or the zsh `=rm` spelling, …) before it. Under `sudo` or `doas` it is refused:
+zsh's `repeat <n>` and `coproc`, or the zsh `=rm` spelling, …) before it. Under `sudo` or `doas` it is refused:
 another user can reach paths the guard could not resolve, and a sudo deletion
 is the owner's to run. An `rm -r` reached through `xargs` is always refused,
 because `xargs` adds targets at run time. So is an `rm -r` that shares the line with any command other than
@@ -134,9 +143,9 @@ targets that can never be a temporary root: a word starting with `~`,
 `--recursive…` word (`rm -f -r ~/x`); and `"~`, `"$HOME`, `${HOME` or
 `"/Users/` in the same places. Other spellings, such as `rm -vrf ~/x` or
 `rm -dr ~/x`, are left to the hook. Likewise `git rm -f…`, `-rf…`, `-fr…`,
-`--f…` and a later `-f…` or `--f…` word are denied there, and any `rm -r…`,
-`-R…`, `-fr…`, `-fR…` or `--recursive…`, first or later, after `nocorrect `,
-`- ` or `=`. A few of these rules also match a temporary path whose text holds
+`--f…` and a later `-f…` or `--f…` word are denied there, and after
+`nocorrect `, `- ` or `=`, an `rm` with a first `-r…`, `-R…`, `-fr…`, `-fR…`
+or `--recursive…`, or a later `-r…`, `-R…` or `--recursive…` word. A few of these rules also match a temporary path whose text holds
 ` .` or ` -f`, so such a command is refused where the hook alone would ask: for
 example `rm -r "$TMPDIR/notes .old"`, written out as a literal path, matches
 `rm -r* .*`.

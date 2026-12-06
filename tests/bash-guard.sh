@@ -206,7 +206,8 @@ probe deny 'env -S "HUSKY=0 git commit -m x"'
 probe ask 'env -i - git branch -D x'
 probe ask '2>/dev/null git branch -D x'
 probe ask "\$'git' branch -D x"
-probe ask "\$'\\x67it' branch -D x"
+# Round 4: a \x escape in $'…' denies the whole command (fail closed).
+probe deny "\$'\\x67it' branch -D x"
 probe ask "trap -- 'git branch -D x' EXIT"
 probe ask "$(printf 'cat <<%sEOF%s | bash\ngit branch -D x\nEOF' "'" "'")"
 probe deny 'echo "git push --force origin x" | sh'
@@ -1564,6 +1565,52 @@ TMPDIR="$tmpd" probe allow '=ls'
 # A root that group or others can write is not a root.
 wide="$root/wide"; mkdir -p "$wide"; chmod 777 "$wide"
 TMPDIR="$wide" probe deny "rm -r $wide/x"
+# Review round 4 of PR #131.
+# zsh reads \u, \U, \x and octal escapes with a varying number of digits ($'-r\u66' is -rf):
+# any such escape, or \c or \N, denies the whole command.
+TMPDIR="$tmpd" probe deny "rm \$'-r\\u66' ~/x"
+TMPDIR="$tmpd" probe deny "rm \$'-\\u72' ~/x"
+TMPDIR="$tmpd" probe deny "rm \$'--recursiv\\u65' ~/x"
+TMPDIR="$tmpd" probe deny "\$'gi\\u74' push --force"
+TMPDIR="$tmpd" probe deny "\$'\\u72m' -rf ~/x"
+TMPDIR="$tmpd" probe deny "git reset \$'--har\\u64'"
+TMPDIR="$tmpd" probe deny "git stash \$'dro\\u70'"
+TMPDIR="$tmpd" probe deny "find . \$'-delet\\u65'"
+TMPDIR="$tmpd" probe deny "git push origin \$'+mai\\u6e'"
+TMPDIR="$tmpd" probe deny "echo \$'\\x41'"
+TMPDIR="$tmpd" probe deny "ls \$'\\u41'"
+TMPDIR="$tmpd" probe deny "ls \$'\\101'"
+TMPDIR="$tmpd" probe deny "ls \$'\\U41'"
+TMPDIR="$tmpd" probe deny "ls \$'\\ca'"
+TMPDIR="$tmpd" probe deny "ls \$'\\N{LATIN SMALL LETTER A}'"
+TMPDIR="$tmpd" probe allow "printf \$'a\\tb\\n'"
+# cd behind =cmd, command, env, nice or nohup is not zsh's builtin: it does not move the shell.
+probe deny '=cd /; git yolo'
+probe deny '=pushd /; git yolo'
+probe deny 'command cd /; git yolo'
+probe deny 'env cd /; git yolo'
+probe deny 'nice cd /; git yolo'
+probe deny 'nohup cd /; git yolo'
+probe deny '=builtin cd /; git yolo'
+probe deny "=cd $feat; git push" "$onmain"
+probe ask "builtin cd $onmain; git push"
+probe ask "nocorrect cd $onmain; git push"
+# zsh complex commands: repeat N, coproc, and if/while/until [[ … ]] with no separator.
+TMPDIR="$tmpd" probe deny 'repeat 1 rm -rf ~/x'
+TMPDIR="$tmpd" probe deny 'repeat 2 git push --force'
+TMPDIR="$tmpd" probe deny 'coproc rm -rf ~/x'
+TMPDIR="$tmpd" probe deny 'coproc git reset --hard'
+TMPDIR="$tmpd" probe deny 'if [[ 1 ]] rm -rf ~/x'
+TMPDIR="$tmpd" probe deny 'while [[ 0 ]] rm -rf ~/x'
+TMPDIR="$tmpd" probe deny 'until [[ 1 ]] git push --force'
+TMPDIR="$tmpd" probe deny "repeat 1 rm -r $tmpd/keep"
+TMPDIR="$tmpd" probe allow 'repeat 3 ls'
+TMPDIR="$tmpd" probe allow 'coproc ls'
+# A root that its group can write is not a root either.
+for mode in 770 720; do
+  wm="$root/wide$mode"; mkdir -p "$wm"; chmod "$mode" "$wm"
+  TMPDIR="$wm" probe deny "rm -r $wm/x"
+done
 # The scratchpad root is fixed in the guard, so the suite loads the guard as a
 # module and points SCRATCH_ROOT_FMT at directories of its own.
 sp="$root/scratch"; mkdir -p "$sp"
@@ -1585,9 +1632,9 @@ def check(label, want, cmd):
     print(("ok   %-5s %s" % (want, label)) if got == want else
           ("FAIL want %s got %s: %s" % (want, got, label)))
 
-# An undecodable $'…' body (Python needs 4 hex digits after \u) yields no literal text.
+# An undecodable $'…' body (Python needs 4 hex digits after \u) yields no text at all.
 got = g.ansi_c("/x/\\u2e\\u2e/y")
-print("ok   ansi_c fails closed on \\u2e" if "__SUBST__" in got else "FAIL ansi_c returned %r for \\u2e" % got)
+print("ok   ansi_c fails closed on \\u2e" if got is None else "FAIL ansi_c returned %r for \\u2e" % got)
 os.environ["TMPDIR"] = "/"  # only the scratchpad can make a root
 os.mkdir(os.path.join(base, "real-%d" % uid))
 os.mkdir(os.path.join(base, "dir-99999"))

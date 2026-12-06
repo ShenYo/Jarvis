@@ -457,10 +457,11 @@ def cut_heredocs(text):
     return "\n".join(out), bodies
 
 
-def cut_substitutions(text, subs):
+def cut_substitutions(text, subs, problems):
     """Pull out $(...), `...`, <(...) and >(...); turn unquoted newlines
     into `;`. Each substitution becomes a placeholder word, and its text is
-    appended to `subs` to be analysed as a command of its own."""
+    appended to `subs` to be analysed as a command of its own. A $'...' the
+    guard cannot read as zsh does adds a reason to `problems`."""
     out = []
     i, n = 0, len(text)
     quote = None
@@ -485,7 +486,14 @@ def cut_substitutions(text, subs):
                 step = 2 if text[j] == "\\" and j + 1 < n else 1
                 raw.append(text[j:j + step])
                 j += step
-            out.append(shlex.quote(ansi_c("".join(raw))))
+            unsure = [r for r in raw if len(r) == 2 and r[0] == "\\" and r[1] in ANSI_C_UNSURE]
+            if unsure:
+                problems.append("$'...' holds the escape %s, which zsh decodes differently from "
+                                "the guard" % unsure[0])
+            decoded = ansi_c("".join(raw))
+            if decoded is None:
+                problems.append("the guard could not decode a $'...' string")
+            out.append(shlex.quote("".join(raw) if decoded is None else decoded))
             i = j + 1
             continue
         if quote is None and text.startswith('$"', i):
@@ -544,14 +552,20 @@ def cut_substitutions(text, subs):
     return "".join(out)
 
 
+# $'...' escapes zsh reads with a varying number of digits (\u2e is ".") or
+# that name a control character or character; the guard does not decode them.
+ANSI_C_UNSURE = "uUxcN01234567"
+
+
 def ansi_c(raw):
-    """Decode the body of a bash $'...' string the way bash would."""
+    """Decode the body of a bash $'...' string the way bash would; None when
+    it cannot be decoded."""
     try:
         import codecs
         return codecs.decode(raw.replace("\\'", "'").replace("\\e", "\\x1b"),
                              "unicode_escape")
     except Exception:
-        return "__SUBST__"  # undecodable (\u2e): no literal text, so no rm -r ask
+        return None
 
 
 SEPARATORS = {";", ";;", "&&", "||", "|", "|&", "&", "(", ")", "{", "}", "!"}
@@ -631,7 +645,10 @@ def analyze_text(text, ctx, res, depth=0, bodies=None):
                       lambda m: "__HEREDOC_%d__" % (int(m.group(1)) + base), text)
         bodies.extend(own)
     subs = []
-    text = cut_substitutions(text, subs)
+    problems = []
+    text = cut_substitutions(text, subs, problems)
+    for why in problems:
+        res.no(why)
     for sub in subs:
         analyze_text(sub, ctx.copy(), res, depth + 1, bodies)
     outer, prev = [], None
@@ -842,7 +859,15 @@ def unwrap(argv, res, seen=None):
 
 def analyze_argv(argv, ctx, res, depth, bodies, piped=()):
     wrappers = []
-    while argv and argv[0] in KEYWORDS:
+    while argv and (argv[0] in KEYWORDS or argv[0] in ("repeat", "coproc", "[[")):
+        if argv[0] == "[[":  # zsh: if [[ ... ]] cmd, with no separator
+            res.not_rm = True
+            argv = argv[argv.index("]]") + 1:] if "]]" in argv else []
+            continue
+        if argv[0] in ("repeat", "coproc"):  # zsh: repeat N cmd, coproc cmd
+            wrappers.append(argv[0])
+            argv = argv[2:] if argv[0] == "repeat" else argv[1:]
+            continue
         if argv[0] == "time":
             wrappers.append("time")
             argv = argv[1:]
@@ -866,6 +891,10 @@ def analyze_argv(argv, ctx, res, depth, bodies, piped=()):
     args = argv[1:]
 
     if name in ("cd", "pushd", "popd"):
+        if any(w not in CD_KEEPS_BUILTIN for w in wrappers):
+            res.no("%s behind %s may not change the shell's directory, so the guard cannot "
+                   "tell where the next command runs" % (name, wrappers[0]))
+            return
         follow_cd(name, [a for a in args if a not in ("-P", "-L", "-e", "-@")], ctx)
         return
     if name in SHELLS:
@@ -907,6 +936,10 @@ def analyze_argv(argv, ctx, res, depth, bodies, piped=()):
         analyze_rm(args, res, wrappers, argv[0])
     elif name == "find":
         analyze_find(args, ctx, res, depth, bodies)
+
+
+# Wrappers, and "=" for an assignment, after which cd is still zsh's builtin.
+CD_KEEPS_BUILTIN = ("builtin", "noglob", "nocorrect", "-", "time", "=")
 
 
 def follow_cd(name, args, ctx):
