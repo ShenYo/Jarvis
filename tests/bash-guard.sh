@@ -1533,6 +1533,37 @@ TMPDIR="$tmpd" probe deny "time -p rm -r $tmpd/keep"
 TMPDIR="$tmpd" probe allow 'time ls'
 # A bare assignment shares the line too.
 TMPDIR="$tmpd" probe deny "X=1; rm -r $tmpd/a"
+# Review round 3 of PR #131.
+# zsh decodes $'…' (\u2e is .) and keeps $"…" literal; a backslash may hide either.
+TMPDIR="$tmpd" probe deny "rm -r \$'$tmpd/keep/\\u2e\\u2e/\\u2e\\u2e/\\u2e\\u2e/\\u2e\\u2e/\\u2e\\u2e/\\u2e\\u2e/\\u2e\\u2e/\\u2e\\u2e/\\u2e\\u2e/\\u2e\\u2e/\\u2e\\u2e/\\u2e\\u2e/Users/nobody/x'"
+TMPDIR="$tmpd" probe deny "rm -r \$'$tmpd/keep'"
+TMPDIR="$tmpd" probe deny "rm -r \$\"$tmpd/keep\""
+TMPDIR="$tmpd" probe deny "rm -r $tmpd/a\\ b"
+TMPDIR="$tmpd" probe deny "rm -r \"$tmpd/keep\\x\""
+# macOS rm stops reading options at the first operand: a later -x word is one more target.
+TMPDIR="$tmpd" probe deny "rm -r $tmpd/keep -foo"
+TMPDIR="$tmpd" probe deny "rm -r $tmpd/keep --"
+TMPDIR="$tmpd" probe deny "rm -r $tmpd/keep -f"
+TMPDIR="$tmpd" probe ask "rm -rf -- $tmpd/keep"
+# zsh passes a mid-line ! { } to rm as words.
+TMPDIR="$tmpd" probe deny "rm -r $tmpd/keep ! rm"
+TMPDIR="$tmpd" probe deny "rm -r $tmpd/keep { x"
+TMPDIR="$tmpd" probe deny "rm -r $tmpd/keep }"
+TMPDIR="$tmpd" probe deny "{ rm -r $tmpd/a; }"
+# zsh precommand modifiers and =cmd do not hide the command.
+TMPDIR="$tmpd" probe deny 'nocorrect rm -rf /'
+TMPDIR="$tmpd" probe deny 'nocorrect rm -rf ~/x'
+TMPDIR="$tmpd" probe deny '- rm -rf ~/x'
+TMPDIR="$tmpd" probe deny 'nocorrect git push --force'
+TMPDIR="$tmpd" probe deny 'setopt equals; =rm -rf ~/x'
+TMPDIR="$tmpd" probe deny '=rm -rf ~/x'
+TMPDIR="$tmpd" probe deny "nocorrect rm -r $tmpd/keep"
+TMPDIR="$tmpd" probe deny "=rm -r $tmpd/keep"
+TMPDIR="$tmpd" probe allow 'nocorrect ls'
+TMPDIR="$tmpd" probe allow '=ls'
+# A root that group or others can write is not a root.
+wide="$root/wide"; mkdir -p "$wide"; chmod 777 "$wide"
+TMPDIR="$wide" probe deny "rm -r $wide/x"
 # The scratchpad root is fixed in the guard, so the suite loads the guard as a
 # module and points SCRATCH_ROOT_FMT at directories of its own.
 sp="$root/scratch"; mkdir -p "$sp"
@@ -1554,6 +1585,9 @@ def check(label, want, cmd):
     print(("ok   %-5s %s" % (want, label)) if got == want else
           ("FAIL want %s got %s: %s" % (want, got, label)))
 
+# An undecodable $'…' body (Python needs 4 hex digits after \u) yields no literal text.
+got = g.ansi_c("/x/\\u2e\\u2e/y")
+print("ok   ansi_c fails closed on \\u2e" if "__SUBST__" in got else "FAIL ansi_c returned %r for \\u2e" % got)
 os.environ["TMPDIR"] = "/"  # only the scratchpad can make a root
 os.mkdir(os.path.join(base, "real-%d" % uid))
 os.mkdir(os.path.join(base, "dir-99999"))

@@ -551,7 +551,7 @@ def ansi_c(raw):
         return codecs.decode(raw.replace("\\'", "'").replace("\\e", "\\x1b"),
                              "unicode_escape")
     except Exception:
-        return raw
+        return "__SUBST__"  # undecodable (\u2e): no literal text, so no rm -r ask
 
 
 SEPARATORS = {";", ";;", "&&", "||", "|", "|&", "&", "(", ")", "{", "}", "!"}
@@ -732,6 +732,7 @@ def plain_args(argv):
 WRAPPERS = {
     "command": ("", ()), "builtin": ("", ()), "nohup": ("", ()),
     "noglob": ("", ()), "time": ("", ()),
+    "nocorrect": ("", ()), "-": ("", ()),  # zsh precommand modifiers
     "exec": ("a", ()),
     "sudo": ("ugCDhprtUTR", ("--user", "--group", "--close-from", "--chdir", "--host",
                              "--prompt", "--role", "--type", "--other-user",
@@ -818,6 +819,11 @@ def unwrap(argv, res, seen=None):
             if seen is not None:
                 seen.append("=")  # an assignment before the command
             argv = argv[1:]
+            continue
+        if argv[0].startswith("=") and len(argv[0]) > 1:
+            if seen is not None:
+                seen.append("=cmd")  # zsh EQUALS: =rm runs the rm found on PATH
+            argv = [argv[0][1:]] + argv[1:]
             continue
         name = os.path.basename(argv[0])
         if name not in WRAPPERS:
@@ -2020,6 +2026,9 @@ def analyze_rm(args, res, wrappers=(), program="rm"):
         elif wrappers or program not in REAL_RM:
             res.no("rm -r with an assignment, a wrapper or a program other than rm, /bin/rm or "
                    "/usr/bin/rm before it may not run the real rm")
+        elif option_after_target(args):
+            res.no("rm -r with a word starting with - after a target, which macOS rm reads as "
+                   "another target in the working directory")
         elif o.pos and all(temporary_path(t) for t in o.pos):
             res.undoable("rm -r deletes a directory tree under the temporary directory")
             res.rm_temp = True
@@ -2034,12 +2043,26 @@ SCRATCH_ROOT_FMT = "/private/tmp/claude-%d"
 
 
 def owned_dir(path):
-    """A real directory, not a symlink, owned by this user."""
+    """A real directory, not a symlink, owned by this user, that neither
+    group nor others can write."""
     try:
         st = os.lstat(path)
     except OSError:
         return False
-    return stat.S_ISDIR(st.st_mode) and st.st_uid == os.getuid()
+    return (stat.S_ISDIR(st.st_mode) and st.st_uid == os.getuid()
+            and st.st_mode & 0o022 == 0)  # neither group nor others may write
+
+
+def option_after_target(args):
+    """True when a word starting with - follows the first operand. getopt(3),
+    which macOS rm uses, stops at the first non-option, so such a word is one
+    more operand, relative to the working directory."""
+    k = 0
+    while k < len(args) and args[k].startswith("-") and args[k] != "-":
+        k += 1
+        if args[k - 1] == "--":
+            break
+    return any(a.startswith("-") for a in args[k + 1:])
 
 
 def temporary_roots():
@@ -2105,9 +2128,9 @@ def decide(command, cwd):
     if res.rm_temp and res.not_rm:
         res.no("rm -r shares the line with another command, which could move or link its "
                "target before it runs (run the rm -r on its own)")
-    if res.rm_temp and re.search(r"[<>()]", command):
-        res.no("rm -r with < > ( or ) on the line, which zsh may read as a glob such as <->, "
-               "not as a redirect or subshell")
+    if res.rm_temp and re.search(r"[<>()!{}\\]|\$'|\$\"", command):
+        res.no("rm -r with < > ( ) ! { } \\ $' or $\" on the line, which zsh may read "
+               "differently from the guard (a <-> glob, a literal !, a \\u escape)")
     res.judge_identity()
     if res.auto_merges and not (res.deny or res.unset or res.hijack):
         for form in res.auto_merges:

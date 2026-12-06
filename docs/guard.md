@@ -79,8 +79,8 @@ including `--cached`, and is refused with `-f`/`--force`; to take a file back
 out of the index without a prompt, use `git restore --staged <path>`. An
 `rm -r` the hook asks for is resolved when the hook runs, not when the
 approved command runs: another process (a background job from an earlier
-call, say) that swaps a path component for a link in between can still
-redirect it.
+call, say), or another user on a shared host, that swaps a path component for
+a link in between can still redirect it.
 
 ### Recoverable deletions ask
 
@@ -102,13 +102,19 @@ the owner then answers the prompt. `--d`/`--de` for `--delete` asks as well.
 every target is a literal absolute path that, with symlinks resolved, lies
 strictly under `$TMPDIR` or the Claude Code scratchpad
 (`/private/tmp/claude-<uid>/`). A relative path, `~`, a variable, a
-substitution, a glob or a brace, a zsh glob character (`^`, `#`, `(`, `)`,
-`!`), any `<` or `>` on the line (zsh reads `<->` as a numeric glob), a path
-that resolves outside those roots (`$TMPDIR/../x`, or a symlink under
-`$TMPDIR` pointing elsewhere), the root itself, or an `rm -r` with no target is
-refused. The program has to be `rm`, `/bin/rm` or `/usr/bin/rm` itself, with
-no assignment (`PATH=…`, `BASH_ENV=…`) and no wrapper (`env`, `nice`, `nohup`,
-`command`, `exec`, `time`, …) before it. Under `sudo` or `doas` it is refused:
+substitution, a glob or a brace, a zsh glob character in a target (`^`, `#`,
+`(`, `)`, `!`), a path that resolves outside those roots (`$TMPDIR/../x`, or a
+symlink under `$TMPDIR` pointing elsewhere), the root itself, or an `rm -r`
+with no target is refused. So is any of `<`, `>`, `(`, `)`, `!`, `{`, `}`, a
+backslash, `$'` or `$"` anywhere on the line, comments and subshells included:
+zsh reads `<->` as a numeric glob, passes a mid-line `!`, `{` or `}` to `rm` as
+a word, decodes `$'\u2e'` as `.`, and keeps `$"…"` literal. So is a word
+starting with `-` after the first target, because macOS `rm` stops reading
+options at the first operand and deletes `./-foo` (`rm -rf -- <path>` still
+asks). The program has to be `rm`, `/bin/rm` or `/usr/bin/rm` itself, with no
+assignment (`PATH=…`, `BASH_ENV=…`) and no wrapper (`env`, `nice`, `nohup`,
+`command`, `exec`, `time`, the zsh precommand modifiers `nocorrect` and `-`,
+or the zsh `=rm` spelling, …) before it. Under `sudo` or `doas` it is refused:
 another user can reach paths the guard could not resolve, and a sudo deletion
 is the owner's to run. An `rm -r` reached through `xargs` is always refused,
 because `xargs` adds targets at run time. So is an `rm -r` that shares the line with any command other than
@@ -117,7 +123,8 @@ could link or move the target after the guard resolved it; `rm -r $T/a && rm
 -r $T/b` still asks. `$TMPDIR` counts only when it resolves to a real
 directory owned by this user, under `/private/var/folders/` or `/private/tmp/`
 (or `/tmp/` off macOS), that does not hold the home directory; the scratchpad
-only when it is a real directory, not a symlink, owned by this user.
+only when it is a real directory, not a symlink, owned by this user. Neither
+counts when group or others can write it.
 
 If the hook is not running at all, the text rules are the only layer, and the
 recursive `rm` rules there ask. So `permissions.deny` also names the `rm -r`
@@ -127,7 +134,12 @@ targets that can never be a temporary root: a word starting with `~`,
 `--recursive…` word (`rm -f -r ~/x`); and `"~`, `"$HOME`, `${HOME` or
 `"/Users/` in the same places. Other spellings, such as `rm -vrf ~/x` or
 `rm -dr ~/x`, are left to the hook. Likewise `git rm -f…`, `-rf…`, `-fr…`,
-`--f…` and a later `-f…` or `--f…` word are denied there.
+`--f…` and a later `-f…` or `--f…` word are denied there, and any `rm -r…`,
+`-R…`, `-fr…`, `-fR…` or `--recursive…`, first or later, after `nocorrect `,
+`- ` or `=`. A few of these rules also match a temporary path whose text holds
+` .` or ` -f`, so such a command is refused where the hook alone would ask: for
+example `rm -r "$TMPDIR/notes .old"`, written out as a literal path, matches
+`rm -r* .*`.
 
 Everything else stays refused: force push and rewriting pushed history,
 `reset --hard`, `git clean`, `stash drop`/`clear`, discarding changes with

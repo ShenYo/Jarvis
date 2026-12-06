@@ -185,8 +185,10 @@ outside any repository.
 
 A deletion Git or a backup can undo — a local branch or tag, a worktree
 without `--force`, `git rm` without `-f`/`--force`, a remote, `rm -r` alone
-on the line, with no wrapper before it, of literal absolute paths strictly
-under `$TMPDIR` or the Claude Code scratchpad — the agent may run in Claude
+on the line, run as `rm`, `/bin/rm` or `/usr/bin/rm` with no assignment or
+wrapper before it, with none of `< > ( ) ! { } \ $' $"` on the line and no
+`-` word after a target, of literal absolute paths strictly under `$TMPDIR`
+or the Claude Code scratchpad — the agent may run in Claude
 Code once the user allows it in the permission prompt. Run the same check
 first, and before the call state the intent, why it is needed, what the check
 found, and anything to watch for. A worktree's ignored files go with it and
