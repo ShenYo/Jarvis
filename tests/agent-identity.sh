@@ -2891,6 +2891,8 @@ if [ "$(id -u)" != 0 ]; then
   chmod 700 "$agy_dir/bin"
   check "agy apply: read-only wrapper dir exits non-zero and does not say wrote" bash -c "test '$rc' != 0 && ! grep -q 'wrote' '$dir/out' && test ! -e '$awrap'"
 fi
+no_prev_rec() { ! find "$agy_dir" -maxdepth 1 -name 'agent-identity.applied.json.prev.*' 2>/dev/null | grep -q .; }
+DET=("$det_py" -I "$root/detach.py" 20)
 asandbox
 mkdir -p "$dir/shim-mv"; real_mv=$(PATH="$orig_path" command -v mv)
 cat >"$dir/shim-mv/mv" <<EOF
@@ -2902,6 +2904,7 @@ EOF
 chmod +x "$dir/shim-mv/mv"
 TEST_PATH="$dir/shim-mv:$root/bin:$PATH" arun; rc=$?
 check "agy apply: first-apply wrapper mv failure rolls back new record and exits non-zero" bash -c "test '$rc' != 0 && ! grep -q 'apply-agent-identity: wrote' '$dir/out' && grep -q 'nothing was changed and a rerun is safe' '$dir/out' && test ! -e '$arec' && test ! -e '$awrap'"
+check "agy apply: first-apply wrapper mv failure leaves no .prev.* file" no_prev_rec
 # re-apply after config change with wrapper mv failing: restores previous record, no CONFLICT, plain rerun succeeds
 asandbox
 arun
@@ -2916,10 +2919,12 @@ EOF
 chmod +x "$dir/shim-mv-re/mv"
 TEST_PATH="$dir/shim-mv-re:$root/bin:$PATH" arun; rc=$?
 check "agy re-apply: wrapper mv failure restores previous record and exits non-zero" bash -c "test '$rc' != 0 && ! grep -q 'apply-agent-identity: wrote' '$dir/out' && grep -q 'nothing was changed and a rerun is safe' '$dir/out'"
+check "agy re-apply: wrapper mv failure leaves no .prev.* file" no_prev_rec
 arun --check; rc=$?
 check "agy re-apply after rollback: --check exits 0 with no CONFLICT" bash -c "test '$rc' = 0 && ! grep -q 'CONFLICT' '$dir/out'"
 arun; rc=$?
 check "agy re-apply after rollback: plain rerun succeeds and updates author" bash -c "test '$rc' = 0 && jq -e '.env.GIT_AUTHOR_NAME == \"agy-two\"' '$arec' >/dev/null && grep -q \"GIT_AUTHOR_NAME='agy-two'\" '$awrap'"
+check "agy re-apply: successful re-apply leaves no .prev.* file (R4)" no_prev_rec
 # record mv failure (M9): exits non-zero and leaves neither record nor wrapper written
 asandbox
 mkdir -p "$dir/shim-mv-rec"
@@ -2932,6 +2937,62 @@ EOF
 chmod +x "$dir/shim-mv-rec/mv"
 TEST_PATH="$dir/shim-mv-rec:$root/bin:$PATH" arun; rc=$?
 check "agy apply: record mv failure exits non-zero and writes nothing (M9)" bash -c "test '$rc' != 0 && ! grep -q 'apply-agent-identity: wrote' '$dir/out' && grep -q 'nothing was changed and a rerun is safe' '$dir/out' && test ! -e '$arec' && test ! -e '$awrap'"
+check "agy apply: record mv failure leaves no .prev.* file" no_prev_rec
+# failing wrapper mv + failing restore mv: keeps .prev.* backup and names it with mv command
+asandbox
+arun
+cfg_append 'agy_author_name=agy-two'
+mkdir -p "$dir/shim-mv-both"
+cat >"$dir/shim-mv-both/mv" <<EOF
+#!/bin/sh
+for a in "\$@"; do last=\$a; done
+if [ "\$last" = "$awrap" ]; then exit 1; fi
+if [ "\$last" = "$arec" ]; then
+  if [ -f "$dir/mv-rec-done" ]; then exit 1; fi
+  : >"$dir/mv-rec-done"
+fi
+exec "$real_mv" "\$@"
+EOF
+chmod +x "$dir/shim-mv-both/mv"
+TEST_PATH="$dir/shim-mv-both:$root/bin:$PATH" arun; rc=$?
+prev_kept=$(find "$agy_dir" -maxdepth 1 -name 'agent-identity.applied.json.prev.*' 2>/dev/null | head -n 1)
+check "agy re-apply: double mv failure keeps .prev.* backup and names it with restore mv command" bash -c "test '$rc' != 0 && test -n '$prev_kept' && test -f '$prev_kept' && grep -qF '$prev_kept' '$dir/out' && grep -q 'mv ' '$dir/out'"
+# TERM sent between record mv and wrapper mv: trap '' INT TERM protects rollback so record and wrapper stay consistent
+asandbox
+arun
+cfg_append 'agy_author_name=agy-two'
+mkdir -p "$dir/shim-mv-term"
+cat >"$dir/shim-mv-term/mv" <<EOF
+#!/bin/sh
+for a in "\$@"; do last=\$a; done
+if [ "\$last" = "$awrap" ]; then
+  printf '%s\n' "\$PPID" >"$dir/mv-held"
+  i=0
+  while [ ! -f "$dir/mv-release" ] && [ "\$i" -lt 200 ]; do
+    sleep 0.05
+    i=\$((i + 1))
+  done
+  exit 1
+fi
+exec "$real_mv" "\$@"
+EOF
+chmod +x "$dir/shim-mv-term/mv"
+TEST_PATH="$dir/shim-mv-term:$root/bin:$PATH" arun &
+bg_pid=$!
+i=0
+while [ ! -s "$dir/mv-held" ] && [ "$i" -lt 200 ]; do
+  sleep 0.05
+  i=$((i + 1))
+done
+apply_pid=$(cat "$dir/mv-held" 2>/dev/null || true)
+[ -z "$apply_pid" ] || kill -TERM "$apply_pid" 2>/dev/null || true
+sleep 0.2
+: >"$dir/mv-release"
+wait "$bg_pid" 2>/dev/null || true
+arun --check; chk_rc=$?
+check "agy re-apply: TERM during moves still rolls back so record and wrapper agree (no CONFLICT)" bash -c "test -n '$apply_pid' && test '$chk_rc' = 0 && ! grep -q 'CONFLICT' '$dir/out'"
+check "agy re-apply: TERM rollback leaves no .prev.* file" no_prev_rec
+DET=()
 
 # do_unapply_agy: read-only wrapper dir keeps record and exits 1
 if [ "$(id -u)" != 0 ]; then

@@ -2221,9 +2221,17 @@ $tmp_wrap"
     printf '%s' "$awrapper_content" >"$tmp_wrap" || die "cannot write temporary wrapper $tmp_wrap; nothing was written"
     chmod 700 "$tmp_wrap" || die "cannot set mode 700 on $tmp_wrap; nothing was written"
   fi
-  # Record first, wrapper second; roll back the record if the wrapper move fails so the pair stays consistent.
+  # Record first, wrapper second; ignore INT/TERM across the moves and rollback so the pair stays consistent.
+  local prev_int prev_term
+  prev_int=$(trap -p INT); prev_term=$(trap -p TERM)
+  restore_agy_traps() {
+    if [ -n "$prev_int" ]; then eval "$prev_int"; else trap - INT; fi
+    if [ -n "$prev_term" ]; then eval "$prev_term"; else trap - TERM; fi
+  }
+  trap '' INT TERM
   if [ -n "$tmp_rec" ]; then
     if ! mv "$tmp_rec" "$agy_record"; then
+      restore_agy_traps
       die "failed to move record to $agy_record; nothing was changed and a rerun is safe"
     fi
     wrote_rec=1
@@ -2233,22 +2241,34 @@ $tmp_wrap"
       if [ "$wrote_rec" = 1 ]; then
         if [ "$had_prev_rec" = 1 ]; then
           if mv "$prev_rec" "$agy_record" 2>/dev/null; then
+            restore_agy_traps
             die "failed to move wrapper to $agy_wrapper; restored previous $agy_record, so nothing was changed and a rerun is safe"
           else
-            die "failed to move wrapper to $agy_wrapper and could not restore previous $agy_record"
+            local kept="" f
+            while IFS= read -r f; do
+              [ "$f" = "$prev_rec" ] || kept="$kept
+$f"
+            done <<<"$tmpfiles"
+            tmpfiles="$kept"
+            restore_agy_traps
+            die "failed to move wrapper to $agy_wrapper and could not restore previous $agy_record; backup kept at $prev_rec — restore it with: mv $(q "$prev_rec") $(q "$agy_record")"
           fi
         else
           if rm -f "$agy_record" 2>/dev/null && [ ! -e "$agy_record" ]; then
+            restore_agy_traps
             die "failed to move wrapper to $agy_wrapper; removed new $agy_record, so nothing was changed and a rerun is safe"
           else
+            restore_agy_traps
             die "failed to move wrapper to $agy_wrapper and could not remove new $agy_record"
           fi
         fi
       else
+        restore_agy_traps
         die "failed to move wrapper to $agy_wrapper; nothing was changed and a rerun is safe"
       fi
     fi
   fi
+  restore_agy_traps
   echo "apply-agent-identity: wrote $agy_wrapper (mode 700) and $agy_record (mode 600)"
   echo "apply-agent-identity: prepend $(dirname "$agy_wrapper") to PATH in your shell rc (this script never edits rc files), or invoke $agy_wrapper directly."
   echo "apply-agent-identity: Antigravity IDE stays on the owner's identity."
