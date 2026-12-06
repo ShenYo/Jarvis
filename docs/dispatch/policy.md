@@ -95,7 +95,7 @@ and `git branch -D <branch>` for the assignee, and the owner runs them.
 - The Commander cannot solve it either: ask the user whether to use the
   [`escalation` tier](./model-routing.md#1-tiers); never dispatch it unasked.
 - Once a hard case yields an exact pattern, hand the repetition back to a
-  Worker; a solved pattern does not need a costlier role.
+  Worker, on the tier its task gets.
 
 A repository's own rules may add escalation triggers or stop-and-ask
 conditions; follow them as well.

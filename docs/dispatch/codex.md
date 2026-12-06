@@ -1,6 +1,6 @@
 # Codex adapter
 
-> **中文摘要**：Codex 派工與協作工具；各 role 的模型與 effort 見 `model-routing.md`，寫入的 child 各用一個 worktree。
+> **中文摘要**：Codex 派工與協作工具；各 tier 的模型與 effort 見 `model-routing.md`。native child 只讀，寫入的 child 以 `codex exec` 在自己的 worktree 執行。
 > 2026-11-04 已確認 `!` 的 GitHub API／SSH 為 agent 身分；外部終端機仍使用 owner 身分。
 > owner 已在 #53 以 ShenYo Approve agent 的 PR；本次另記錄 config 風險與 live guard 未攔截的結果。
 > 尚待驗證的項目見 [`codex-pending-action-items.md`](./codex-pending-action-items.md)。
@@ -14,9 +14,9 @@ listed in [`codex-pending-action-items.md`](./codex-pending-action-items.md).
 ## Role routing
 
 Each child gets the tier of its task, and that tier's Codex model and
-effort, from [`model-routing.md`](./model-routing.md). The Commander is the interactive
-session, so its model is the `model` in `~/.codex/config.toml`; it prefers the
-`strong` model. An older CLI is the first thing to check when a model errors:
+effort, from [`model-routing.md`](./model-routing.md). The Commander is the
+interactive session, so its model is the `model` in `~/.codex/config.toml`;
+it prefers the `strong` model. An older CLI is the first thing to check when a model errors:
 on codex-cli 0.153.4 a ChatGPT account was refused models that 0.164.0 served.
 
 ## Native collaboration
@@ -42,21 +42,24 @@ Root and children start in one working directory, and nothing confines a
 native child's edits to another directory. So native children only read; a
 writer gets its own worktree
 ([workspace ownership](./policy.md#workspace-ownership)) and runs as
-`codex exec -C <worktree> --sandbox workspace-write` ([CLI fallback](#cli-fallback)),
-which roots its sandbox there.
+`codex exec -C <worktree> --sandbox workspace-write`
+([CLI fallback](#cli-fallback)), which roots its sandbox there.
 
 ## Dispatch and integration
 
 1. The Commander splits the task into independent file scopes and assigns
    each to an Implementer or a Worker.
-2. Implementers implement. Workers search, apply a proved mechanical pattern,
-   or check a finished result.
+2. Children that write (Implementers, and Workers applying a proved
+   mechanical pattern) run through `codex exec` in their own worktree, as in
+   the [CLI fallback](#cli-fallback). Native children only read: search, or
+   check a finished result.
 3. Children report under the policy's contract. The Commander checks each
-   worktree's diff, integrates it and reports to the user.
+   writer's worktree diff, integrates it and reports to the user.
 4. Where fresh verification is required, use a child that did not write the
    work, on the tier its task gets.
 
-Children may run scoped checks and edit their assigned files. A child never
+Children may run scoped checks, and a `codex exec` writer may edit its
+assigned files in its worktree. A child never
 commits, pushes, opens pull requests, writes to GitHub, deletes files or
 changes other external state
 ([workspace ownership](./policy.md#workspace-ownership)); the Commander does
@@ -65,17 +68,20 @@ Git rules, or [`~/.Jarvis/docs/git.md`](../git.md) where it has none.
 
 ## CLI fallback
 
-Without native collaboration, keep the interactive session as Commander and
+Every writing child runs this way, and so does every child when native
+collaboration is unavailable: keep the interactive session as Commander and
 use bounded headless runs:
 
 ```sh
-codex exec -C <worktree> -m <model> --sandbox workspace-write \
+codex exec -C <worktree> -m <model> -c model_reasoning_effort=<effort> \
+  --sandbox workspace-write \
   "Implement only the named files and acceptance criteria in this invocation."
-codex exec --ephemeral -m <model> \
+codex exec --ephemeral -m <model> -c model_reasoning_effort=<effort> \
   "Read and verify only the named acceptance criteria in this invocation."
 ```
 
-Take `<model>` from the tier's row in [`model-routing.md`](./model-routing.md).
+Take `<model>` and `<effort>` from the tier's row in
+[`model-routing.md`](./model-routing.md).
 
 Give `--sandbox workspace-write` only to a child that must edit files. The
 fallback keeps exclusive file ownership, the brief, the report contract and

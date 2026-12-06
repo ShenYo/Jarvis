@@ -55,9 +55,10 @@ ID is what that CLI's model flag accepts.
    Fable ("hardest projects", four times Sol's price). Codex is not the main
    agent. **TODO** (owner to re-check): the IDs marked TODO in the table.
    Of the table's IDs, the owner's unpaid ChatGPT account answers only
-   `gpt-6-luna`, so the others could not be confirmed: `codex debug models` does not list them, and
-   `codex exec -m` refuses them as "not supported when using Codex with a
-   ChatGPT account", which does not say whether they exist. Also each tier's
+   `gpt-6-luna`, so the others could not be confirmed: `codex debug models`
+   does not list them, and `codex exec -m` refuses them as "not supported
+   when using Codex with a ChatGPT account", which does not say whether they
+   exist. Also each tier's
    effort.
 4. The **Commander or Planner** prefers its CLI's `strong` model. That is the
    owner's CLI setting (`~/.claude/settings.json`, `~/.codex/config.toml`,
@@ -89,8 +90,8 @@ one tier up from `fast`; the rest of escalation is in
 On a rate-limit error, retry once one tier down on the same vendor (`strong`
 work never drops to `fast`), then stop and record the work as stuck in the
 task's handoff. `fast` work and review and verification never step down:
-they wait, or stop and are recorded the same way. Moving work to another vendor needs the user,
-as above.
+they wait, or stop and are recorded the same way. Moving work to another
+vendor needs the user, as above.
 
 **TODO**: quota-driven dispatch, such as handing all implementation out at
 70% of the Commander's 5-hour usage and stopping at 90%, needs a hook that
