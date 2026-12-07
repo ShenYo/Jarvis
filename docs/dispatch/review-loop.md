@@ -2,7 +2,7 @@
 
 > **中文摘要**：coding agent 開出 PR，或 owner 要求 review 時，先派一個沒參與實作、也沒繼承作者對話的 fresh reviewer agent 做初步 review。結果以機器帳號留成 PR comment，從不 Approve，也絕不以 owner 的帳號張貼。
 >
-> finding 分 blocker、concern、nit 三級；某一輪沒有 blocker 就提早結束，最多 3 輪，round 2 起只看上一輪的 blocker、回覆與新的 diff。第 3 輪仍有 blocker 就問 owner 是否再跑一輪。這套流程是最低要求：repository 自己的規則可以再多要求，但不能取消它。
+> finding 分 blocker、concern、nit 三級，bot 的 finding 也照同樣三級分類；只有 blocker 擋共識，concern 須修或說明不修。某一輪沒有 blocker 就提早結束，最多 3 輪，round 2 起只看上一輪的 blocker、之後修掉的 bot blocker、回覆與新的 diff。第 3 輪仍有 blocker 就問 owner 是否再跑一輪。這套流程是最低要求：repository 自己的規則可以再多要求，但不能取消它。
 
 This loop runs when an agent opens a pull request, and when the owner asks an
 agent to review one ("review #N"). It applies in every repository, in Claude
@@ -65,8 +65,9 @@ and report back" means an Orca worker), does not apply to this loop.
 
 In round 1 the reviewer gets the PR, its description and the issue, and nothing
 of the author's reasoning, and reviews the whole PR. From round 2 on it reviews
-only the previous round's blockers, the author's replies to them, as claims to
-check, not as evidence, and the diff of the commits pushed since that round. A
+only the previous round's blockers and any bot blocker fixed since, the
+author's replies to them, as claims to check, not as evidence, and the diff of
+the commits pushed since that round. A
 defect it finds in that diff is a finding like any other.
 
 The reviewer never writes to the shared working tree. It runs tests, mutants
@@ -94,7 +95,7 @@ The verdict is `NEEDS WORK` when the report has a blocker, and `NO BLOCKERS`
 otherwise. The report looks like this:
 
 ```markdown
-**Reviewer: fresh <runtime and model> (did not write this change)**: round <n> of 3
+**Reviewer: fresh <runtime and model> (did not write this change)**: round <n> of 3 | round <n> (asked by the owner)
 
 Verdict: NO BLOCKERS | NEEDS WORK
 
@@ -123,19 +124,18 @@ has ended ([How it ends](#how-it-ends)).
 
 Findings from other review bots, such as Sourcery, get one of the same three
 severities, which the coding agent gives them by the definitions above,
-whatever the bot's own label. Answer each blocker and concern in its review
-thread as above, and a nit in one line. A bot's blocker does not start a round
-by itself: if another round follows, its fix is in that round's diff; if not,
-list its fix commit under "Fixed after the last round, not re-reviewed" in the
-"Ready" comment. If you decline a bot's blocker, do not resolve the thread:
-mention the owner (`@<owner>`) for their decision, list it under "Open
-disagreements" in the "Ready" comment, and do not arm auto-merge until the
-owner decides.
+whatever the bot's own label, and answered in their review threads as above.
+A bot's blocker does not start a round by itself: if another round follows,
+that round checks its fix; if not, the fix is a commit after the last round
+([How it ends](#how-it-ends)). If you decline a bot's blocker, do not resolve
+the thread: mention the owner (`@<owner>`) for their decision, and list it
+under "Open disagreements". Until the owner decides, it is not consensus and
+auto-merge is not armed ([How it ends](#how-it-ends)).
 
 Then resolve every other bot or reviewer thread yourself, whether fixed or
 declined with a reason. A thread the owner opened is the owner's to resolve:
-answer it, and leave it. Leave a bot or reviewer thread open only when it is a
-declined bot blocker or otherwise needs the owner's decision, and then mention
+answer it, and leave it. Leave a bot or reviewer thread open only when it
+needs the owner's decision, as a declined bot blocker does, and then mention
 the owner in it (`@<owner>`) and say what has to be decided. The owner reads an
 open thread as "this needs me".
 
@@ -163,8 +163,9 @@ that requires conversation resolution blocks the merge, and an armed auto-merge
 with it, until every thread is resolved. The coding agent then posts:
 
 ```markdown
-**Ready for the owner's final check**
+**Ready for the owner's final check** | **Stopped after round <n>: needs the owner**
 
+- Remaining blockers, a declined bot blocker included: none | <list>.
 - Rounds: <n>. Fixed: <list>. Declined, with the reasons in the threads: <list>.
 - Fixed after the last round, not re-reviewed: none | <commits>.
 - Open disagreements: none | <list>. A disagreement from a review thread is also
@@ -173,7 +174,7 @@ with it, until every thread is resolved. The coding agent then posts:
 - Not verified, and why: <list>.
 ```
 
-Then, where the repository's own Git rules allow it, or
+After a **Ready** comment, where the repository's own Git rules allow it, or
 [`docs/git-guideline/safety-boundary.md`](../git-guideline/safety-boundary.md)
 where the repository has none, the coding agent arms auto-merge with
 `gh pr merge <n> --auto --squash -R <owner/repo>`. That is only where the base
@@ -190,15 +191,14 @@ the owner does when deciding.
 Finally the coding agent tells the owner that the PR is ready for their review.
 
 **If round 3, or a round the owner asked for, still reports a blocker,** stop
-the loop. Fix or answer it as above, post the same comment with the remaining
-blockers listed, and ask the owner whether to run another round. Do not arm
-auto-merge. A round the owner asks for is reviewed like round 2, its report
-header says `round <n> (asked by the owner)`, and it ends the loop when its
-report has no blocker.
+the loop. Fix or answer it as above, post the comment above under the
+"Stopped" heading with the remaining blockers listed, and ask the owner whether
+to run another round. Do not arm auto-merge. A round the owner asks for is
+reviewed like round 2, and it ends the loop when its report has no blocker.
 
 ## What the owner does
 
-The owner reads the "Ready" comment and the PR, then approves as **ShenYo** in a
+The owner reads the closing comment (Ready or Stopped) and the PR, then approves as **ShenYo** in a
 browser signed in as ShenYo.
 
 - If the coding agent armed auto-merge, the approval merges the PR once its
