@@ -143,11 +143,17 @@ so it reads from any worktree.
 
 ```sh
 # Claude Code subagent: Agent tool, model=<alias>, effort=<effort>;
-# a writer adds isolation="worktree"
-# Claude Code headless (Codex or agy as Commander); a pure reader drops
-# cd <worktree> and --permission-mode acceptEdits
+# a writer, or a verifier that runs tests or mutants, adds
+# isolation="worktree" (or the brief names a throwaway copy)
+# Claude Code headless writer in its own Git worktree:
 cd <worktree> && claude -p --model <alias> --effort <effort> \
-  --permission-mode acceptEdits "$(cat <brief>)"
+  --permission-mode auto "$(cat <brief>)"
+# Claude Code headless verifier running tests in a throwaway copy:
+cd <copy> && claude -p --model <alias> --effort <effort> \
+  --permission-mode auto "$(cat <brief>)"
+# Claude Code headless pure reader (explicit read-only mode):
+claude -p --model <alias> --effort <effort> --permission-mode plan \
+  "$(cat <brief>)"
 
 # Codex writer in its own Git worktree
 codex exec -C <worktree> --sandbox workspace-write -m <model> \
@@ -159,22 +165,34 @@ codex exec -C <copy> --skip-git-repo-check --sandbox workspace-write \
 codex exec --ephemeral --sandbox read-only -m <model> \
   -c model_reasoning_effort=<effort> "$(cat <brief>)"
 
-# agy; the effort is part of the display name. Attach the prompt as -p=,
-# or agy takes the next flag as the prompt. Pure reader drops cd and --mode.
-cd <worktree> && agy --model '<display name>' --mode accept-edits \
+# agy writer; effort is part of the display name. Attach the prompt as
+# -p=, or agy takes the next flag as the prompt.
+cd <worktree> && agy --model '<display name>' --mode auto \
   -p="$(cat <brief>)"
-# agy verifier running tests in a throwaway copy (TMPDIR inside workspace)
+# agy verifier running tests in a throwaway copy (TMPDIR inside copy):
 cd <copy> && mkdir -p .tmp && TMPDIR="$PWD/.tmp" \
   agy --model '<display name>' --mode auto -p="$(cat <brief>)"
+# agy pure reader (explicit read-only mode):
+agy --model '<display name>' --mode plan -p="$(cat <brief>)"
 ```
 
+Claude writers and test-running verifiers use `--permission-mode auto`
+because `acceptEdits` denies shell commands in `-p`. Codex `exec` runs with
+no network (`gh` fails), so for a Codex reviewer the Commander puts the
+PR's CI state and diff (or the commit range in `<copy>`) into the brief. It
+is UNVERIFIED whether `agy` forwards `TMPDIR` to the shell that runs
+commands (a long-lived `agy --hub` may run them), so the brief must also
+tell the agent to `export TMPDIR=<copy>/.tmp` itself before running tests.
+
 Under Herdr the agent stays interactive, so each command gives the brief as
-its first prompt instead of printing (a reader drops the write flags):
+its first prompt instead of printing (a pure reader uses
+`--permission-mode plan`, `--sandbox read-only` or `--mode plan`):
 
 ```sh
-claude --model <alias> --effort <effort> --permission-mode acceptEdits "$(cat <brief>)"
+claude --model <alias> --effort <effort> --permission-mode auto \
+  "$(cat <brief>)"
 codex --no-daemon -m <model> -c model_reasoning_effort=<effort> --sandbox workspace-write "$(cat <brief>)"  # hc needs --no-daemon
-agy --model '<display name>' --mode accept-edits -i="$(cat <brief>)"
+agy --model '<display name>' --mode auto -i="$(cat <brief>)"
 ```
 
 ## 7. Brief header and local files

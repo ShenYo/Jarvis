@@ -65,18 +65,24 @@ must not inherit the author's conversation.
   --sandbox workspace-write -m <model> -c model_reasoning_effort=<effort>`
   (`--skip-git-repo-check` is required on a `git archive` copy because it is
   not a Git repository; writers in a real worktree omit it; see
-  [`codex.md`](./codex.md)). You can also ask the owner to have Claude Code
+  [`codex.md`](./codex.md)). Because `codex exec` runs with no network (`gh`
+  fails), the Commander puts the PR's CI state and diff (or the commit range
+  in `<copy>`) into the brief. You can also ask the owner to have Claude Code
   review it.
 - **A PR opened from agy:** on agy's `strong` tier, run a fresh headless agy
-  with the review brief: `agy --model '<display name>' -p="$(cat <brief>)"`
-  for inspection only, or `cd <copy> && mkdir -p .tmp && TMPDIR="$PWD/.tmp"
-  agy --model '<display name>' --mode auto -p="$(cat <brief>)"` in a
-  throwaway copy when the review runs tests or mutants (per Antigravity's
-  headless docs, `default` mode soft-denies shell commands and
-  outside-workspace writes are soft-denied even in `auto` mode, so `TMPDIR`
-  must stay inside the copy for `mktemp`; commands not auto-approved need
-  `permissions.allow` in `~/.gemini/antigravity-cli/settings.json`). You can
-  also ask the owner to have Claude Code review it.
+  with the review brief: `agy --model '<display name>' --mode plan
+  -p="$(cat <brief>)"` for inspection only, or `cd <copy> && mkdir -p .tmp &&
+  TMPDIR="$PWD/.tmp" agy --model '<display name>' --mode auto
+  -p="$(cat <brief>)"` in a throwaway copy when the review runs tests or
+  mutants (per Antigravity's headless docs, `default` mode soft-denies shell
+  commands and outside-workspace writes are soft-denied even in `auto` mode,
+  so `TMPDIR` must stay inside the copy for `mktemp`; commands not
+  auto-approved need `permissions.allow` in
+  `~/.gemini/antigravity-cli/settings.json`). It is UNVERIFIED whether `agy`
+  forwards `TMPDIR` to the shell that runs commands (a long-lived `agy --hub`
+  may run them), so the brief must also tell the agent to `export
+  TMPDIR=<copy>/.tmp` itself before running tests. You can also ask the owner
+  to have Claude Code review it.
 
 The reviewer is always the one named here. A Skill whose description claims
 review requests, such as `orchestration` ("Have Codex (or Claude) review this

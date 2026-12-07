@@ -107,8 +107,10 @@ directory) from which nothing is integrated. On a `git archive` copy, pass
 `--skip-git-repo-check` because `codex exec` refuses non-Git directories
 without it (writers in a real worktree do not need it). Pure readers always
 pass `--sandbox read-only` explicitly rather than relying on the default.
-The fallback keeps exclusive file ownership, the brief, the report contract
-and fresh-verifier selection.
+Because `codex exec` has no network (`gh` fails), for a Codex reviewer the
+Commander puts the PR's CI state and diff (or the commit range in `<copy>`)
+into the brief. The fallback keeps exclusive file ownership, the brief, the
+report contract and fresh-verifier selection.
 
 ## Agent identity (verified 2026-11-02, codex-cli 0.166.0)
 
