@@ -2221,14 +2221,17 @@ $tmp_wrap"
     printf '%s' "$awrapper_content" >"$tmp_wrap" || die "cannot write temporary wrapper $tmp_wrap; nothing was written"
     chmod 700 "$tmp_wrap" || die "cannot set mode 700 on $tmp_wrap; nothing was written"
   fi
-  # Record first, wrapper second; ignore INT/TERM across the moves and rollback so the pair stays consistent.
-  local prev_int prev_term
+  # Record first, wrapper second; ignore INT/TERM/HUP/QUIT across the moves and rollback so the pair stays consistent.
+  local prev_int prev_term prev_hup prev_quit
   prev_int=$(trap -p INT); prev_term=$(trap -p TERM)
+  prev_hup=$(trap -p HUP); prev_quit=$(trap -p QUIT)
   restore_agy_traps() {
     if [ -n "$prev_int" ]; then eval "$prev_int"; else trap - INT; fi
     if [ -n "$prev_term" ]; then eval "$prev_term"; else trap - TERM; fi
+    if [ -n "$prev_hup" ]; then eval "$prev_hup"; else trap - HUP; fi
+    if [ -n "$prev_quit" ]; then eval "$prev_quit"; else trap - QUIT; fi
   }
-  trap '' INT TERM
+  trap '' INT TERM HUP QUIT
   if [ -n "$tmp_rec" ]; then
     if ! mv "$tmp_rec" "$agy_record"; then
       restore_agy_traps

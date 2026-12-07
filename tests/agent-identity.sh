@@ -2892,7 +2892,6 @@ if [ "$(id -u)" != 0 ]; then
   check "agy apply: read-only wrapper dir exits non-zero and does not say wrote" bash -c "test '$rc' != 0 && ! grep -q 'wrote' '$dir/out' && test ! -e '$awrap'"
 fi
 no_prev_rec() { ! find "$agy_dir" -maxdepth 1 -name 'agent-identity.applied.json.prev.*' 2>/dev/null | grep -q .; }
-DET=("$det_py" -I "$root/detach.py" 20)
 asandbox
 mkdir -p "$dir/shim-mv"; real_mv=$(PATH="$orig_path" command -v mv)
 cat >"$dir/shim-mv/mv" <<EOF
@@ -2904,7 +2903,6 @@ EOF
 chmod +x "$dir/shim-mv/mv"
 TEST_PATH="$dir/shim-mv:$root/bin:$PATH" arun; rc=$?
 check "agy apply: first-apply wrapper mv failure rolls back new record and exits non-zero" bash -c "test '$rc' != 0 && ! grep -q 'apply-agent-identity: wrote' '$dir/out' && grep -q 'nothing was changed and a rerun is safe' '$dir/out' && test ! -e '$arec' && test ! -e '$awrap'"
-check "agy apply: first-apply wrapper mv failure leaves no .prev.* file" no_prev_rec
 # re-apply after config change with wrapper mv failing: restores previous record, no CONFLICT, plain rerun succeeds
 asandbox
 arun
@@ -2937,10 +2935,11 @@ EOF
 chmod +x "$dir/shim-mv-rec/mv"
 TEST_PATH="$dir/shim-mv-rec:$root/bin:$PATH" arun; rc=$?
 check "agy apply: record mv failure exits non-zero and writes nothing (M9)" bash -c "test '$rc' != 0 && ! grep -q 'apply-agent-identity: wrote' '$dir/out' && grep -q 'nothing was changed and a rerun is safe' '$dir/out' && test ! -e '$arec' && test ! -e '$awrap'"
-check "agy apply: record mv failure leaves no .prev.* file" no_prev_rec
-# failing wrapper mv + failing restore mv: keeps .prev.* backup and names it with mv command
+# failing wrapper mv + failing restore mv: keeps only .prev.* backup, cleans temp files (M3), and printed mv restores cleanly (M6, M7)
 asandbox
-arun
+agy_dir="$home/odd dir's/config"; awrap="$agy_dir/bin/agy"; arec="$agy_dir/agent-identity.applied.json"
+arun_odd() { (cd "$dir" && base_env AGY_CONFIG_DIR="$agy_dir" ${DET[@]+"${DET[@]}"} bash "$apply" --agy "$@" </dev/null) >"$dir/out" 2>&1; }
+arun_odd
 cfg_append 'agy_author_name=agy-two'
 mkdir -p "$dir/shim-mv-both"
 cat >"$dir/shim-mv-both/mv" <<EOF
@@ -2954,15 +2953,26 @@ fi
 exec "$real_mv" "\$@"
 EOF
 chmod +x "$dir/shim-mv-both/mv"
-TEST_PATH="$dir/shim-mv-both:$root/bin:$PATH" arun; rc=$?
+TEST_PATH="$dir/shim-mv-both:$root/bin:$PATH" arun_odd; rc=$?
 prev_kept=$(find "$agy_dir" -maxdepth 1 -name 'agent-identity.applied.json.prev.*' 2>/dev/null | head -n 1)
-check "agy re-apply: double mv failure keeps .prev.* backup and names it with restore mv command" bash -c "test '$rc' != 0 && test -n '$prev_kept' && test -f '$prev_kept' && grep -qF '$prev_kept' '$dir/out' && grep -q 'mv ' '$dir/out'"
-# TERM sent between record mv and wrapper mv: trap '' INT TERM protects rollback so record and wrapper stay consistent
-asandbox
-arun
-cfg_append 'agy_author_name=agy-two'
-mkdir -p "$dir/shim-mv-term"
-cat >"$dir/shim-mv-term/mv" <<EOF
+leftover_wrap=$(find "$agy_dir/bin" -maxdepth 1 -name 'agy.*' 2>/dev/null | head -n 1)
+leftover_rec=$(find "$agy_dir" -maxdepth 1 -name 'agent-identity.applied.json.*' ! -name 'agent-identity.applied.json.prev.*' 2>/dev/null | head -n 1)
+restore_cmd=$(sed -n 's/.*restore it with: //p' "$dir/out" | head -n 1)
+check "agy re-apply: double mv failure keeps .prev.* backup, cleans temp files (M3), and prints restore mv" bash -c 'test "$1" != 0 && test -n "$2" && test -f "$2" && test -z "$3" && test -z "$4" && test -n "$5"' _ "$rc" "$prev_kept" "$leftover_wrap" "$leftover_rec" "$restore_cmd"
+restore_rc=1
+if [ -n "$restore_cmd" ]; then
+  bash -c "$restore_cmd" >"$dir/restore.out" 2>&1; restore_rc=$?
+fi
+arun_odd --check; chk_rc=$?
+check "agy re-apply: printed restore mv command works with quoted paths (M6, M7) and --check passes" bash -c 'test "$1" = 0 && test "$2" = 0 && ! grep -q "CONFLICT" "$3" && jq -e ".env.GIT_AUTHOR_NAME == \"agy\"" "$4" >/dev/null' _ "$restore_rc" "$chk_rc" "$dir/out" "$arec"
+check "agy re-apply: printed restore mv leaves no .prev.* file" no_prev_rec
+# TERM, HUP, QUIT sent between record mv and wrapper mv: trap '' INT TERM HUP QUIT protects rollback so record and wrapper stay consistent
+for sig in TERM HUP QUIT; do
+  asandbox
+  arun
+  cfg_append 'agy_author_name=agy-two'
+  mkdir -p "$dir/shim-mv-$sig"
+  cat >"$dir/shim-mv-$sig/mv" <<EOF
 #!/bin/sh
 for a in "\$@"; do last=\$a; done
 if [ "\$last" = "$awrap" ]; then
@@ -2976,23 +2986,24 @@ if [ "\$last" = "$awrap" ]; then
 fi
 exec "$real_mv" "\$@"
 EOF
-chmod +x "$dir/shim-mv-term/mv"
-TEST_PATH="$dir/shim-mv-term:$root/bin:$PATH" arun &
-bg_pid=$!
-i=0
-while [ ! -s "$dir/mv-held" ] && [ "$i" -lt 200 ]; do
-  sleep 0.05
-  i=$((i + 1))
+  chmod +x "$dir/shim-mv-$sig/mv"
+  TEST_PATH="$dir/shim-mv-$sig:$root/bin:$PATH" arun &
+  bg_pid=$!
+  i=0
+  while [ ! -s "$dir/mv-held" ] && [ "$i" -lt 200 ]; do
+    sleep 0.05
+    i=$((i + 1))
+  done
+  apply_pid=$(cat "$dir/mv-held" 2>/dev/null || true)
+  [ -z "$apply_pid" ] || kill -"$sig" "$apply_pid" 2>/dev/null || true
+  sleep 0.2
+  : >"$dir/mv-release"
+  wait "$bg_pid" 2>/dev/null || true
+  arun --check; chk_rc=$?
+  check "agy re-apply: $sig during moves still rolls back so record and wrapper agree (no CONFLICT)" bash -c "test -n '$apply_pid' && test '$chk_rc' = 0 && ! grep -q 'CONFLICT' '$dir/out' && jq -e '.env.GIT_AUTHOR_NAME == \"agy\"' '$arec' >/dev/null"
+  check "agy re-apply: $sig rollback leaves no .prev.* file" no_prev_rec
 done
-apply_pid=$(cat "$dir/mv-held" 2>/dev/null || true)
-[ -z "$apply_pid" ] || kill -TERM "$apply_pid" 2>/dev/null || true
-sleep 0.2
-: >"$dir/mv-release"
-wait "$bg_pid" 2>/dev/null || true
-arun --check; chk_rc=$?
-check "agy re-apply: TERM during moves still rolls back so record and wrapper agree (no CONFLICT)" bash -c "test -n '$apply_pid' && test '$chk_rc' = 0 && ! grep -q 'CONFLICT' '$dir/out'"
-check "agy re-apply: TERM rollback leaves no .prev.* file" no_prev_rec
-DET=()
+check "agy rollback block: DET still holds detach.py after block" bash -c 'test -z "$1" || test "$2" -gt 0' _ "$det_py" "${#DET[@]}"
 
 # do_unapply_agy: read-only wrapper dir keeps record and exits 1
 if [ "$(id -u)" != 0 ]; then
