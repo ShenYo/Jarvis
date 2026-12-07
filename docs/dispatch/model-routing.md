@@ -4,8 +4,9 @@
 > Tier 對應模型只寫在第 2 節，模型有更新時手動執行 `scripts/check-model-routing.py` 檢查。
 > 預設派給自家模型，跨廠商仍須使用者點名；agy Orchestrator 等 CLI 內建分工不與派工疊用；
 > Herdr `hc run` 開的 agent 算派工，`hc send` 給 owner 開的 peer agent 只是協調。
-> PR review 預設用 `strong`，符合條件的小型純文件 PR 改用 `default`；遇限流時
-> 審查與驗證不降級。
+> PR review 預設用 `strong`，符合條件的小型純文件 PR 改用 `default`（資格
+> 不明、owner 要求、PR 自述改變行為或不確定 blocker 時用 `strong`，之後各輪
+> 維持 `strong`）；遇限流時審查與驗證不降級。
 
 This is the Commander's guideline for choosing a subagent's tier and model,
 in Claude Code, Codex CLI and Antigravity CLI (`agy`). The Commander
@@ -81,11 +82,14 @@ use the same tier on that vendor.
 | Search and summarise; implement one specified feature | `default` |
 | Read a large codebase or many files and summarise it | `default` |
 | Debugging an unknown cause; cross-file refactor; architecture | `strong`, kept by the Commander |
-| Independent or PR review | `strong` fresh (`default`: small docs-only PR) |
+| Independent review of this session's work | `strong`, fresh, not the author |
+| PR review | `strong`, fresh, not author (`default`: eligible docs-only PR) |
 | Planning, splitting, accepting results, Git and GitHub under the safety rules, talking to the user | Commander only |
 
 Small docs-only PR eligibility and when review returns to `strong` are defined
-in [`review-loop.md`](./review-loop.md#who-reviews).
+in [`review-loop.md`](./review-loop.md#who-reviews). Eligibility is the
+exception to "When unsure, use `default`" below: when eligibility is unclear,
+review uses `strong`.
 
 When unsure, use `default`. A resend after a wrong or `BLOCKED` result goes
 one tier up from `fast`; the rest of escalation is in

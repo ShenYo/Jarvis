@@ -126,6 +126,10 @@ Criteria:
 For each finding: path:line and a one-sentence explanation. Give its severity
 (blocker, concern or nit) and the verdict, exactly as section "How it reports"
 of ~/.Jarvis/docs/dispatch/review-loop.md defines them; a blocker carries its
-concrete failure scenario.
+concrete failure scenario. Name the tier used in the Reviewer header. On the
+default tier, include `Unsure blockers: none | <list>` in the report: an unsure
+blocker still goes in the findings table as a blocker and holds consensus like
+any other; this line is only an escalation flag for the Commander, not a fourth
+severity.
 <closing block>
 ```
