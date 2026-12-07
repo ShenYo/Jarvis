@@ -2,17 +2,17 @@
 
 > **中文摘要**：context 越大，每次 request 讀 cache 的成本越高；離開超過 cache 的存活時間再回來，還要把整段 context 重寫一次。所以在自然段落壓縮比較划算，但壓縮會丟掉細節。
 >
-> `session-notes` skill 會在壓縮前把 session 的工作狀態寫進專案的 `docs/temp/session-notes/<session id>.md`，每次都改寫同一個檔案。Claude Code 的兩個 hook 讓這件事半自動：context 超過 300k 時提醒 agent 在段落點更新筆記並建議 `/compact`，壓縮後再提醒 agent 先讀筆記。
+> `session-notes` skill 會在壓縮前把 session 的工作狀態寫進專案的 `docs/temp/session-notes/<session id>.md`，每次都改寫同一個檔案。Claude Code 的一個 hook（登記在兩個事件上）讓這件事半自動：context 超過 300k 時提醒 agent 在段落點更新筆記並建議 `/compact`，壓縮後再提醒 agent 先讀筆記。
 >
 > 筆記只給同一個 session 在壓縮後讀，不是新 session 的入口；跨 session 的接手另寫以 task 命名的 handoff：每個 task 一個檔案（main worktree 的 `docs/temp/handoff/<task>.md`），每天一個 `## YYYY-MM-DD` section，標頭有 `Status`（`active` 或 `done`）、`Tracks`、`Worktree`；task 完成的 session 把它改成 `done`，刪檔要 owner 授權。複製所需內容而不連結筆記，決策與待辦則留在 GitHub issue 與 PR；repository 自己的 handoff 規則優先。
 >
-> Claude Code 的 `SessionStart` hook 在 session 開始或 resume 時列出該 repository 的 handoff：進行中的在前，`done`、`no status`、`stale`（超過 14 天）、`oversized`（最新 section 超過 8 KB）的標記在後，最多 10 行。
+> Claude Code 的 `SessionStart` hook 在 session 開始或 resume 時列出該 repository 的 handoff：進行中的在前，`done`、`no status`、`stale`（超過 14 天）、`oversized`（最新 section 超過 8 KB，或檔案超過 1 MB 而不讀）的標記在後，最多 10 行。
 
 Compacting a long session saves tokens, but the summary drops detail. The
 [`session-notes`](../.agents/skills/session-notes/SKILL.md) Skill keeps that
-detail in one file per session, and two Claude Code hooks tell the agent when to
-update it and when to read it back. At the start of a session, the same hook
-lists the repository's task handoffs.
+detail in one file per session, and a Claude Code hook, registered for two
+events, tells the agent when to update it and when to read it back. At startup
+or resume, the same hook lists the repository's task handoffs.
 
 ## Why compact at a boundary
 
@@ -46,13 +46,13 @@ ignore `docs/temp/` is that repository's decision.
 [`apply-claude-guard.sh`](../scripts/apply-claude-guard.sh) installs
 [`session-notes.py`](../.agents/claude-guard/session-notes.py) as
 `~/.claude/hooks/jarvis-session-notes.py`, along with the guard, and registers
-it for three events:
+it for two events, `SessionStart` with two matchers:
 
 | Event | What the agent is told |
 | --- | --- |
 | `UserPromptSubmit`, once the context passes 300k tokens | How large the context is, and how old the notes are. At the next boundary it updates the notes and suggests `/compact`. Mid-task, it carries on. |
 | `SessionStart` after a compaction | Where the notes are, so it reads them before continuing. |
-| `SessionStart` at startup or resume | The repository's handoffs, under `<main-root>/docs/temp/handoff/`: task files `*.md` and the older per-worktree `*/handoff.md`, each with its newest `## YYYY-MM-DD` date (the file's modification date when there is none) and the size of its newest section. Active ones come first, then flagged ones: `done`; `no status` (no `Status:` line); `stale` (newest date older than 14 days); `oversized` (newest section over 8 KB). At most 10 lines, then "and N more". Nothing when the directory is absent, empty, not ignored by Git, or outside a repository. See [Handoff format](#handoff-format). |
+| `SessionStart` at startup or resume | The repository's handoffs, under `<main-root>/docs/temp/handoff/`: task files `*.md` and the older per-worktree `*/handoff.md`, each with its newest `## YYYY-MM-DD` date (the file's modification date when there is none) and the size of its newest section. Active ones come first, then flagged ones: `done`; `no status` (no `Status: active` or `Status: done` line in the header); `stale` (newest date older than 14 days); `oversized` (newest section over 8 KB, or a file over 1 MB, which is not read and dated by its modification time). At most 10 lines, then "and N more". Nothing when the directory is absent, empty, not ignored by Git, or outside a repository. See [Handoff format](#handoff-format). |
 
 The hook reads the context size from the end of the session's transcript. It
 only advises: on any error it says nothing, and the prompt goes through.

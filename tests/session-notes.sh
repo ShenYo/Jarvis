@@ -251,6 +251,66 @@ run "$(start h8 startup "$bad")"
 bad_ok() { lists good.md && line_has broken.md "unreadable [no status]"; }
 check "handoff malformed date in one file: the valid one still listed, the bad one unreadable" bad_ok
 
+order_of() { jq -r '.hookSpecificOutput.additionalContext' <<<"$out" | grep -n -F -- "- $1" | cut -d: -f1; }
+before() { local x y; x=$(order_of "$1"); y=$(order_of "$2"); test -n "$x" && test -n "$y" && test "$x" -lt "$y"; }
+bad_order() { before good.md broken.md; }
+check "handoff unreadable file: flagged, listed after the active one" bad_order
+
+# Over 1 MB: flagged oversized from its size alone, never read (so a file it
+# could not read still lists as oversized, not unreadable).
+huge="$root/huge"; mkdir -p "$huge/docs/temp/handoff"; git -C "$huge" init -q; printf 'docs/temp/\n' >"$huge/.gitignore"
+truncate -s 2M "$huge/docs/temp/handoff/huge.md"; chmod 000 "$huge/docs/temp/handoff/huge.md"
+run "$(start h9 startup "$huge")"
+huge_ok() { line_has huge.md "oversized" && line_lacks huge.md "unreadable"; }
+check "handoff file over 1 MB: flagged oversized without being read" huge_ok
+chmod 644 "$huge/docs/temp/handoff/huge.md"
+
+# Round-1 review: cases that kill the surviving mutants.
+r1="$root/r1"; mkdir -p "$r1"; git -C "$r1" init -q; printf 'docs/temp/\n' >"$r1/.gitignore"
+handoff "$r1" aaa-older.md 'Status: active' 5
+handoff "$r1" zzz-newer.md 'Status: active' 1
+handoff "$r1" day14.md 'Status: active' 14
+handoff "$r1" day15.md 'Status: active' 15
+handoff "$r1" upper.md 'Status: DONE' 1
+mkdir -p "$r1/docs/temp/handoff"
+printf '# Handoff: insection\n\nTracks: none\n\n## %s\n\nStatus: active\n' "$(day 1)" >"$r1/docs/temp/handoff/insection.md"
+printf '# Handoff: undated\n\nStatus: active\n\nno dated section\n' >"$r1/docs/temp/handoff/undated.md"
+touch -t 202001020304 "$r1/docs/temp/handoff/undated.md"
+sized() { # file name, newest section bytes (heading included)
+  python3 - "$r1/docs/temp/handoff/$1" "$2" "$(day 1)" <<'EOF'
+import sys
+path, n, d = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+head = "## " + d + "\n"
+open(path, "w").write("# Handoff: x\n\nStatus: active\n\n" + head + "x" * (n - len(head) - 1) + "\n")
+EOF
+}
+sized at8192.md 8192
+sized at8193.md 8193
+run "$(start h10 startup "$plain")"; silent=$(no_out && echo y)
+out=$(CLAUDE_PROJECT_DIR="$r1" python3 -I "$hook" <<<"$(start h10 startup "$plain")" 2>/dev/null); rc=$?
+envwins() { test "${silent:-n}" = y && lists zzz-newer.md; }
+check "handoff CLAUDE_PROJECT_DIR wins over a non-repo cwd" envwins
+r1_more="$out"
+check "handoff: newest first within a group" before zzz-newer.md aaa-older.md
+check "handoff newest date exactly 14 days old: not stale" line_lacks day14.md "stale"
+check "handoff newest date 15 days old: stale" line_has day15.md "stale"
+check "handoff Status: DONE: flagged done (case-insensitive)" line_has upper.md "[done"
+check "handoff Status: inside a dated section is not read: no status" line_has insection.md "no status"
+undated_ok() { line_has undated.md "2020-01-02" && line_has undated.md "stale"; }
+check "handoff without a dated heading: date from the file's mtime" undated_ok
+check "handoff newest section exactly 8192 bytes: not oversized" line_lacks at8192.md "oversized"
+check "handoff newest section 8193 bytes: oversized" line_has at8193.md "oversized"
+
+# Fallback to --show-toplevel: the main root does not ignore docs/temp/, the
+# linked worktree does.
+fm="$root/fbmain"; mkdir -p "$fm"; git -C "$fm" init -q
+: >"$fm/README"; git -C "$fm" add README && git -C "$fm" -c user.name=t -c user.email=t@t commit -qm init
+git -C "$fm" worktree add -q "$root/fblinked" -b fblinked 2>/dev/null
+printf 'docs/temp/\n' >"$root/fblinked/.gitignore"
+handoff "$root/fblinked" wttask.md 'Status: active' 1
+run "$(start h11 startup "$root/fblinked")"
+check "handoff main root not ignoring docs/temp/: falls back to the linked worktree's own" lists "$root/fblinked/docs/temp/handoff"
+
 # More than 10: 10 lines, then "and N more".
 many="$root/many"; mkdir -p "$many"; git -C "$many" init -q; printf 'docs/temp/\n' >"$many/.gitignore"
 for i in $(seq -w 1 13); do handoff "$many" "task$i.md" 'Status: active' 1; done

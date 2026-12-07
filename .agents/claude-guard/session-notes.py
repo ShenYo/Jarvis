@@ -34,6 +34,7 @@ HANDOFF_DIR = "docs/temp/handoff"
 HANDOFF_LINES = 10
 STALE_DAYS = 14
 OVERSIZED_BYTES = 8 << 10
+UNREAD_BYTES = 1 << 20
 DATE_HEADING = re.compile(rb"^## (\d{4}-\d{2}-\d{2})[ \t]*$", re.M)
 SECTION_HEADING = re.compile(rb"^## ", re.M)
 STATUS_LINE = re.compile(rb"^Status:[ \t]*(\S+)", re.M)
@@ -108,6 +109,12 @@ def handoff_dir(project):
 
 def handoff_entry(path, today):
     """(flags, newest date, display line) for one handoff file."""
+    stat = os.stat(path)
+    if stat.st_size > UNREAD_BYTES:  # too large to read at every session start
+        newest = datetime.date.fromtimestamp(stat.st_mtime).isoformat()
+        flags = (["stale"] if (today - datetime.date.fromisoformat(newest)).days > STALE_DAYS
+                 else []) + ["oversized"]
+        return flags, newest, f"{newest}, file {-(-stat.st_size // 1024)} KB, not read"
     with open(path, "rb") as f:
         data = f.read()
     first = SECTION_HEADING.search(data)
