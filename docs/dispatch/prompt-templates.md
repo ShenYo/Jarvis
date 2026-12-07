@@ -126,6 +126,15 @@ Criteria:
 For each finding: path:line and a one-sentence explanation. Give its severity
 (blocker, concern or nit) and the verdict, exactly as section "How it reports"
 of ~/.Jarvis/docs/dispatch/review-loop.md defines them; a blocker carries its
-concrete failure scenario.
+concrete failure scenario. Name the tier used in the Reviewer header. On the
+default tier, check the Commander's eligibility judgment as a claim and include
+`Unsure blockers: none | <list>` in the report (listing any rule, procedure or
+behaviour change you find there too): an unsure blocker still goes in the
+findings table as a blocker and holds consensus until the strong re-review
+rules on it; this line is only an escalation flag for the Commander, not a
+fourth severity. On a strong re-review (or an owner-asked strong round after a
+default-only loop), rule on each default blocker under
+`Rulings on default blockers:` (upheld or not, with a reason) and list any
+upheld, unfixed blocker in the findings table.
 <closing block>
 ```

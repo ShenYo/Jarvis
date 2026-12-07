@@ -4,6 +4,10 @@
 > Tier 對應模型只寫在第 2 節，模型有更新時手動執行 `scripts/check-model-routing.py` 檢查。
 > 預設派給自家模型，跨廠商仍須使用者點名；agy Orchestrator 等 CLI 內建分工不與派工疊用；
 > Herdr `hc run` 開的 agent 算派工，`hc send` 給 owner 開的 peer agent 只是協調。
+> PR review 預設用 `strong`，符合硬性限制且由 Commander 判斷不改規則或行為的
+> 小型純文件 PR 改用 `default`（不確定、owner 事前要求或 PR 自述改變行為時
+> 直接用 `strong`；回報不確定 blocker 或流程中要求時改以 `strong` 重審該輪並
+> 以 `strong` 報告為準，之後各輪維持 `strong`）；遇限流時審查與驗證不降級。
 
 This is the Commander's guideline for choosing a subagent's tier and model,
 in Claude Code, Codex CLI and Antigravity CLI (`agy`). The Commander
@@ -20,7 +24,7 @@ Tasks map to a tier, never to a model name. Only section 2 maps tiers to models.
 | Tier | For |
 | --- | --- |
 | `fast` | Mechanical, small, easy to verify |
-| `default` | Ordinary implementation |
+| `default` | Ordinary implementation; review of small docs-only PRs |
 | `strong` | Reasoning, cross-file or high-risk work, independent review |
 | `escalation` | Only after the Commander itself has failed; asked of the user first, never dispatched unasked |
 
@@ -79,8 +83,14 @@ use the same tier on that vendor.
 | Search and summarise; implement one specified feature | `default` |
 | Read a large codebase or many files and summarise it | `default` |
 | Debugging an unknown cause; cross-file refactor; architecture | `strong`, kept by the Commander |
-| Independent review of this session's work, PR review | `strong`, a fresh agent that did not write it |
+| Independent review of this session's work | `strong`, fresh, not the author |
+| PR review | `strong`, fresh, not author (`default`: eligible docs-only PR) |
 | Planning, splitting, accepting results, Git and GitHub under the safety rules, talking to the user | Commander only |
+
+Small docs-only PR eligibility and when review returns to `strong` are defined
+in [`review-loop.md`](./review-loop.md#who-reviews). Eligibility is the
+exception to "When unsure, use `default`" below: when eligibility is unclear,
+review uses `strong`.
 
 When unsure, use `default`. A resend after a wrong or `BLOCKED` result goes
 one tier up from `fast`; the rest of escalation is in
@@ -88,9 +98,9 @@ one tier up from `fast`; the rest of escalation is in
 
 On a rate-limit error, retry once one tier down on the same vendor (`strong`
 work never drops to `fast`), then stop and record the work as stuck in the
-task's handoff. `fast` work and review and verification never step down:
-they wait, or stop and are recorded the same way. Moving work to another
-vendor needs the user, as above.
+task's handoff. `fast` work, review and verification never step down below
+their chosen tier: they wait, or stop and are recorded the same way. Moving
+work to another vendor needs the user, as above.
 
 **TODO**: quota-driven dispatch, such as handing all implementation out at
 70% of the Commander's 5-hour usage and stopping at 90%, needs a hook that

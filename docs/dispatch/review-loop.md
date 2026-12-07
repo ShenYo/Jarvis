@@ -2,7 +2,16 @@
 
 > **中文摘要**：coding agent 開出 PR，或 owner 要求 review 時，先派一個沒參與實作、也沒繼承作者對話的 fresh reviewer agent 做初步 review。結果以機器帳號留成 PR comment，從不 Approve，也絕不以 owner 的帳號張貼。
 >
-> finding 分 blocker、concern、nit 三級，bot 的 finding 也照同樣三級分類；只有 blocker 擋共識，concern 須修或說明不修。某一輪沒有 blocker 就提早結束，最多 3 輪，round 2 起只看上一輪的 blocker、之後修掉的 bot blocker、回覆與新的 diff。第 3 輪仍有 blocker 就問 owner 是否再跑一輪。這套流程是最低要求：repository 自己的規則可以再多要求，但不能取消它。
+> finding 分 blocker、concern、nit 三級，bot 的 finding 也照同樣三級分類；只有 blocker 擋共識，concern 須修或說明不修。某一輪沒有 blocker 就提早結束（重審的輪次以 `strong` 報告為準），最多 3 輪，round 2 起只看上一輪的 blocker、之後修掉的 bot blocker、回覆與新的 diff。第 3 輪仍有 blocker 就問 owner 是否再跑一輪。這套流程是最低要求：repository 自己的規則可以再多要求，但不能取消它。
+>
+> 預設由 `strong` tier 審查；先過機械排除（全為 `*.md`、≤ 100 行，且不碰
+> 指示檔、Skill、Friday `payload/`、`docs/dispatch/`、`docs/git-guideline/` 或
+> changelog），再由 Commander 判斷不改動任何規則或行為（理由寫入 brief、
+> reviewer 標題與結尾留言），才改用 `default` tier；
+> 不確定、owner 事前要求或 PR 自述改變行為時直接用 `strong`。`default`
+> reviewer 回報不確定的 blocker 或 owner 於流程中要求時，將 `default` 報告與
+> 作者回覆一併交由 `strong` 重審該輪並裁決各 blocker，以 `strong` 報告為準，
+> 之後各輪維持 `strong`。
 
 This loop runs when an agent opens a pull request, and when the owner asks an
 agent to review one ("review #N"). It applies in every repository, in Claude
@@ -51,13 +60,69 @@ Friday installs (`.agents/docs/`, among them the Git safety boundary).
 The reviewer must be a fresh agent. It must not have written the change, and it
 must not inherit the author's conversation.
 
+Reviews run on the `strong` tier of [`model-routing.md`](./model-routing.md),
+except that an eligible small docs-only PR uses a fresh `default`-tier agent
+(same vendor, report form, loop and rounds). A PR is eligible only when it
+passes these mechanical exclusions, which need no judgment and which the
+author cannot argue past, and then the Commander's judgment below:
+
+- every changed file is `*.md`;
+- `gh pr view <n> --json additions,deletions,files` shows at most 100 changed
+  lines (`additions + deletions <= 100`);
+- no changed file is an instruction file loaded by location (any `AGENTS.md`,
+  `CLAUDE.md` or `GEMINI.md` at any level and in any letter case, or anything
+  under `.agents/`, `.claude/`, `.codex/`, `.gemini/` or `.github/`), a Skill
+  (`SKILL.md`, a Skill's directory, or anything under `skills/`), a Friday
+  `payload/` file, anything under `docs/dispatch/` or `docs/git-guideline/`,
+  or a release changelog (`CHANGELOG.md`, `docs/changelog/**`). A renamed
+  file is judged by both its old and new paths
+  (`git diff --name-status --no-renames <base>...<head>` shows both).
+
+Within those limits, the Commander judges that the PR changes no rule, procedure
+or behaviour that agents or people follow (for example prose clarity, typos,
+examples or links), and writes that judgment and its reason in the review brief,
+the reviewer's report header (for example `default tier: README typo`) and the
+closing comment (Ready or Stopped). The Commander is the PR's author, which is
+why the exclusions above come first. On the `default` tier, that judgment is a
+claim for the reviewer to check; if the PR changes a rule, procedure or
+behaviour, the reviewer lists it under `Unsure blockers:`, which triggers the
+`strong` re-review. A file that documents rules agents follow (for example
+`docs/guard.md`, `docs/agent-identity.md` or `docs/session-notes.md`) is never
+judged eligible.
+When unsure, use `strong`.
+
+When the owner asks up front, or the PR's own text says it changes behaviour,
+review runs on `strong` from the start. When a `default`-tier reviewer lists
+anything under `Unsure blockers:` (or the owner asks for `strong` mid-loop),
+the `default` report is still posted and the author answers its findings like
+any other. The Commander then runs that round again on `strong` at the PR's
+head when dispatched (including any fixes pushed in reply to the `default`
+report), with that round's inputs (round 1: the whole PR; later rounds: the
+earlier blockers, the author's replies and the new diff), plus the `default`
+report and the author's answers to it as claims to check. The `strong` reviewer
+rules on each `default` blocker (upheld or not, with a reason) and lists any
+upheld blocker that is not yet fixed in its findings table, so the verdict
+reflects it. Its report is posted as `round <n> (strong re-review)` and governs
+that round: a `default` blocker holds consensus until the `strong` re-review
+rules on it, and one the `strong` report does not uphold no longer holds
+consensus. The next round's diff starts from that re-review's head, round
+numbers do not change, and every later round stays on `strong`. When the owner
+asks for `strong` after the loop has ended (a Ready or Stopped comment is
+posted), that is a round the owner asks for ([How it ends](#how-it-ends)); if
+every earlier round ran on `default`, it reviews the whole PR as in round 1
+and also gets the last round's blockers and the author's replies as claims to
+check, ruling on each under `Rulings on default blockers:` and listing any
+upheld, unfixed blocker in its findings table as in a re-review.
+
 - **A PR opened from Claude Code:** dispatch a subagent on the `strong` tier
-  of [`model-routing.md`](./model-routing.md), not a fork, with the review
+  (or `default` for an eligible PR) of
+  [`model-routing.md`](./model-routing.md), not a fork, with the review
   brief in
   [`prompt-templates.md`](./prompt-templates.md#5-review-a-fresh-verifier-never-the-author).
-- **A PR opened from Codex:** on Codex's `strong` tier in
-  [`model-routing.md`](./model-routing.md), dispatch a pure inspection review
-  as a native child with `fork_turns: "none"` and a self-contained brief, or
+- **A PR opened from Codex:** on Codex's `strong` tier (or `default` for an
+  eligible PR) in [`model-routing.md`](./model-routing.md), dispatch a pure
+  inspection review as a native child with `fork_turns: "none"` and a
+  self-contained brief, or
   as `codex exec --ephemeral --sandbox read-only -m <model> -c
   model_reasoning_effort=<effort>`. When the review runs tests or writes
   mutants, dispatch it like a writer in its own worktree or `git archive`
@@ -69,7 +134,8 @@ must not inherit the author's conversation.
   fails), the Commander puts the PR's CI state and diff (or the commit range
   in `<copy>`) into the brief. You can also ask the owner to have Claude Code
   review it.
-- **A PR opened from agy:** on agy's `strong` tier, run a fresh headless agy
+- **A PR opened from agy:** on agy's `strong` tier (or `default` for an
+  eligible PR), run a fresh headless agy
   with the review brief: `agy --model '<display name>' --mode plan
   -p="$(cat <brief>)"` for inspection only, or `cd <copy> && mkdir -p .tmp &&
   TMPDIR="$PWD/.tmp" agy --model '<display name>' --mode auto
@@ -104,15 +170,16 @@ nothing, and leaves no process running.
 
 The reviewer never approves and never requests changes. That holds even where a
 repository's own rules would let a reviewing agent approve, because only the
-owner's approval counts here. The coding agent posts the reviewer's report
-**verbatim**, as one PR comment per round, through the machine account. It
-puts its own replies in a separate comment, never under the reviewer's label.
+owner's approval counts here. The coding agent posts each reviewer report
+**verbatim**, as one PR comment per report (a re-reviewed round has two),
+through the machine account. It puts its own replies in a separate comment,
+never under the reviewer's label.
 
 Each finding has one severity:
 
 | Severity | The reviewer gives it when | Effect |
 | --- | --- | --- |
-| `blocker` | It can name a concrete scenario in which the change gives a wrong outcome: wrong behaviour, a broken repository rule or safety boundary, a contradiction of the spec or the owner's decisions, a failing test, a security hole. With no such scenario, the finding is not a blocker. | Blocks consensus until fixed, or declined with a reason the next round (or the owner, for a bot finding) accepts |
+| `blocker` | It can name a concrete scenario in which the change gives a wrong outcome: wrong behaviour, a broken repository rule or safety boundary, a contradiction of the spec or the owner's decisions, a failing test, a security hole. With no such scenario, the finding is not a blocker. | Blocks consensus until fixed, or declined with a reason the next round (or a `strong` re-review, or the owner for a bot finding) accepts |
 | `concern` | It has a reasoned improvement but no such scenario: an incomplete explanation, a missing edge-case test, an inconsistency that would lead nobody to act wrongly. | Each one is fixed or declined with a reason; none blocks consensus |
 | `nit` | It is a style preference: wording, wrapping, naming. | The author's call; answer in one line (fixed, or left as is) |
 
@@ -120,7 +187,7 @@ The verdict is `NEEDS WORK` when the report has a blocker, and `NO BLOCKERS`
 otherwise. The report looks like this:
 
 ```markdown
-**Reviewer: fresh <runtime and model> (did not write this change)**: round <n> of 3 | round <n> (asked by the owner)
+**Reviewer: fresh <runtime and model>, <tier> tier (did not write this change)**: round <n> of 3 | round <n> (strong re-review) | round <n> (asked by the owner)
 
 Verdict: NO BLOCKERS | NEEDS WORK
 
@@ -128,9 +195,23 @@ Verdict: NO BLOCKERS | NEEDS WORK
 | --- | --- | --- | --- |
 | blocker / concern / nit | `path:line` | … | … |
 
+Unsure blockers: none | <list> (default tier only)
+Rulings on default blockers: <blocker, by its where/why> upheld: <reason> | not upheld: <reason>
 Surviving mutants: … (code changes only)
 Not checked: … (why)
 ```
+
+Name the tier actually used in the Reviewer header so the owner can see it,
+for example:
+`fresh <runtime and model>, default tier: README typo (did not write this
+change)` or
+`fresh <runtime and model>, strong tier (did not write this change)`.
+An unsure blocker is still listed in the findings table as a `blocker` and
+holds consensus until the `strong` re-review rules on it; `Unsure blockers:`
+is only an escalation flag for the Commander, not a fourth severity. Include
+`Rulings on default blockers:` only on a `strong` re-review or an owner-asked
+`strong` round after a `default`-only loop; list any upheld, unfixed `default`
+blocker as a `blocker` in the findings table so the verdict reflects it.
 
 ## How the coding agent responds
 
@@ -192,6 +273,7 @@ with it, until every thread is resolved. The coding agent then posts:
 
 - Remaining blockers, a declined bot blocker included: none | <list>.
 - Rounds: <n>. Fixed: <list>. Declined, with the reasons in the threads: <list>.
+- Reviewer tier: strong | default (eligibility: <reason>).
 - Fixed after the last round, not re-reviewed: none | <commits>.
 - Open disagreements: none | <list>. A disagreement from a review thread is also
   listed below; one from the reviewer's round comment links that comment.
@@ -219,7 +301,9 @@ Finally the coding agent tells the owner that the PR is ready for their review.
 the loop. Fix or answer it as above, post the comment above under the
 "Stopped" heading with the remaining blockers listed, and ask the owner whether
 to run another round. Do not arm auto-merge. A round the owner asks for is
-reviewed like round 2, and it ends the loop when its report has no blocker.
+reviewed like round 2 (except after a `default`-only loop, where
+[Who reviews](#who-reviews) gives the whole-PR scope), and it ends the loop
+when its report has no blocker.
 
 ## What the owner does
 
