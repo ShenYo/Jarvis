@@ -311,6 +311,63 @@ handoff "$root/fblinked" wttask.md 'Status: active' 1
 run "$(start h11 startup "$root/fblinked")"
 check "handoff main root not ignoring docs/temp/: falls back to the linked worktree's own" lists "$root/fblinked/docs/temp/handoff"
 
+# Sourcery review on PR #150.
+newrepo() { mkdir -p "$1/docs/temp/handoff"; git -C "$1" init -q; printf 'docs/temp/\n' >"$1/.gitignore"; }
+
+# Names and the directory path cannot add lines of their own to the context.
+ctl="$root/ctl"$'\n'"FORGED-DIR"; newrepo "$ctl"
+handoff "$ctl" $'evil\nFORGED-FILE.md' 'Status: active' 1
+handoff "$ctl" $'sep\xe2\x80\xa8FORGED-SEP.md' 'Status: active' 1
+handoff "$ctl" $'leg\x1b\x7f\nFORGED-LEGACY/handoff.md' 'Status: active' 1
+run "$(start h12 startup "$ctl")"
+ctl_ok() {
+  jq -e '.hookSpecificOutput.additionalContext
+    | (split("\n") | length == 4)
+      and contains("ctl?FORGED-DIR") and contains("evil?FORGED-FILE.md")
+      and contains("sep?FORGED-SEP.md") and contains("leg???FORGED-LEGACY/handoff.md")' <<<"$out" >/dev/null
+}
+check "handoff control characters in names and the path: replaced, no extra lines" ctl_ok
+
+# Heading-like lines inside fenced code blocks are not headings.
+fc="$root/fenced"; newrepo "$fc"
+{ printf '# Handoff: f\n\n```text\nStatus: done\n## 2099-01-01\n```\n\nStatus: active\n\n## %s\n\n~~~~\n~~~\n## 2099-02-02\n~~~~\n\n```\n## not a heading\n' "$(day 1)"
+  head -c 9000 /dev/zero | tr '\0' 'x'; printf '\n```\n'
+} >"$fc/docs/temp/handoff/fenced.md"
+printf '# Handoff: u\n\nStatus: active\n\n## %s\n\n```\n## 2099-03-03\n' "$(day 20)" >"$fc/docs/temp/handoff/unclosed.md"
+printf '# Handoff: i\n\nStatus: active\n\n```inline``` code\n\n## %s\n\nx\n' "$(day 20)" >"$fc/docs/temp/handoff/inline.md"
+run "$(start h13 startup "$fc")"
+fenced_ok() {
+  line_has fenced.md "$(day 1)" && line_has fenced.md "[oversized]" \
+    && line_has unclosed.md "$(day 20)" && line_has unclosed.md "[stale]"
+}
+check "handoff headings inside fenced code blocks: ignored (date, size, status)" fenced_ok
+check "handoff inline triple backticks: not a fence" line_has inline.md "$(day 20)"
+
+# CRLF line endings.
+cr="$root/crlf"; newrepo "$cr"
+{ printf '# Handoff: c\r\n\r\nStatus: active\r\n\r\n## %s\r\n\r\nx\r\n\r\n## %s\r\n\r\n' "$(day 20)" "$(day 21)"
+  head -c 9000 /dev/zero | tr '\0' 'y'; printf '\r\n'
+} >"$cr/docs/temp/handoff/crlf.md"
+run "$(start h14 startup "$cr")"
+crlf_ok() { line_has crlf.md "$(day 20)" && line_has crlf.md "[stale]"; }
+check "handoff CRLF file: date and newest-section size read from its headings" crlf_ok
+
+# A slow git gives up in time: four calls at most, 6 s in all, inside the
+# hook's 10 s. A fake git that takes 2 s must be cut off, whichever call it is.
+real_git=$(command -v git)
+slow="$root/slow"; newrepo "$slow"; handoff "$slow" t.md 'Status: active' 1
+slow_git() { # subcommand to slow down
+  mkdir -p "$root/shim-$1"
+  printf '#!/bin/sh\ncase " $* " in *" %s "*) sleep 2 >/dev/null 2>&1 ;; esac\nexec "%s" "$@"\n' "$1" "$real_git" >"$root/shim-$1/git"
+  chmod +x "$root/shim-$1/git"
+  out=$(PATH="$root/shim-$1:$PATH" python3 -I "$hook" <<<"$(start h15 startup "$slow")" 2>/dev/null); rc=$?
+}
+slow_git rev-parse; r_silent=$(no_out && echo y)
+slow_git check-ignore; c_silent=$(no_out && echo y)
+run "$(start h15 startup "$slow")"
+slow_ok() { test "${r_silent:-n}:${c_silent:-n}" = "y:y" && lists t.md; }
+check "handoff slow git (2 s a call): each call cut off before that" slow_ok
+
 # More than 10: 10 lines, then "and N more".
 many="$root/many"; mkdir -p "$many"; git -C "$many" init -q; printf 'docs/temp/\n' >"$many/.gitignore"
 for i in $(seq -w 1 13); do handoff "$many" "task$i.md" 'Status: active' 1; done

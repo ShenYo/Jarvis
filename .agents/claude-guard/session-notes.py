@@ -23,6 +23,7 @@ import re
 import subprocess
 import sys
 import time
+import unicodedata
 
 # A cache read costs a tenth of an input token or less, but every request reads the
 # whole context, and a context left idle past the cache's lifetime is written again
@@ -35,7 +36,11 @@ HANDOFF_LINES = 10
 STALE_DAYS = 14
 OVERSIZED_BYTES = 8 << 10
 UNREAD_BYTES = 1 << 20
-DATE_HEADING = re.compile(rb"^## (\d{4}-\d{2}-\d{2})[ \t]*$", re.M)
+# At most four git calls find the handoffs: 6 s in all, inside the hook's 10 s timeout.
+GIT_TIMEOUT = 1.5
+HEADING_END = rb"[ \t]*\r?$"
+DATE_HEADING = re.compile(rb"^## (\d{4}-\d{2}-\d{2})" + HEADING_END, re.M)
+FENCE = re.compile(rb"^ {0,3}(`{3,}(?=[^`]*$)|~{3,})")
 SECTION_HEADING = re.compile(rb"^## ", re.M)
 STATUS_LINE = re.compile(rb"^Status:[ \t]*(\S+)", re.M)
 
@@ -87,7 +92,7 @@ def notes_path(event):
 
 
 def git(*args):
-    r = subprocess.run(["git", *args], capture_output=True, text=True, timeout=5)
+    r = subprocess.run(["git", *args], capture_output=True, text=True, timeout=GIT_TIMEOUT)
     return r.stdout.strip() if r.returncode == 0 else None
 
 
@@ -102,9 +107,33 @@ def handoff_dir(project):
         roots.insert(0, common[:-len("/.git")])
     for root in roots:
         probe = os.path.join(HANDOFF_DIR, "probe.md")
-        if subprocess.run(["git", "-C", root, "check-ignore", "-q", probe], timeout=5).returncode == 0:
+        if git("-C", root, "check-ignore", "-q", probe) is not None:
             return os.path.join(root, HANDOFF_DIR)
     return None
+
+
+def unfenced(data):
+    """data with the contents of its fenced code blocks blanked, byte for byte."""
+    lines, fence = [], None
+    for line in data.splitlines(keepends=True):
+        mark = FENCE.match(line)
+        if fence is None:
+            fence = mark.group(1) if mark else None
+        elif mark and mark.group(1).startswith(fence) and not line[mark.end():].strip():
+            fence = None
+        else:
+            line = re.sub(rb"[^\r\n]", b" ", line)
+        lines.append(line)
+    return b"".join(lines)
+
+
+def printable(text):
+    """text with each control, format or line-separator character replaced by "?".
+
+    A file name goes into the agent's context; it must not add lines of its own there.
+    """
+    return "".join("?" if unicodedata.category(c)[0] == "C" or c in "\u2028\u2029" else c
+                   for c in text)
 
 
 def handoff_entry(path, today):
@@ -116,13 +145,13 @@ def handoff_entry(path, today):
                  else []) + ["oversized"]
         return flags, newest, f"{newest}, file {-(-stat.st_size // 1024)} KB, not read"
     with open(path, "rb") as f:
-        data = f.read()
+        data = unfenced(f.read())
     first = SECTION_HEADING.search(data)
     status = STATUS_LINE.search(data[:first.start()] if first else data)
     dates = DATE_HEADING.findall(data)
     if dates:
         newest = max(dates)
-        heading = re.search(rb"^## " + re.escape(newest) + rb"[ \t]*$", data, re.M)
+        heading = re.search(rb"^## " + re.escape(newest) + HEADING_END, data, re.M)
         following = SECTION_HEADING.search(data, heading.end())
         size = (following.start() if following else len(data)) - heading.start()
         newest = newest.decode()
@@ -157,11 +186,12 @@ def handoff_listing(event):
     today = datetime.date.today()
     entries = []
     for name in names:
+        shown = printable(name)
         try:
             flags, newest, text = handoff_entry(os.path.join(directory, name), today)
-            line = f"- {name}: {text}" + (f" [{', '.join(flags)}]" if flags else "")
+            line = f"- {shown}: {text}" + (f" [{', '.join(flags)}]" if flags else "")
         except Exception:  # one bad file must not silence the rest
-            flags, newest, line = ["no status"], "", f"- {name}: unreadable [no status]"
+            flags, newest, line = ["no status"], "", f"- {shown}: unreadable [no status]"
         entries.append((bool(flags), [-ord(c) for c in newest], name, line))
     if not entries:
         return None
@@ -169,8 +199,8 @@ def handoff_listing(event):
     lines = [e[3] for e in entries[:HANDOFF_LINES]]
     if len(entries) > HANDOFF_LINES:
         lines.append(f"and {len(entries) - HANDOFF_LINES} more")
-    return (f"Handoffs in {directory}/, active ones first. Read the newest section of each "
-            "active one that concerns your work; a flagged one (done, no status, stale, "
+    return (f"Handoffs in {printable(directory)}/, active ones first. Read the newest section "
+            "of each active one that concerns your work; a flagged one (done, no status, stale, "
             "oversized) is for the owner to retire or tidy.\n" + "\n".join(lines))
 
 
