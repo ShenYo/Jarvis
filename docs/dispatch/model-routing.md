@@ -92,9 +92,6 @@ task's handoff. `fast` work and review and verification never step down:
 they wait, or stop and are recorded the same way. Moving work to another
 vendor needs the user, as above.
 
-**TODO**: a lighter reviewer tier for small docs-only PRs is under
-consideration, not in force; review stays on `strong` until the owner decides.
-
 **TODO**: quota-driven dispatch, such as handing all implementation out at
 70% of the Commander's 5-hour usage and stopping at 90%, needs a hook that
 reports that usage; none exists yet.
