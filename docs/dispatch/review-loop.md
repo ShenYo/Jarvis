@@ -2,7 +2,7 @@
 
 > **中文摘要**：coding agent 開出 PR，或 owner 要求 review 時，先派一個沒參與實作、也沒繼承作者對話的 fresh reviewer agent 做初步 review。結果以機器帳號留成 PR comment，從不 Approve，也絕不以 owner 的帳號張貼。
 >
-> coding agent 逐條回應，最多來回 3 輪。之後留言交給 owner 做 final check，有未解決的分歧就一併列出。這套流程是最低要求：repository 自己的規則可以再多要求，但不能取消它。
+> finding 分 blocker、concern、nit 三級；某一輪沒有 blocker 就提早結束，最多 3 輪，round 2 起只看上一輪的 blocker、回覆與新的 diff。第 3 輪仍有 blocker 就問 owner 是否再跑一輪。這套流程是最低要求：repository 自己的規則可以再多要求，但不能取消它。
 
 This loop runs when an agent opens a pull request, and when the owner asks an
 agent to review one ("review #N"). It applies in every repository, in Claude
@@ -68,8 +68,10 @@ review requests, such as `orchestration` ("Have Codex (or Claude) review this
 and report back" means an Orca worker), does not apply to this loop.
 
 In round 1 the reviewer gets the PR, its description and the issue, and nothing
-of the author's reasoning. From round 2 on it also gets the previous round's
-findings and the author's replies, as claims to check, not as evidence.
+of the author's reasoning, and reviews the whole PR. From round 2 on it reviews
+only the previous round's blockers, the author's replies to them, as claims to
+check, not as evidence, and the diff of the commits pushed since that round. A
+defect it finds in that diff is a finding like any other.
 
 The reviewer never writes to the shared working tree. It runs tests, mutants
 and probes in a throwaway copy that the brief names, for example a
@@ -83,16 +85,26 @@ repository's own rules would let a reviewing agent approve, because only the
 owner's approval counts here. The coding agent posts the reviewer's report
 **verbatim**, as one PR comment per round, through the machine account. It
 puts its own replies in a separate comment, never under the reviewer's label.
-The report looks like this:
+
+Each finding has one severity:
+
+| Severity | The reviewer gives it when | Effect |
+| --- | --- | --- |
+| `blocker` | It can name a concrete scenario in which the change gives a wrong outcome: wrong behaviour, a broken repository rule or safety boundary, a contradiction of the spec or the owner's decisions, a failing test, a security hole. With no such scenario, the finding is not a blocker. | Blocks consensus until fixed, or declined with a reason the next round (or the owner, for a bot finding) accepts |
+| `concern` | It has a reasoned improvement but no such scenario: an incomplete explanation, a missing edge-case test, an inconsistency that would lead nobody to act wrongly. | Each one is fixed or declined with a reason; none blocks consensus |
+| `nit` | It is a style preference: wording, wrapping, naming. | The author's call; answer in one line (fixed, or left as is) |
+
+The verdict is `NEEDS WORK` when the report has a blocker, and `NO BLOCKERS`
+otherwise. The report looks like this:
 
 ```markdown
 **Reviewer: fresh <runtime and model> (did not write this change)**: round <n> of 3
 
-Verdict: NO OPEN FINDINGS | NEEDS WORK
+Verdict: NO BLOCKERS | NEEDS WORK
 
-| Severity | Where | Scenario → wrong outcome | Fix |
+| Severity | Where | Why (a blocker: scenario → wrong outcome) | Fix |
 | --- | --- | --- | --- |
-| blocking / should-fix / nit | `path:line` | … | … |
+| blocker / concern / nit | `path:line` | … | … |
 
 Surviving mutants: … (code changes only)
 Not checked: … (why)
@@ -100,29 +112,46 @@ Not checked: … (why)
 
 ## How the coding agent responds
 
-For every finding, before the next round, reply in the PR with one of these:
+For every blocker and concern, reply in the PR with one of these:
 
 - **Fixed in `<commit>`**, with what changed, and the test or check that now
   fails without the fix.
 - **Not taking this**, with the reason.
 
-Push the fixes, then run the next round, giving the reviewer what
-[Who reviews](#who-reviews) says.
+Answer a nit in one line: fixed, or left as is.
 
-Findings from other review bots, such as Sourcery, go through the same
-treatment. Answer each finding in a review thread.
+When the round had a blocker and the loop has not hit its stop rule
+([How it ends](#how-it-ends)), push the fixes, then run the next round, giving
+the reviewer what [Who reviews](#who-reviews) says. When it had none, the loop
+has ended ([How it ends](#how-it-ends)).
 
-Then resolve the thread yourself, whether it was fixed or declined with a
-reason. That covers threads opened by a reviewer agent or a bot. A thread the
-owner opened is the owner's to resolve: answer it, and leave it. Leave any other
-thread open only when it needs the owner's decision, and then mention the
-owner in it (`@<owner>`) and say what has to be decided. The owner reads an open
-thread as "this needs me".
+Findings from other review bots, such as Sourcery, get one of the same three
+severities, which the coding agent gives them by the definitions above,
+whatever the bot's own label. Answer each blocker and concern in its review
+thread as above, and a nit in one line. A bot's blocker does not start a round
+by itself: if another round follows, its fix is in that round's diff; if not,
+list its fix commit under "Fixed after the last round, not re-reviewed" in the
+"Ready" comment. If you decline a bot's blocker, do not resolve the thread:
+mention the owner (`@<owner>`) for their decision, list it under "Open
+disagreements" in the "Ready" comment, and do not arm auto-merge until the
+owner decides.
+
+Then resolve every other bot or reviewer thread yourself, whether fixed or
+declined with a reason. A thread the owner opened is the owner's to resolve:
+answer it, and leave it. Leave a bot or reviewer thread open only when it is a
+declined bot blocker or otherwise needs the owner's decision, and then mention
+the owner in it (`@<owner>`) and say what has to be decided. The owner reads an
+open thread as "this needs me".
 
 ## How it ends
 
-Consensus is a round with no blocking or should-fix finding left open. Each
-remaining nit is either fixed or explicitly declined.
+A round whose report has no blocker ends the reviewer rounds, in any round up
+to the third, or in a round the owner asked for. It is consensus unless a
+declined bot blocker is still open for the owner. The coding agent then
+answers that round's concerns and nits, and any remaining bot findings,
+without another round, and lists every commit pushed after that round
+(whether it fixes a concern, a nit or a bot finding) in the "Ready" comment,
+since no reviewer has seen them.
 
 Before posting, list the PR's review threads again, after your last push, since
 a bot may have commented in the meantime:
@@ -141,6 +170,7 @@ with it, until every thread is resolved. The coding agent then posts:
 **Ready for the owner's final check**
 
 - Rounds: <n>. Fixed: <list>. Declined, with the reasons in the threads: <list>.
+- Fixed after the last round, not re-reviewed: none | <commits>.
 - Open disagreements: none | <list>. A disagreement from a review thread is also
   listed below; one from the reviewer's round comment links that comment.
 - Threads left open for the owner, the owner's own included: none | <comment urls>.
@@ -157,13 +187,18 @@ shipped safety boundary still makes enabling auto-merge a person's checkpoint,
 so there it never does until its installed Friday release includes the check
 from [ShenYo/Friday#96](https://github.com/ShenYo/Friday/issues/96); after
 that, only where that check passes.
-It arms it even when a thread is left open for the owner: the merge then waits
-until the owner resolves that thread, which the owner does when deciding.
+Do not arm auto-merge while a declined bot blocker is still open for the
+owner's decision. For any other thread left open for the owner, it still arms
+auto-merge: the merge then waits until the owner resolves that thread, which
+the owner does when deciding.
 Finally the coding agent tells the owner that the PR is ready for their review.
 
-**If round 3 still leaves a blocking or should-fix finding open,** stop the loop.
-Post the same comment with the disagreements listed, and give the decision to
-the owner. Do not arm auto-merge, and do not run a fourth round unasked.
+**If round 3, or a round the owner asked for, still reports a blocker,** stop
+the loop. Fix or answer it as above, post the same comment with the remaining
+blockers listed, and ask the owner whether to run another round. Do not arm
+auto-merge. A round the owner asks for is reviewed like round 2, its report
+header says `round <n> (asked by the owner)`, and it ends the loop when its
+report has no blocker.
 
 ## What the owner does
 
