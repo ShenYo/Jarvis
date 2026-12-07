@@ -141,11 +141,12 @@ open thread as "this needs me".
 
 ## How it ends
 
-A round whose report has no blocker is consensus, and ends the loop, in any
-round up to the third, or in a round the owner asked for. The coding agent
-then answers that round's concerns and any remaining bot findings without
-another round, and lists every commit pushed after that round (whether fixing
-a concern or a bot finding, including a bot blocker) in the "Ready" comment,
+A round whose report has no blocker ends the reviewer rounds, in any round up
+to the third, or in a round the owner asked for. It is consensus unless a
+declined bot blocker is still open for the owner. The coding agent then
+answers that round's concerns and nits, and any remaining bot findings,
+without another round, and lists every commit pushed after that round
+(whether it fixes a concern, a nit or a bot finding) in the "Ready" comment,
 since no reviewer has seen them.
 
 Before posting, list the PR's review threads again, after your last push, since
