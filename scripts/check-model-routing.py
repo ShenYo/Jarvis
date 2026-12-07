@@ -8,7 +8,7 @@ the routing-table markers in ROUTING_MD (default
 docs/dispatch/model-routing.md) and prints one status per row:
   - Codex: the model is in `codex debug models`; hidden or Legacy warns; with
     --live it must also answer a one-word prompt.
-  - agy: the model is in `agy models`.
+  - agy: the model is in `agy models`; Orchestrator cells fail (section 4).
   - Claude Code: with --live, the alias answers a one-word prompt; without,
     UNVERIFIED.
 A cell marked TODO that the CLI does not offer is UNVERIFIED, not FAIL. A
@@ -116,6 +116,15 @@ def check_codex(models):
 
 
 def check_agy(models):
+    remaining = {}
+    for tier, (model, todo) in models.items():
+        if "orchestrator" in model.lower():
+            report("FAIL", f"agy {tier}",
+                   f"{model}: Orchestrator is forbidden (model-routing.md section 4)")
+        else:
+            remaining[tier] = (model, todo)
+    if not remaining:
+        return
     code, out, err = run(["agy", "models"])
     offered = set()
     for line in out.splitlines():
@@ -123,7 +132,7 @@ def check_agy(models):
     if code != 0 or not offered:
         report("UNVERIFIED", "agy", f"could not read `agy models`: {(err or out).strip()[:200]}")
         return
-    for tier, (model, todo) in models.items():
+    for tier, (model, todo) in remaining.items():
         if model in offered:
             report("PASS", f"agy {tier}", model)
         else:

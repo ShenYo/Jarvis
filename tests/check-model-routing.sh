@@ -276,6 +276,26 @@ sed 's/`gem-id-1`/`Gemini 4 Neon`/' "$root/agy-substring/doc.md" >"$root/agy-sub
 mv "$root/agy-substring/doc.new" "$root/agy-substring/doc.md"
 expect agy-substring 1 '^FAIL +agy fast +Gemini 4 Neon not offered' '^PASS +agy strong'
 
+# An agy Orchestrator cell fails even when agy models lists its display name.
+fixture agy-orchestrator-name
+printf 'gem-id-1\tGemini Display One\ngem-id-2\tGemini Display Two\ngemini-pro-orchestrator-argon\tOrchestrator (Argon)\n' >"$root/agy-orchestrator-name/agy.tsv"
+sed 's/`gem-id-2`/`Orchestrator (Argon)`/' "$root/agy-orchestrator-name/doc.md" >"$root/agy-orchestrator-name/doc.new"
+mv "$root/agy-orchestrator-name/doc.new" "$root/agy-orchestrator-name/doc.md"
+expect agy-orchestrator-name 1 '^FAIL +agy strong +Orchestrator \(Argon\):.*section 4' '!^PASS +agy strong' '^PASS +agy fast' '^PASS +agy default' '^PASS +agy escalation'
+
+# An agy Orchestrator cell fails even when agy models lists its model id.
+fixture agy-orchestrator-id
+printf 'gem-id-1\tGemini Display One\ngem-id-2\tGemini Display Two\ngemini-pro-orchestrator-argon\tOrchestrator (Argon)\n' >"$root/agy-orchestrator-id/agy.tsv"
+sed 's/`gem-id-2`/`gemini-pro-orchestrator-argon`/' "$root/agy-orchestrator-id/doc.md" >"$root/agy-orchestrator-id/doc.new"
+mv "$root/agy-orchestrator-id/doc.new" "$root/agy-orchestrator-id/doc.md"
+expect agy-orchestrator-id 1 '^FAIL +agy strong +gemini-pro-orchestrator-argon:.*section 4' '!^PASS +agy strong' '^PASS +agy fast' '^PASS +agy default' '^PASS +agy escalation'
+
+# An agy Orchestrator cell fails even when marked TODO and unoffered.
+fixture agy-orchestrator-todo
+sed 's/`gem-id-2`/`Orchestrator (Future)`, TODO/' "$root/agy-orchestrator-todo/doc.md" >"$root/agy-orchestrator-todo/doc.new"
+mv "$root/agy-orchestrator-todo/doc.new" "$root/agy-orchestrator-todo/doc.md"
+expect agy-orchestrator-todo 1 '^FAIL +agy strong +Orchestrator \(Future\):.*section 4' '!^UNVERIFIED +agy strong' '!^PASS +agy strong' '^PASS +agy fast'
+
 # --live: a probe that answers OK passes (fakes only).
 fixture live-ok
 LIVE=1 expect live-ok 0 '^PASS +claude fast +haiku' '^PASS +claude escalation +fable' \
