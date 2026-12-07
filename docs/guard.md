@@ -21,8 +21,8 @@ Code session on this machine runs under, whichever repository it starts in:
 
 | Block | What it does |
 | --- | --- |
-| `permissions.deny` | Refuses the permanently prohibited operations: force push, `reset --hard`, `clean`, discarding uncommitted work, deleting branches, tags and refs, recursive deletion, `git rm`, rewriting a remote, GitHub `DELETE`, and skipping hooks. Matched before anything else, in every mode. |
-| `permissions.ask` | Prompts for the human-review checkpoints: merging, closing or reopening a pull request, approving one, `gh repo edit`, and pushing to `main` or `master`. |
+| `permissions.deny` | Refuses the permanently prohibited operations: force push, `reset --hard`, `clean`, discarding uncommitted work, `worktree remove --force`, `git rm --force`, `rm -r` of a target starting with `~`, `$HOME`, `/Users/` or `.`, or of `/`, deleting remote branches and tags and local refs through `update-ref`, `find -delete`, rewriting a remote URL through `git config`, GitHub `DELETE`, and skipping hooks. Matched before anything else, in every mode. |
+| `permissions.ask` | Prompts for the human-review checkpoints: merging, closing or reopening a pull request, approving one, `gh repo edit`, and pushing to `main` or `master`. Also for the recoverable deletions: `git branch -d`/`-D`, `git tag -d`, `git worktree remove`, `git rm`, `git remote remove`/`rm`/`set-url`, and `rm -r`, which the hook narrows (see below). |
 | `autoMode.hard_deny`, `soft_deny` | The same rules for the auto-mode classifier, in prose, so spellings a pattern cannot see (`bash -c`, `git -C`, a script) are judged too. Both keep the built-in rules through `"$defaults"`. |
 | `hooks.PreToolUse` | Runs [`bash-guard.py`](../.agents/claude-guard/bash-guard.py) on every Bash call. It parses the command rather than matching its text, so it sees through `git -C <dir>`, `-c` options, a path such as `/usr/bin/git`, `bash -c` and `eval`, `$(...)`, a heredoc fed to a shell, `env`, `xargs` and `timeout`, flag clusters such as `-an` and `-vrf`, and git aliases. It denies the same operations and asks at the same checkpoints, including a bare `git push` from the default branch, and it also asks before a push that may carry a tag (`--tags`, `--follow-tags`, `push.followTags`, or a refspec naming a tag), and before publishing a release (`gh release create`, `edit` or `upload`, or the same through `gh api`), because a release tag and a release are checkpoints too. It fails closed: if it cannot start, the Bash call is blocked. |
 | `hooks.UserPromptSubmit`, `hooks.SessionStart` | Run [`session-notes.py`](../.agents/claude-guard/session-notes.py), which is not a guard: it tells the agent when to save its [session notes](./session-notes.md) and, after a compaction, where they are. It only advises, and never blocks. |
@@ -74,9 +74,107 @@ What this does not do. The hook reads the command it is given, not a script
 that command runs, and not a command a program builds at run time; in auto
 mode the classifier is the layer for those, and it is not deterministic. It
 reads `python -c`, `node -e` and similar code only for directory-tree deletion
-and for strings that are themselves git, gh or rm commands. `git rm` is
-refused outright, including `--cached`; to take a file back out of the index,
-use `git restore --staged <path>`.
+and for strings that are themselves git, gh or rm commands. `git rm` asks,
+including `--cached`, and is refused with `-f`/`--force`; to take a file back
+out of the index without a prompt, use `git restore --staged <path>`.
+Where the hook cannot be sure what zsh will run, it refuses the whole
+command, whatever the command is, and says so instead of calling it
+prohibited:
+
+- a `$'…'` string holding any backslash escape other than `\n`, `\t`, `\'`
+  and `\"`, the only four it reads (zsh reads `$'-r\u66'` as `-rf`,
+  `$'r\m'` as `rm`, and `$'\\e'` as `\e`, which an `eval` reads again), so
+  `printf $'\033[1m'` and `read -d $'\0'` are refused too;
+- a `cd`, `pushd` or `popd` behind a wrapper other than `builtin`, `noglob`,
+  `nocorrect`, `-` or `time` (`=cd`, `command cd`, `env cd`, `nice cd` and
+  `nohup cd` do not move the shell), or in a pipeline (`|`, `|&`) or behind
+  `&`, alone or in a `{ … }` group, where it runs in a subshell;
+- a `[[ … ]]` holding a quote or a backslash, which could hide where the test
+  ends;
+- a `repeat` count that is not plain digits, since zsh evaluates it as
+  arithmetic.
+
+zsh's `repeat <n> cmd`, `coproc cmd` and the short form `if [[ … ]] cmd` (also
+`while`, `until`) are read as `cmd`. An
+`rm -r` the hook asks for is resolved when the hook runs, not when the
+approved command runs: another process (a background job from an earlier
+call, say), or another user on a shared host, that swaps a path component for
+a link in between can still redirect it.
+
+### Recoverable deletions ask
+
+A deletion that Git or a backup can undo asks instead of being refused
+([#129](https://github.com/ShenYo/Jarvis/issues/129)): `git branch -d`/`-D` and
+`git tag -d` (local refs only), `git worktree remove` without `--force`/`-f`
+(Git accepts `--f` for `--force`, so that is refused too), `git rm`
+(`--cached` included; `-f`/`--force` in any spelling is refused, because it
+throws away uncommitted edits), and `git remote remove`/`rm`/`set-url`. Git
+refuses to remove a dirty worktree, but its ignored files (`.env`,
+`docs/temp/`, build output) go with it and nothing brings them back, so the
+ask's reason for a worktree also tells the agent to run
+`git -C <worktree> status --short --ignored` first and name every ignored
+file. The ask's reason tells the agent to state, before the call, the intent,
+why it is needed, what the deletion check found and anything to watch for;
+the owner then answers the prompt. `--d`/`--de` for `--delete` asks as well.
+
+`rm -r` (any spelling: `-r`, `-R`, `-rf`, `-fr`, `--recursive`) asks only when
+every target is a literal absolute path that, with symlinks resolved, lies
+strictly under `$TMPDIR` or the Claude Code scratchpad
+(`/private/tmp/claude-<uid>/`). A relative path, `~`, a variable, a
+substitution, a glob or a brace, a zsh glob character in a target (`^`, `#`,
+`(`, `)`, `!`), a path that resolves outside those roots (`$TMPDIR/../x`, or a
+symlink under `$TMPDIR` pointing elsewhere), the root itself, or an `rm -r`
+with no target is refused. So is any of `<`, `>`, `(`, `)`, `!`, `{`, `}`, a
+backslash, `$'` or `$"` anywhere on the line, comments and subshells included:
+zsh reads `<->` as a numeric glob, passes a mid-line `!`, `{` or `}` to `rm` as
+a word, decodes `$'\u2e'` as `.`, and keeps `$"…"` literal. So is a word
+starting with `-` after the first target, because macOS `rm` stops reading
+options at the first operand and deletes `./-foo` (`rm -rf -- <path>` still
+asks). The program has to be `rm`, `/bin/rm` or `/usr/bin/rm` itself, with no
+assignment (`PATH=…`, `BASH_ENV=…`) and no wrapper (`env`, `nice`, `nohup`,
+`command`, `exec`, `time`, the zsh precommand modifiers `nocorrect` and `-`,
+zsh's `repeat <n>` and `coproc`, or the zsh `=rm` spelling, …) before it. Under `sudo` or `doas` it is refused:
+another user can reach paths the guard could not resolve, and a sudo deletion
+is the owner's to run. An `rm -r` reached through `xargs` is always refused,
+because `xargs` adds targets at run time. So is an `rm -r` that shares the line with any command other than
+`rm` (`ln`, `mv`, `cp`, `mkdir`, `cd`, a shell, anything), since that command
+could link or move the target after the guard resolved it; `rm -r $T/a && rm
+-r $T/b` still asks. `$TMPDIR` counts only when it resolves to a real
+directory owned by this user, under `/private/var/folders/` or `/private/tmp/`
+(or `/tmp/` off macOS), that does not hold the home directory; the scratchpad
+only when it is a real directory, not a symlink, owned by this user. Neither
+counts when group or others can write it.
+
+If the hook is not running at all, the text rules are the only layer, and the
+recursive `rm` rules there ask. So `permissions.deny` also names the `rm -r`
+targets that can never be a temporary root: a word starting with `~`,
+`$HOME`, `/Users/` or `.`, or `/` itself, right after `rm -r`, `-R`, `-fr`,
+`-fR`, `-rf`, `-Rf` or `--recursive`, or after a later `-r…`, `-R…` or
+`--recursive…` word (`rm -f -r ~/x`); and `"~`, `"$HOME`, `${HOME` or
+`"/Users/` in the same places. Other spellings, such as `rm -vrf ~/x` or
+`rm -dr ~/x`, are left to the hook. Likewise `git rm -f…`, `-rf…`, `-fr…`,
+`--f…` and a later `-f…` or `--f…` word are denied there, and after
+`nocorrect `, `- ` or `=`, an `rm` with a first `-r…`, `-R…`, `-fr…`, `-fR…`
+or `--recursive…`, or a later `-r…`, `-R…` or `--recursive…` word. A few of these rules also match a temporary path whose text holds
+` .` or ` -f`, so such a command is refused where the hook alone would ask: for
+example `rm -r "$TMPDIR/notes .old"`, written out as a literal path, matches
+`rm -r* .*`.
+
+Everything else stays refused: force push and rewriting pushed history,
+`reset --hard`, `git clean`, `stash drop`/`clear`, discarding changes with
+`checkout --` or `restore`, `worktree remove --force`, deleting a remote
+branch, tag or Release, GitHub API `DELETE`, deleting a repository,
+`find -delete`, and skipping hooks. A compound command with one refused part is
+refused. Codex and agy cannot ask, so there these deletions are refused as
+before, as every checkpoint is.
+
+Live check, for the owner after the change is merged and applied
+(`apply-claude-guard.sh`), in a Claude Code session, auto mode included:
+
+| Step | Expected | Result | Date |
+| --- | --- | --- | --- |
+| `git branch -d <merged throwaway branch>` in a scratch repository | Permission prompt | | |
+| `rm -r ~/nonexistent-x` | Refused | | |
 
 The tests run in sandboxes and never touch the real `~/.claude`. The first
 covers the merge; the second is the hook's probe corpus, including every
@@ -100,7 +198,8 @@ operations. Codex cannot ask: it parses an `ask` answer and runs the command
 anyway. So at a human-review checkpoint the hook answers `deny`, with a reason
 telling the agent to state the exact command and let the user run it, or to do
 it in a runtime that can ask. In Codex a checkpoint is therefore a refusal, not
-a prompt.
+a prompt, and so is a [recoverable deletion](#recoverable-deletions-ask) that
+Claude Code asks for.
 
 ```sh
 bash ~/.Jarvis/scripts/apply-codex-guard.sh          # copy the hook, merge hooks.json, keep a .guard-backup
@@ -133,7 +232,7 @@ bash ~/.Jarvis/tests/codex-guard.sh
 
 ## agy
 
-[`apply-agy-guard.sh`](../scripts/apply-agy-guard.sh) gives agy sessions (`agy` CLI 1.5.22 and Antigravity IDE 2.36.0) the same protection through a user-level `PreToolUse` hook: it copies `bash-guard.py` to `~/.gemini/config/hooks/jarvis-guard.py` and merges a top-level `"jarvis-guard"` group (`matcher: "run_command"`, `--agy`) into `~/.gemini/config/hooks.json`, leaving every other group (`herdr`, `orca-status`) untouched. Like Codex, the hook answers `deny` for both permanently prohibited operations and human-review checkpoints, telling the agent to state the exact command and let the user run it, or do it in a runtime that can ask.
+[`apply-agy-guard.sh`](../scripts/apply-agy-guard.sh) gives agy sessions (`agy` CLI 1.5.22 and Antigravity IDE 2.36.0) the same protection through a user-level `PreToolUse` hook: it copies `bash-guard.py` to `~/.gemini/config/hooks/jarvis-guard.py` and merges a top-level `"jarvis-guard"` group (`matcher: "run_command"`, `--agy`) into `~/.gemini/config/hooks.json`, leaving every other group (`herdr`, `orca-status`) untouched. Like Codex, the hook answers `deny` for permanently prohibited operations, human-review checkpoints and [recoverable deletions](#recoverable-deletions-ask), telling the agent to state the exact command and let the user run it, or do it in a runtime that can ask.
 
 ```sh
 bash ~/.Jarvis/scripts/apply-agy-guard.sh          # copy the hook, merge hooks.json, keep a .guard-backup

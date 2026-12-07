@@ -10,7 +10,8 @@ aliases, expands short-flag clusters, and resolves a bare `git push` against
 the branch it would push.
 
 It answers "deny" for the permanently prohibited operations and "ask" for the
-human-review checkpoints, and says nothing otherwise, so the normal permission
+human-review checkpoints and for deletions Git or a backup can undo (see
+temporary_path for rm -r), and says nothing otherwise, so the normal permission
 flow decides. It never answers "allow".
 
 What it cannot see: a script file it is asked to run, a program that builds a
@@ -75,7 +76,19 @@ PROHIBITED = (
     "State the exact command and its target, and ask the user to run it "
     "themselves."
 )
+UNREADABLE = (
+    "The guard cannot be sure what zsh will run here, so it refuses the "
+    "command; the operation itself may be fine. Rewrite it in plainer syntax, "
+    "or ask the user to run it."
+)
 CHECKPOINT = "This is a human-review checkpoint: a person decides it."
+RECOVERABLE = (
+    "It can be undone, so the user answers it in the permission prompt. Before "
+    "the call, state in your message the intent, why it is needed, what the "
+    "deletion check found (each target exists and is what it should be, nothing "
+    "still uses it, the command reaches only what is meant) and anything to "
+    "watch for."
+)
 CODEX_CHECKPOINT = (
     CHECKPOINT[:-1] + ", and Codex cannot ask. State the exact command and "
     "let the user run it, or do it in a runtime that can ask."
@@ -340,6 +353,10 @@ class Result:
         self.setup_broken = False  # ...because the applied identity's record or env is not sound
         self.auto_merges = []  # each `gh pr merge --auto` still to be verified
         self.command = ""      # the whole command text, which an auto-merge must be all of
+        self.recoverable = False  # an ask is a recoverable deletion: its reason says what to state first
+        self.rm_temp = False   # an rm -r under a temporary root asked
+        self.not_rm = False    # the line runs a simple command other than rm
+        self.unreadable = []   # denials because the guard cannot tell what zsh will run
 
     def github_write(self, what):
         if what not in self.writes:
@@ -381,9 +398,22 @@ class Result:
         if why not in self.deny:
             self.deny.append(why)
 
+    def unsure(self, why):
+        """Deny because the guard cannot be sure what zsh will run, not
+        because the operation is prohibited."""
+        self.no(why)
+        if why not in self.unreadable:
+            self.unreadable.append(why)
+
     def check(self, why):
         if why not in self.ask:
             self.ask.append(why)
+
+    def undoable(self, why):
+        """Ask for a deletion Git or a backup can undo. Codex and agy mode
+        still deny it, as they deny every ask."""
+        self.check(why)
+        self.recoverable = True
 
 
 class Ctx:
@@ -446,10 +476,11 @@ def cut_heredocs(text):
     return "\n".join(out), bodies
 
 
-def cut_substitutions(text, subs):
+def cut_substitutions(text, subs, problems):
     """Pull out $(...), `...`, <(...) and >(...); turn unquoted newlines
     into `;`. Each substitution becomes a placeholder word, and its text is
-    appended to `subs` to be analysed as a command of its own."""
+    appended to `subs` to be analysed as a command of its own. A $'...' the
+    guard cannot read as zsh does adds a reason to `problems`."""
     out = []
     i, n = 0, len(text)
     quote = None
@@ -474,7 +505,12 @@ def cut_substitutions(text, subs):
                 step = 2 if text[j] == "\\" and j + 1 < n else 1
                 raw.append(text[j:j + step])
                 j += step
-            out.append(shlex.quote(ansi_c("".join(raw))))
+            bad = [r for r in raw if r.startswith("\\") and r not in ANSI_C_READ]
+            if bad:
+                problems.append("$'...' holds the escape %s, which the guard does not read "
+                                "(it reads only \\n, \\t, \\' and \\\")"
+                                % bad[0].replace("\n", "<newline>"))
+            out.append(shlex.quote("".join(ANSI_C_READ.get(r, r) for r in raw)))
             i = j + 1
             continue
         if quote is None and text.startswith('$"', i):
@@ -533,14 +569,10 @@ def cut_substitutions(text, subs):
     return "".join(out)
 
 
-def ansi_c(raw):
-    """Decode the body of a bash $'...' string the way bash would."""
-    try:
-        import codecs
-        return codecs.decode(raw.replace("\\'", "'").replace("\\e", "\\x1b"),
-                             "unicode_escape")
-    except Exception:
-        return raw
+# The only $'...' escapes the guard reads. zsh reads the rest in ways that
+# are easy to get wrong ($'-r\u66' is -rf, $'r\m' is rm, $'\\e' is \e to an
+# eval), so any other backslash denies the whole command.
+ANSI_C_READ = {"\\n": "\n", "\\t": "\t", "\\'": "'", '\\"': '"'}
 
 
 SEPARATORS = {";", ";;", "&&", "||", "|", "|&", "&", "(", ")", "{", "}", "!"}
@@ -566,25 +598,46 @@ def split_operators(tokens):
     return out
 
 
+FORKS = ("|", "|&", "&")
+
+
 def segments(text):
-    """Split into simple commands. Yields (operator before it, words); a
-    subshell's parentheses come through as their own ("(", None) and
-    (")", None) so the caller can scope a cd inside one."""
+    """Split into simple commands. Yields (operator before it, words, forked),
+    where forked says it is part of a pipeline or behind &, alone or in a
+    { } or ( ) group, so zsh may run it in a subshell; a subshell's
+    parentheses come through as their own ("(", None, False) and
+    (")", None, False) so the caller can scope a cd inside one."""
     lex = shlex.shlex(text, posix=True, punctuation_chars=";&|()<>")
     lex.whitespace_split = True
     lex.commenters = ""
     tokens = split_operators(list(lex))
     seg, op, out = [], None, []
+    groups, closed, last = [], None, None  # open groups; the group just closed; the last separator
     k = 0
     while k < len(tokens):
         t = tokens[k]
         nxt = tokens[k + 1] if k + 1 < len(tokens) else None
         if t in SEPARATORS:
             if seg:
-                out.append((op, seg))
+                out.append([op, seg, op in FORKS or t in FORKS])
+                closed = None
+            elif t in FORKS and closed:
+                for e in out[closed[0]:closed[1]]:
+                    e[2] = True
             seg = []
+            if t in ("{", "("):
+                groups.append((len(out), last in FORKS))
+            elif t in ("}", ")") and groups:
+                start, piped = groups.pop()
+                closed = (start, len(out))
+                if piped:
+                    for e in out[start:]:
+                        e[2] = True
+            elif t not in FORKS:
+                closed = None
+            last = t
             if t in ("(", ")"):
-                out.append((t, None))
+                out.append([t, None, False])
                 op = None
             else:
                 op = t
@@ -601,10 +654,11 @@ def segments(text):
             k += 1
         else:
             seg.append(t)
+            last = None
         k += 1
     if seg:
-        out.append((op, seg))
-    return out
+        out.append([op, seg, op in FORKS])
+    return [tuple(e) for e in out]
 
 
 def analyze_text(text, ctx, res, depth=0, bodies=None):
@@ -620,11 +674,19 @@ def analyze_text(text, ctx, res, depth=0, bodies=None):
                       lambda m: "__HEREDOC_%d__" % (int(m.group(1)) + base), text)
         bodies.extend(own)
     subs = []
-    text = cut_substitutions(text, subs)
+    problems = []
+    text = cut_substitutions(text, subs, problems)
+    for why in problems:
+        res.unsure(why)
+    # A quoted or escaped ]] would end the test early for the guard but not for zsh.
+    for m in re.finditer(r"(?:^|(?<=[\s;&|(!{]))\[\[(?=\s)(.*?)\]\]", text, re.S):
+        if re.search(r"[\"'\\]", m.group(1)):
+            res.unsure("[[ ... ]] holds a quote or a backslash, so the guard cannot tell "
+                       "where the test ends")
     for sub in subs:
         analyze_text(sub, ctx.copy(), res, depth + 1, bodies)
     outer, prev = [], None
-    for op, seg in segments(text):
+    for op, seg, forked in segments(text):
         if op == "(":
             outer.append(ctx)
             ctx, prev = ctx.copy(), None
@@ -633,7 +695,7 @@ def analyze_text(text, ctx, res, depth=0, bodies=None):
             ctx, prev = (outer.pop() if outer else ctx), None
             continue
         piped = piped_text(prev, ctx, bodies) if op in ("|", "|&") and prev else []
-        analyze_argv(seg, ctx, res, depth, bodies, piped)
+        analyze_argv(seg, ctx, res, depth, bodies, piped, forked)
         prev = seg
 
 
@@ -721,6 +783,7 @@ def plain_args(argv):
 WRAPPERS = {
     "command": ("", ()), "builtin": ("", ()), "nohup": ("", ()),
     "noglob": ("", ()), "time": ("", ()),
+    "nocorrect": ("", ()), "-": ("", ()),  # zsh precommand modifiers
     "exec": ("a", ()),
     "sudo": ("ugCDhprtUTR", ("--user", "--group", "--close-from", "--chdir", "--host",
                              "--prompt", "--role", "--type", "--other-user",
@@ -796,17 +859,28 @@ def strip_options(name, argv, res):
     return argv, split
 
 
-def unwrap(argv, res):
-    """Strip assignments and wrapper commands; return the real argv."""
+def unwrap(argv, res, seen=None):
+    """Strip assignments and wrapper commands; return the real argv. The
+    wrappers' names, and "=" for each assignment, are added to `seen` when
+    it is given."""
     while argv:
         m = ASSIGN.match(argv[0])
         if m:
             check_assignment(m.group(1), m.group(2), res)
+            if seen is not None:
+                seen.append("=")  # an assignment before the command
             argv = argv[1:]
+            continue
+        if argv[0].startswith("=") and len(argv[0]) > 1:
+            if seen is not None:
+                seen.append("=cmd")  # zsh EQUALS: =rm runs the rm found on PATH
+            argv = [argv[0][1:]] + argv[1:]
             continue
         name = os.path.basename(argv[0])
         if name not in WRAPPERS:
             return argv
+        if seen is not None:
+            seen.append(name)
         argv, split = strip_options(name, argv[1:], res)
         if split is not None:
             argv = shlex.split(split) + argv  # and unwrap what it split, too
@@ -817,19 +891,53 @@ def unwrap(argv, res):
     return argv
 
 
-def analyze_argv(argv, ctx, res, depth, bodies, piped=()):
-    while argv and argv[0] in KEYWORDS:
+def analyze_argv(argv, ctx, res, depth, bodies, piped=(), forked=False):
+    wrappers = []
+    while argv and (argv[0] in KEYWORDS or argv[0] in ("repeat", "coproc", "[[")):
+        if argv[0] == "[[":  # zsh: if [[ ... ]] cmd, with no separator
+            res.not_rm = True
+            argv = argv[argv.index("]]") + 1:] if "]]" in argv else []
+            continue
+        if argv[0] in ("repeat", "coproc"):  # zsh: repeat N cmd, coproc cmd
+            wrappers.append(argv[0])
+            if argv[0] == "repeat" and not re.fullmatch(r"[0-9]+", argv[1] if len(argv) > 1 else ""):
+                res.unsure("the repeat count is not a plain number, and zsh evaluates it as "
+                           "arithmetic, which can run commands")
+            argv = argv[2:] if argv[0] == "repeat" else argv[1:]
+            continue
+        if argv[0] == "time":
+            wrappers.append("time")
+            argv = argv[1:]
+            while argv and argv[0] in ("-p", "--"):  # time's own options, not the command
+                stop, argv = argv[0] == "--", argv[1:]
+                if stop:
+                    break
+            continue
         argv = argv[1:]
     if not argv or argv[0] in ("for", "case", "select", "function"):
+        if argv:
+            res.not_rm = True
         return
     stdin = heredoc_bodies(argv, bodies) + stdin_files(argv, ctx) + list(piped)
-    argv = unwrap(plain_args(argv), res)
+    argv = unwrap(plain_args(argv), res, wrappers)
+    name = os.path.basename(argv[0]) if argv else ""
+    if name != "rm":
+        res.not_rm = True  # anything else in the line could change an rm target first
     if not argv:
         return
-    name = os.path.basename(argv[0])
     args = argv[1:]
 
     if name in ("cd", "pushd", "popd"):
+        other = [w for w in wrappers if w not in CD_KEEPS_BUILTIN]
+        if other:
+            res.unsure("%s behind %s may not change the shell's directory, so the guard cannot "
+                       "tell where the next command runs" % (name, other[0]))
+            return
+        if forked:
+            res.unsure("%s in a pipeline or behind & runs in a subshell and does not change the "
+                       "shell's directory, so the guard cannot tell where the next command runs"
+                       % name)
+            return
         follow_cd(name, [a for a in args if a not in ("-P", "-L", "-e", "-@")], ctx)
         return
     if name in SHELLS:
@@ -868,9 +976,13 @@ def analyze_argv(argv, ctx, res, depth, bodies, piped=()):
     elif name == "gh":
         analyze_gh(args, ctx, res, stdin)
     elif name == "rm":
-        analyze_rm(args, res)
+        analyze_rm(args, res, wrappers, argv[0])
     elif name == "find":
         analyze_find(args, ctx, res, depth, bodies)
+
+
+# Wrappers, and "=" for an assignment, after which cd is still zsh's builtin.
+CD_KEEPS_BUILTIN = ("builtin", "noglob", "nocorrect", "-", "time", "=")
 
 
 def follow_cd(name, args, ctx):
@@ -1309,7 +1421,12 @@ def stash_rule(o, directory, res):
 
 def worktree_rule(o, directory, res):
     if o.pos[:1] and o.pos[0] == "remove":
-        res.no("git worktree remove deletes a worktree")
+        if "f" in o.short or has_long(o, "--force", 3):  # Git takes --f for --force
+            res.no("git worktree remove --force deletes a worktree with uncommitted work")
+        else:
+            res.undoable("git worktree remove deletes a clean worktree and its ignored files; "
+                         "first run git -C <worktree> status --short --ignored and name every "
+                         "ignored file in your message, since nothing brings those back")
 
 
 def checkout_rule(o, directory, res):
@@ -1334,13 +1451,13 @@ def switch_rule(o, directory, res):
 
 
 def branch_rule(o, directory, res):
-    if "d" in o.short or "D" in o.short or has_long(o, "--delete", 5):
-        res.no("git branch -d/-D deletes a branch")
+    if "d" in o.short or "D" in o.short or has_long(o, "--delete", 3):
+        res.undoable("git branch -d/-D deletes a local branch")
 
 
 def tag_rule(o, directory, res):
-    if "d" in o.short or has_long(o, "--delete", 5):
-        res.no("git tag -d deletes a tag")
+    if "d" in o.short or has_long(o, "--delete", 3):
+        res.undoable("git tag -d deletes a local tag")
 
 
 def update_ref_rule(o, directory, res):
@@ -1356,12 +1473,15 @@ def symbolic_ref_rule(o, directory, res):
 
 
 def rm_rule(o, directory, res):
-    res.no("git rm deletes files (to unstage, use git restore --staged <path>)")
+    if "f" in o.short or has_long(o, "--force", 3):
+        res.no("git rm --force deletes uncommitted edits, which nothing brings back")
+        return
+    res.undoable("git rm deletes tracked files (to unstage only, use git restore --staged <path>)")
 
 
 def remote_rule(o, directory, res):
     if o.pos[:1] and o.pos[0] in ("remove", "rm", "set-url"):
-        res.no("git remote %s removes or rewrites a remote" % o.pos[0])
+        res.undoable("git remote %s removes or rewrites a remote" % o.pos[0])
 
 
 def config_rule(o, directory, res):
@@ -1965,10 +2085,93 @@ def read_small(path, cwd=None):
 
 # --- rm, find -----------------------------------------------------------------
 
-def analyze_rm(args, res):
+# The only programs the rm -r ask path accepts, named as typed.
+REAL_RM = ("rm", "/bin/rm", "/usr/bin/rm")
+# Wrappers that run the command as another user.
+OTHER_USER = ("sudo", "doas")
+
+
+def analyze_rm(args, res, wrappers=(), program="rm"):
     o = parse(args)
     if "r" in o.short or "R" in o.short or has_long(o, "--recursive", 5):
-        res.no("rm -r deletes a directory tree")
+        if "xargs" in wrappers:
+            res.no("rm -r under xargs deletes targets the guard cannot see")
+        elif any(w in OTHER_USER for w in wrappers):
+            res.no("rm -r under sudo or doas runs as another user, who can reach paths the guard "
+                   "cannot resolve (a sudo deletion is the owner's to run)")
+        elif wrappers or program not in REAL_RM:
+            res.no("rm -r with an assignment, a wrapper or a program other than rm, /bin/rm or "
+                   "/usr/bin/rm before it may not run the real rm")
+        elif option_after_target(args):
+            res.no("rm -r with a word starting with - after a target, which macOS rm reads as "
+                   "another target in the working directory")
+        elif o.pos and all(temporary_path(t) for t in o.pos):
+            res.undoable("rm -r deletes a directory tree under the temporary directory")
+            res.rm_temp = True
+        else:
+            res.no("rm -r deletes a directory tree outside the temporary directory (only literal "
+                   "absolute paths under $TMPDIR or the Claude Code scratchpad may be asked for)")
+
+
+# Claude Code's scratchpad root, by uid. Fixed here on purpose: nothing in the
+# hook's environment may widen it (the suite repoints it by loading the module).
+SCRATCH_ROOT_FMT = "/private/tmp/claude-%d"
+
+
+def owned_dir(path):
+    """A real directory, not a symlink, owned by this user, that neither
+    group nor others can write."""
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return False
+    return (stat.S_ISDIR(st.st_mode) and st.st_uid == os.getuid()
+            and st.st_mode & 0o022 == 0)  # neither group nor others may write
+
+
+def option_after_target(args):
+    """True when a word starting with - follows the first operand. getopt(3),
+    which macOS rm uses, stops at the first non-option, so such a word is one
+    more operand, relative to the working directory."""
+    k = 0
+    while k < len(args) and args[k].startswith("-") and args[k] != "-":
+        k += 1
+        if args[k - 1] == "--":
+            break
+    return any(a.startswith("-") for a in args[k + 1:])
+
+
+def temporary_roots():
+    """$TMPDIR and the Claude Code scratchpad, symlinks resolved. Each counts
+    only as a real directory owned by this user. $TMPDIR also has to resolve
+    under /private/var/folders/ or /private/tmp/ (or /tmp/ off macOS) and must
+    not hold the home directory."""
+    home = os.path.realpath(os.path.expanduser("~"))
+    prefixes = ("/private/var/folders/", "/private/tmp/")
+    if sys.platform != "darwin":
+        prefixes += ("/tmp/",)
+    roots = []
+    tmp = os.environ.get("TMPDIR") or ""
+    if os.path.isabs(tmp):
+        r = os.path.realpath(tmp)
+        if (r.startswith(prefixes) and owned_dir(r)
+                and not (home + os.sep).startswith(r.rstrip(os.sep) + os.sep)):
+            roots.append(r)
+    scratch = SCRATCH_ROOT_FMT % os.getuid()
+    if owned_dir(scratch) and owned_dir(os.path.realpath(scratch)):
+        roots.append(os.path.realpath(scratch))
+    return roots
+
+
+def temporary_path(target):
+    """True when the rm target is a literal absolute path that, symlinks
+    resolved, lies strictly under a temporary root. A variable, a
+    substitution, a glob, a brace, a ~ or a zsh glob character (^ # ( ) !)
+    is not literal."""
+    if not os.path.isabs(target) or "__SUBST__" in target or re.search(r"[$`*?\[\]{}~^#()!]", target):
+        return False
+    path = os.path.realpath(target)
+    return any(path.startswith(r + os.sep) for r in temporary_roots())
 
 
 def analyze_find(args, ctx, res, depth, bodies):
@@ -1998,6 +2201,12 @@ def decide(command, cwd):
     except Exception as exc:  # unparseable: fail closed only where it matters
         if SUSPECT.search(command):
             res.no("the guard could not parse the command (%s: %s)" % (type(exc).__name__, exc))
+    if res.rm_temp and res.not_rm:
+        res.no("rm -r shares the line with another command, which could move or link its "
+               "target before it runs (run the rm -r on its own)")
+    if res.rm_temp and re.search(r"[<>()!{}\\]|\$'|\$\"", command):
+        res.no("rm -r with < > ( ) ! { } \\ $' or $\" on the line, which zsh may read "
+               "differently from the guard (a <-> glob, a literal !, a \\u escape)")
     res.judge_identity()
     if res.auto_merges and not (res.deny or res.unset or res.hijack):
         for form in res.auto_merges:
@@ -2083,12 +2292,14 @@ def run():
             suffix += " " + switch_note()
         emit("deny", (GUARD + ": " + "; ".join(reasons) + ". " + advice + suffix).rstrip())
     elif res.deny:
-        emit("deny", GUARD + ": " + "; ".join(res.deny) + ". " + PROHIBITED)
+        tail = UNREADABLE if all(w in res.unreadable for w in res.deny) else PROHIBITED
+        emit("deny", GUARD + ": " + "; ".join(res.deny) + ". " + tail)
     elif res.ask and (CODEX or AGY):
         cp = CODEX_CHECKPOINT if CODEX else AGY_CHECKPOINT
         emit("deny", GUARD + ": " + "; ".join(res.ask) + ". " + cp)
     elif res.ask:
-        emit("ask", GUARD + ": " + "; ".join(res.ask) + ". " + CHECKPOINT)
+        emit("ask", GUARD + ": " + "; ".join(res.ask) + ". " + CHECKPOINT
+             + (" " + RECOVERABLE if res.recoverable else ""))
 
 
 def main():
