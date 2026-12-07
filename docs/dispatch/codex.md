@@ -49,7 +49,8 @@ runs through [CLI fallback](#cli-fallback), which roots its
 
 1. The Commander splits the task into independent file scopes and assigns
    each to an Implementer or a Worker.
-2. Children that write (Implementers, and Workers applying a proved
+2. Outside Herdr ([model-routing §5](./model-routing.md#5-herdr-agents)),
+   children that write (Implementers, and Workers applying a proved
    mechanical pattern) run through `codex exec` in their own worktree, as in
    [CLI fallback](#cli-fallback). A verifier or reviewer that runs tests or
    writes mutants is dispatched the same way in its own worktree or a
@@ -72,10 +73,10 @@ Git rules, or [`~/.Jarvis/docs/git.md`](../git.md) where it has none.
 
 ## CLI fallback
 
-Every writing child and every verifier or reviewer that runs tests or writes
-mutants runs this way, and so does any child when native collaboration is
-unavailable. Keep the interactive session as Commander and use bounded
-headless runs:
+Outside Herdr ([model-routing §5](./model-routing.md#5-herdr-agents)), every
+writing child and every verifier or reviewer that runs tests or writes mutants
+runs this way, and so does any child when native collaboration is unavailable.
+Keep the interactive session as Commander and use bounded headless runs:
 
 ```sh
 # Writer (own worktree) or verifier/reviewer running tests (throwaway copy):
@@ -90,6 +91,10 @@ codex exec --ephemeral --sandbox read-only -m <model> \
 
 Take `<model>` and `<effort>` from the tier's row in
 [`model-routing.md`](./model-routing.md).
+
+The Commander runs `codex exec` (and `git worktree add`) outside its own
+sandbox, with the user's approval, because the sandboxed shell has no network
+and cannot write `~/.codex`.
 
 Give `--sandbox workspace-write` only to a writer in its own worktree or to
 a verifier or reviewer in a throwaway copy (such as a `git archive`
