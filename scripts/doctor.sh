@@ -18,6 +18,7 @@
 #   identity        apply-agent-identity.sh --check   optional; includes SSH and gh (network);
 #                   only "state: applied" is ok
 #   identity-codex  apply-agent-identity.sh --check --codex
+#   identity-agy    apply-agent-identity.sh --check --agy
 #   live-callback   always UNVERIFIED: no static check proves a running session calls the hook
 # It does not run the `core.hooksPath` check of the setup guide.
 #
@@ -63,6 +64,7 @@ done
 
 codex_home="${CODEX_HOME:-$HOME/.codex}"
 claude_home="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+agy_home="${AGY_CONFIG_DIR:-$HOME/.gemini/config}"
 identity_file="${JARVIS_AGENT_IDENTITY_FILE:-$HOME/.Jarvis/config-local/agent-identity}"
 
 # Not installed means nothing of Jarvis is here. Every check below would only say "absent", so say that
@@ -92,7 +94,8 @@ jarvis_link() { # <path> <glob a bridge link's target text matches>
 installed=0
 if ! command -v jq >/dev/null; then installed=1; fi
 for p in "$claude_home/claude-guard.applied.json" "$claude_home/agent-identity.applied.json" \
-         "$codex_home/agent-identity.applied.json" "$claude_home/agent-identity.require.json" \
+         "$codex_home/agent-identity.applied.json" "$agy_home/agent-identity.applied.json" \
+         "$claude_home/agent-identity.require.json" \
          "$HOME/.claude/agent-identity.require.json" \
          "$claude_home/hooks/claude-guard.py" "$claude_home/hooks/jarvis-session-notes.py" \
          "$claude_home/hooks/jarvis-shell-syntax.py" \
@@ -440,6 +443,23 @@ if [ "$shared_evidence" = 1 ] || [ "$codex_evidence" = 1 ]; then
   fi
 else
   result skipped identity-codex "not configured (optional)"
+fi
+agy_evidence=0
+{ [ -e "$agy_home/agent-identity.applied.json" ] || [ -L "$agy_home/agent-identity.applied.json" ]; } && agy_evidence=1
+grep -q '^agy_ssh_key=' "$identity_file" 2>/dev/null && agy_evidence=1
+if [ "$agy_evidence" = 1 ]; then
+  if [ -d "$agy_home" ] || [ -e "$agy_home/agent-identity.applied.json" ]; then
+    checkfix="bash $here/scripts/apply-agent-identity.sh --check --agy   (its fix: and Next: lines say what to do)"
+    check identity-agy "the agy agent identity is configured and applied" \
+      "bash $here/scripts/apply-agent-identity.sh --agy" identity \
+      bash "$here/scripts/apply-agent-identity.sh" --check --agy
+  else
+    result skipped identity-agy "agy is not set up ($agy_home does not exist)"
+  fi
+elif [ ! -d "$agy_home" ]; then
+  result skipped identity-agy "agy is not set up ($agy_home does not exist)"
+else
+  result skipped identity-agy "not configured (optional: no agy_ssh_key in $identity_file, no applied record)"
 fi
 
 result UNVERIFIED live-callback \
