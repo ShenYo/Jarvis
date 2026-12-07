@@ -2,12 +2,13 @@
 
 > **中文摘要**：coding agent 開出 PR，或 owner 要求 review 時，先派一個沒參與實作、也沒繼承作者對話的 fresh reviewer agent 做初步 review。結果以機器帳號留成 PR comment，從不 Approve，也絕不以 owner 的帳號張貼。
 >
-> finding 分 blocker、concern、nit 三級，bot 的 finding 也照同樣三級分類；只有 blocker 擋共識，concern 須修或說明不修。某一輪沒有 blocker 就提早結束，最多 3 輪，round 2 起只看上一輪的 blocker、之後修掉的 bot blocker、回覆與新的 diff。第 3 輪仍有 blocker 就問 owner 是否再跑一輪。這套流程是最低要求：repository 自己的規則可以再多要求，但不能取消它。
+> finding 分 blocker、concern、nit 三級，bot 的 finding 也照同樣三級分類；只有 blocker 擋共識，concern 須修或說明不修。某一輪沒有 blocker 就提早結束（重審的輪次以 `strong` 報告為準），最多 3 輪，round 2 起只看上一輪的 blocker、之後修掉的 bot blocker、回覆與新的 diff。第 3 輪仍有 blocker 就問 owner 是否再跑一輪。這套流程是最低要求：repository 自己的規則可以再多要求，但不能取消它。
 >
 > 預設由 `strong` tier 審查；符合條件的小型純文件 PR（≤ 100 行且不碰指示檔、
-> Skill、指示檔提及的文件或 changelog）改用 `default` tier。資格不明、owner
-> 事前要求或 PR 自述改變行為時直接用 `strong`；`default` reviewer 回報不確定
-> 的 blocker 或 owner 於流程中要求時改以 `strong` 重審該輪，之後各輪維持
+> Skill、指示檔或其一層連結提及的文件或 changelog）改用 `default` tier。資格
+> 不明、owner 事前要求或 PR 自述改變行為時直接用 `strong`；`default` reviewer
+> 回報不確定的 blocker 或 owner 於流程中要求時，將 `default` 報告與作者回覆一併
+> 交由 `strong` 重審該輪並裁決各 blocker，以 `strong` 報告為準，之後各輪維持
 > `strong`。
 
 This loop runs when an agent opens a pull request, and when the owner asks an
@@ -75,8 +76,12 @@ disqualifies the PR when any of these holds:
   under a `skills/` directory;
 - it is a Friday `payload/` file or a release changelog (`CHANGELOG.md`,
   `docs/changelog/**`);
-- any instruction file or Skill above mentions its repository-relative path or
-  base name at the PR's head, checked with:
+- any instruction file or Skill above mentions its repository-relative path,
+  base name or an enclosing directory at the PR's head (a directory named
+  there counts as a mention of every file under it), or any file disqualified
+  by that test mentions it in turn (one hop: run the same `git grep` over
+  those disqualified files; a directory named in a one-hop file likewise
+  counts for every file under it). First-hop check:
 
   ```sh
   git grep -n -i -F -e '<path>' -e '<base name>' <head> -- \
@@ -86,23 +91,25 @@ disqualifies the PR when any of these holds:
   ```
 
   Any hit disqualifies, with no judging of the hit. In this repository today,
-  this test catches `docs/dispatch/review-loop.md`,
-  `docs/dispatch/model-routing.md`, `docs/dispatch/policy.md`,
-  `docs/dispatch/prompt-templates.md`, `docs/dispatch/codex.md`,
-  `docs/git-guideline/**`, `docs/session-notes.md`, `docs/releases.md` and
-  `docs/git.md`.
+  this test catches `docs/dispatch/**`, `docs/git-guideline/**`,
+  `docs/session-notes.md`, `docs/releases.md`, `docs/git.md`, `docs/guard.md`
+  and `docs/agent-identity.md`.
 
 When eligibility is unclear, the owner asks up front, or the PR's own text
 says it changes behaviour, review runs on `strong` from the start. When a
 `default`-tier reviewer lists anything under `Unsure blockers:` (or the owner
-asks for `strong` mid-loop), the Commander runs that round again on `strong`
-with that round's inputs (round 1: the whole PR; later rounds: the earlier
-blockers, the author's replies and the new diff). The `default` report is
-still posted and its findings answered like any other (its blockers stand
-until answered); the `strong` report is posted as
-`round <n> (strong re-review)` and governs that round. Round numbers do not
-change, and every later round stays on `strong`. When the owner asks for
-`strong` after a round has ended, that is a round the owner asks for
+asks for `strong` mid-loop), the `default` report is still posted and the
+author answers its findings like any other. The Commander then runs that round
+again on `strong` with that round's inputs (round 1: the whole PR; later
+rounds: the earlier blockers, the author's replies and the new diff), plus the
+`default` report and the author's answers to it as claims to check. The
+`strong` reviewer rules on each `default` blocker (upheld or not, with a
+reason). Its report is posted as `round <n> (strong re-review)` and governs
+that round: a `default` blocker holds consensus until the `strong` re-review
+rules on it, and one the `strong` report does not uphold no longer holds
+consensus. Round numbers do not change, and every later round stays on
+`strong`. When the owner asks for `strong` after the loop has ended (a Ready
+or Stopped comment is posted), that is a round the owner asks for
 ([How it ends](#how-it-ends)).
 
 - **A PR opened from Claude Code:** dispatch a subagent on the `strong` tier
@@ -161,15 +168,16 @@ nothing, and leaves no process running.
 
 The reviewer never approves and never requests changes. That holds even where a
 repository's own rules would let a reviewing agent approve, because only the
-owner's approval counts here. The coding agent posts the reviewer's report
-**verbatim**, as one PR comment per round, through the machine account. It
-puts its own replies in a separate comment, never under the reviewer's label.
+owner's approval counts here. The coding agent posts each reviewer report
+**verbatim**, as one PR comment per report (a re-reviewed round has two),
+through the machine account. It puts its own replies in a separate comment,
+never under the reviewer's label.
 
 Each finding has one severity:
 
 | Severity | The reviewer gives it when | Effect |
 | --- | --- | --- |
-| `blocker` | It can name a concrete scenario in which the change gives a wrong outcome: wrong behaviour, a broken repository rule or safety boundary, a contradiction of the spec or the owner's decisions, a failing test, a security hole. With no such scenario, the finding is not a blocker. | Blocks consensus until fixed, or declined with a reason the next round (or the owner, for a bot finding) accepts |
+| `blocker` | It can name a concrete scenario in which the change gives a wrong outcome: wrong behaviour, a broken repository rule or safety boundary, a contradiction of the spec or the owner's decisions, a failing test, a security hole. With no such scenario, the finding is not a blocker. | Blocks consensus until fixed, or declined with a reason the next round (or a `strong` re-review, or the owner for a bot finding) accepts |
 | `concern` | It has a reasoned improvement but no such scenario: an incomplete explanation, a missing edge-case test, an inconsistency that would lead nobody to act wrongly. | Each one is fixed or declined with a reason; none blocks consensus |
 | `nit` | It is a style preference: wording, wrapping, naming. | The author's call; answer in one line (fixed, or left as is) |
 
@@ -195,8 +203,8 @@ for example:
 `fresh <runtime and model>, default tier (did not write this change)` or
 `fresh <runtime and model>, strong tier (did not write this change)`.
 An unsure blocker is still listed in the findings table as a `blocker` and
-holds consensus like any other; `Unsure blockers:` is only an escalation flag
-for the Commander, not a fourth severity.
+holds consensus until the `strong` re-review rules on it; `Unsure blockers:`
+is only an escalation flag for the Commander, not a fourth severity.
 
 ## How the coding agent responds
 

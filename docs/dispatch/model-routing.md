@@ -6,8 +6,8 @@
 > Herdr `hc run` 開的 agent 算派工，`hc send` 給 owner 開的 peer agent 只是協調。
 > PR review 預設用 `strong`，符合條件的小型純文件 PR 改用 `default`（資格
 > 不明、owner 事前要求或 PR 自述改變行為時直接用 `strong`；回報不確定
-> blocker 或流程中要求時改以 `strong` 重審該輪，之後各輪維持 `strong`）；
-> 遇限流時審查與驗證不降級。
+> blocker 或流程中要求時改以 `strong` 重審該輪並以 `strong` 報告為準，之後
+> 各輪維持 `strong`）；遇限流時審查與驗證不降級。
 
 This is the Commander's guideline for choosing a subagent's tier and model,
 in Claude Code, Codex CLI and Antigravity CLI (`agy`). The Commander
