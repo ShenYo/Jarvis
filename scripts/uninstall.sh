@@ -20,8 +20,8 @@
 #      $CODEX_HOME (default ~/.codex) skills/<name> and AGENTS.md,
 #      ~/.gemini/config/AGENTS.md, then ~/.agents
 #      -- each only when it is a link that resolves into this checkout
-#   3  the identity: apply-agent-identity.sh --unapply (and --unapply --codex),
-#      only for a runtime whose agent-identity.applied.json exists
+#   3  the identity: apply-agent-identity.sh --unapply, --unapply --codex and
+#      --unapply --agy, only for a runtime whose agent-identity.applied.json exists
 #
 # It never touches this checkout, a .guard-backup file (they are listed), a link
 # that points elsewhere (reported, left), or an entry it did not add. It deletes
@@ -369,10 +369,14 @@ cl_bak="$real_settings.agent-identity-backup"
 cx_cfg=$(follow "$codex_home/config.toml"); cx_bak="$cx_cfg.agent-identity-backup"
 cl_keys=$(jq -r '(.env // {}) | keys | join(", ")' "$claude_home/agent-identity.applied.json" 2>/dev/null) || cl_keys=''
 cx_git=$(jq -r '.gitconfig // empty' "$codex_home/agent-identity.applied.json" 2>/dev/null) || cx_git=''
+agy_id_home="${AGY_CONFIG_DIR:-$HOME/.gemini/config}"
+ag_wrap=$(jq -r '.wrapper // empty' "$agy_id_home/agent-identity.applied.json" 2>/dev/null) || ag_wrap=''
 unapply "Claude Code" "$claude_home/agent-identity.applied.json" \
   "it takes the env keys ${cl_keys:-the record lists} out of $real_settings, copying it to $cl_bak first (replacing any copy there), and deletes the record" --unapply
 unapply "Codex" "$codex_home/agent-identity.applied.json" \
   "it takes its block out of $cx_cfg, copying it to $cx_bak first (replacing any copy there), deletes ${cx_git:-the gitconfig the record names} and the record" --unapply --codex
+unapply "agy" "$agy_id_home/agent-identity.applied.json" \
+  "it removes ${ag_wrap:-the wrapper the record names} and the record" --unapply --agy
 if [ -e "$claude_home/agent-identity.require.json" ]; then
   echo "NOTE     the identity switch is on ($claude_home/agent-identity.require.json): --unapply leaves it on, so GitHub writes stay refused."
   echo "         Turn it off first with: bash $ident --unrequire"

@@ -17,9 +17,10 @@ It is meant to be forked and adopted; the [fork checklist](./docs/fork-checklist
 says what to change. A fork is a one-time snapshot, and there is no promise that
 upstream merges cleanly into it.
 
-Support: macOS and Claude Code first. Codex is pending; agy (CLI 1.5.18 and
-Antigravity IDE 2.24.0) has personal instructions, native Skills discovery
-(`~/.agents/skills/`) and the guard, with identity pending; Gemini CLI is out of
+Support: macOS and Claude Code first. Codex is pending; agy (CLI 1.5.22,
+identity observed on 1.5.21; Antigravity IDE 2.36.0) has personal instructions,
+native Skills discovery (`~/.agents/skills/`), the guard, and CLI wrapper
+identity (Antigravity IDE stays on the owner's identity); Gemini CLI is out of
 scope. Linux and Windows are not supported.
 
 ## What it solves
@@ -80,7 +81,9 @@ In place:
   Code, Codex and agy, checked by `scripts/check-model-routing.py`.
 - **Claude Code guard.** The [guard](./docs/guard.md#claude-code-guard) refuses the
   permanently prohibited Git and file operations and asks at the human-review
-  checkpoints, including before a push that may carry a tag.
+  checkpoints, including before a push that may carry a tag. A deletion Git or
+  a backup can undo (a local branch or tag, a clean worktree, `git rm`, a
+  remote, `rm -r` under the temporary directory) asks too.
 - **Codex guard.** The same guard runs as a user-level Codex hook, refusing
   where Claude Code would ask, because Codex cannot ask ([Codex](./docs/guard.md#codex)).
 - **agy guard.** The same guard runs as a user-level agy hook on `run_command`,
@@ -95,8 +98,13 @@ In place:
   notes are in [`CHANGELOG.md`](./CHANGELOG.md) (see [Releases](./docs/releases.md)).
 - **Agent identity.** Claude Code and Codex act on GitHub as a machine account
   of their own, set up per machine, and the guard can refuse a runtime whose
-  identity is not applied (v1.2.0, [#13](https://github.com/ShenYo/Jarvis/issues/13)).
-  See [Agent identity](./docs/agent-identity.md).
+  identity is not applied (v1.2.0,
+  [#13](https://github.com/ShenYo/Jarvis/issues/13)). agy CLI gets the same
+  identity through a wrapper
+  ([#16](https://github.com/ShenYo/Jarvis/issues/16), unreleased; observed on
+  1.5.21), where the guard refuses only overrides inside a wrapped session and
+  `--require-identity` stays off because Antigravity IDE shares `hooks.json` and
+  stays on the owner's identity. See [Agent identity](./docs/agent-identity.md).
 - **Session notes.** Before a compaction, the
   [`session-notes`](./.agents/skills/session-notes/SKILL.md) Skill saves the
   session's working state to one file per session, and two Claude Code hooks
@@ -105,7 +113,7 @@ In place:
 
 Pending:
 
-- Agent identity for agy: [#16](https://github.com/ShenYo/Jarvis/issues/16).
+- Agent identity live acceptance for agy on this machine: [#16](https://github.com/ShenYo/Jarvis/issues/16).
 - Codex Skill Phase B as a whole remains **UNVERIFIED**; do not infer
   completion from individual probes or bridge entries.
 

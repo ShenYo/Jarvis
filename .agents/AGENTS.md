@@ -181,6 +181,19 @@ bring back. Irreversible means neither Git history nor a backup can recover it:
 an untracked or ignored file, a remote branch or tag, a force push, data
 outside any repository.
 
+A deletion Git or a backup can undo — a local branch or tag, a worktree
+without `--force`, `git rm` without `-f`/`--force`, a remote, `rm -r` alone
+on the line, run as `rm`, `/bin/rm` or `/usr/bin/rm` with no assignment or
+wrapper before it, with none of `< > ( ) ! { } \ $' $"` on the line and no
+`-` word after a target, of literal absolute paths strictly under `$TMPDIR`
+or the Claude Code scratchpad — the agent may run in Claude
+Code once the user allows it in the permission prompt. Run the same check
+first, and before the call state the intent, why it is needed, what the check
+found, and anything to watch for. A worktree's ignored files go with it and
+are irreversible: run `git -C <worktree> status --short --ignored` and name
+each one. A deletion under `sudo` or `doas` is always the user's to run.
+Codex and agy cannot ask: there it stays the user's to run.
+
 ### Git in a repository without its own rules
 <!-- MIXED: generic method, owner's style; a fork reviews this. -->
 

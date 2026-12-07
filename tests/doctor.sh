@@ -129,8 +129,8 @@ codex_ssh_key=~/.ssh/codex_key
 CFG
   chmod 600 "$identity"
   for k in agent_key codex_key; do
-    put "$h/.ssh/$k" "FAKE PRIVATE KEY"; chmod 600 "$h/.ssh/$k"
-    put "$h/.ssh/$k.pub" "ssh-ed25519 AAAAFAKE bot-agent"
+    put "$h/.ssh/$k" "FAKE PRIVATE KEY $k"; chmod 600 "$h/.ssh/$k"
+    put "$h/.ssh/$k.pub" "ssh-ed25519 AAAAFAKE_${k} bot-agent"
   done
   put "$st/ssh.out" "Hi bot-agent! You've successfully authenticated, but GitHub does not provide shell access."; put "$st/ssh.rc" 1
   put "$st/gh-agent/auth_status.out" $'github.com\n  \xe2\x9c\x93 Logged in to github.com account bot-agent (keyring)\n  - Active account: true'
@@ -360,7 +360,7 @@ fixture sw-codex
 HOME="$h" CODEX_HOME="$cx" bash "$repo/scripts/apply-codex-guard.sh" --require-identity >"$h.setup2" 2>&1; trust "$cx"
 run sw-codex
 expect "switch on in the Codex hook only, no config file: not skipped as optional; exit 1" bash -c "
-  test '$code' = 1 && grep -Eq '^PROBLEM +identity-codex ' '$log' && ! grep -Eq '^skipped +identity' '$log'"
+  test '$code' = 1 && grep -Eq '^PROBLEM +identity-codex ' '$log' && ! grep -Eq '^skipped +identity( |-codex )' '$log'"
 fixture sw-home-record
 mkdir -p "$h/other"; printf '{"env":{"JARVIS_REQUIRE_AGENT_IDENTITY":"1"}}\n' >"$h/.claude/agent-identity.require.json"
 runenv="CLAUDE_CONFIG_DIR=$h/other" run sw-home-record; runenv=""
@@ -725,6 +725,40 @@ HOME="$h" bash "$repo/scripts/apply-agy-guard.sh" >>"$root/agy-guard-partial.set
 run agy-guard-partial
 expect "agy-guard partial install: doctor recognizes it as installed (not 'not installed') and exits 1" bash -c "
   [ $code = 1 ] && ! grep -q 'Jarvis is not installed' '$log' && grep -Eq '^PROBLEM +bridge ' '$log'"
+
+# --- identity-agy -------------------------------------------------------------
+fixture agy-id-nohome
+run agy-id-nohome
+expect "identity-agy without ~/.gemini/config: skipped as not set up" bash -c "
+  [ $code = 0 ] && grep -Eq '^skipped +identity-agy +agy is not set up' '$log'"
+
+fixture agy-id-unconf
+mkdir -p "$h/.gemini/config"
+HOME="$h" CODEX_HOME="$cx" bash "$repo/sync-personal-skills.sh" >>"$root/agy-id-unconf.setup" 2>&1
+HOME="$h" CODEX_HOME="$cx" bash "$repo/scripts/apply-agy-guard.sh" >>"$root/agy-id-unconf.setup" 2>&1
+run agy-id-unconf
+expect "identity-agy with ~/.gemini/config but no agy_ssh_key or record: skipped as optional" bash -c "
+  [ $code = 0 ] && grep -Eq '^skipped +identity-agy +not configured \\(optional' '$log'"
+
+ident_fixture agy-id-ok; ident_apply
+mkdir -p "$h/.gemini/config"
+HOME="$h" CODEX_HOME="$cx" bash "$repo/sync-personal-skills.sh" >>"$h.setup" 2>&1
+HOME="$h" CODEX_HOME="$cx" bash "$repo/scripts/apply-agy-guard.sh" >>"$h.setup" 2>&1
+printf 'agy_ssh_key=~/.ssh/agy_key\n' >>"$identity"
+put "$h/.ssh/agy_key" "FAKE AGY KEY"; chmod 600 "$h/.ssh/agy_key"
+put "$h/.ssh/agy_key.pub" "ssh-ed25519 AAAAFAKE_agy_key bot-agent"
+HOME="$h" CODEX_HOME="$cx" JARVIS_AGENT_IDENTITY_FILE="$identity" STUB_DIR="$stubdir" PATH="$runpath" \
+  bash "$repo/scripts/apply-agent-identity.sh" --agy >>"$h.setup" 2>&1 </dev/null
+runpath="$h/.gemini/config/bin:$idpath"
+run agy-id-ok
+expect "identity-agy applied: exit 0 and ok identity-agy" bash -c "
+  [ $code = 0 ] && grep -Eq '^ok +identity-agy ' '$log' && ! grep -q '^PROBLEM' '$log'"
+
+printf '# tampered\n' >>"$h/.gemini/config/bin/agy"
+run agy-id-bad
+expect "identity-agy tampered wrapper: exit 1, PROBLEM identity-agy, fix names --check --agy" bash -c "
+  [ $code = 1 ] && grep -Eq '^PROBLEM +identity-agy ' '$log' && grep -Eq 'fix: bash .*apply-agent-identity.sh --check --agy' '$log'"
+clear_ident
 
 echo
 if [ "$fails" -gt 0 ]; then echo "$fails of $total failed"; exit 1; fi

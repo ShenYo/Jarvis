@@ -14,7 +14,7 @@ set -uo pipefail
 # identity; none of it may reach the hook. Every case sets what it needs.
 for v in $(compgen -e | grep -E '^(GIT_CONFIG_|GIT_AUTHOR_|GIT_COMMITTER_)'); do unset "$v"; done
 unset GIT_SSH_COMMAND GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GH_CONFIG_DIR GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN \
-  GITHUB_ENTERPRISE_TOKEN GH_HOST JARVIS_AGENT_IDENTITY JARVIS_REQUIRE_AGENT_IDENTITY CODEX_HOME CLAUDE_CONFIG_DIR XDG_CONFIG_HOME
+  GITHUB_ENTERPRISE_TOKEN GH_HOST JARVIS_AGENT_IDENTITY JARVIS_REQUIRE_AGENT_IDENTITY CODEX_HOME CLAUDE_CONFIG_DIR AGY_CONFIG_DIR XDG_CONFIG_HOME
 
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 hook="${BASH_GUARD:-$repo/.agents/claude-guard/bash-guard.py}"
@@ -124,11 +124,11 @@ probe() { # expected, command, [cwd]
 
 echo "== spellings that got past the text rules"
 probe deny 'git commit -an -m wip'
-probe deny 'git -C . branch -D t1'
-probe deny 'bash -c "git branch -D t3"'
+probe ask 'git -C . branch -D t1'
+probe ask 'bash -c "git branch -D t3"'
 probe deny 'rm -vrf junkdir'
 probe deny 'git checkout HEAD -- file.txt'
-probe deny '/usr/bin/git branch -D t2'
+probe ask '/usr/bin/git branch -D t2'
 probe deny 'git -C . reset --hard HEAD'
 probe deny 'eval "git clean -fdx"'
 probe deny 'GIT_CONFIG_PARAMETERS="'"'"'core.hooksPath=/dev/null'"'"'" git commit -m x'
@@ -141,10 +141,10 @@ probe deny 'git push --force-with-lease origin feat/x'
 
 echo "== the prohibitions, in other wrappers"
 probe deny 'sh -lc "git push -f origin feat/x"'
-probe deny 'echo $(git branch -d old)'
+probe ask 'echo $(git branch -d old)'
 probe deny 'x=`git stash drop`'
-probe deny 'cd /tmp && git -C "$OLDPWD" worktree remove ../wt'
-probe deny 'env FOO=1 git tag -d v1'
+probe ask 'cd /tmp && git -C "$OLDPWD" worktree remove ../wt'
+probe ask 'env FOO=1 git tag -d v1'
 probe deny 'timeout 30 git push origin :feat/x'
 probe deny 'ls | xargs rm -rf'
 probe deny 'find . -name "*.tmp" -delete'
@@ -157,21 +157,21 @@ probe deny 'git config core.hooksPath /dev/null'
 probe deny 'git config --unset core.hooksPath'
 probe deny 'git config unset core.hooksPath'
 probe deny 'git config --global core.hooksPath ""'
-probe deny 'git remote set-url origin git@example.invalid:x/y.git'
+probe ask 'git remote set-url origin git@example.invalid:x/y.git'
 probe deny 'git config remote.origin.url https://example.invalid/x.git'
 probe deny 'git switch --discard-changes main'
 probe deny 'git checkout -f main'
 probe deny 'git reset --keep HEAD~1'
-probe deny 'git rm --cached secrets.env'
+probe ask 'git rm --cached secrets.env'
 probe deny 'git reflog expire --expire=now --all'
 probe deny 'git filter-branch --tree-filter true HEAD'
-probe deny 'git nuke feat/x'
+probe ask 'git nuke feat/x'
 probe deny 'git yolo origin feat/x'
 probe deny 'HUSKY=0 git commit -m x'
 probe deny 'export GIT_CONFIG_KEY_0=core.hooksPath'
 probe deny 'trap '"'"'rm -rf "$tmp"'"'"' EXIT'
 probe deny 'node -e "require(\"child_process\").execSync(\"git push --force\")"'
-probe deny 'python3 -c "import subprocess; subprocess.run([\"git\", \"branch\", \"-D\", \"x\"])"'
+probe ask 'python3 -c "import subprocess; subprocess.run([\"git\", \"branch\", \"-D\", \"x\"])"'
 probe deny 'gh repo delete ShenYo/x --yes'
 probe deny 'gh release delete v1'
 probe ask 'gh release create v1.0.0 --notes-from-tag'
@@ -187,32 +187,33 @@ probe allow 'gh api repos/o/r/git/refs -f ref=refs/heads/feat/x -f sha=abc'
 probe deny 'gh api -X DELETE repos/o/r/git/refs/heads/x'
 probe deny 'gh api --method=delete repos/o/r/git/refs/heads/x'
 probe deny 'gh api graphql -f query="mutation { deleteRef(input: {refId: \"x\"}) { clientMutationId } }"'
-probe deny "$(printf 'bash <<'"'"'EOF'"'"'\ngit branch -D x\nEOF')"
+probe ask "$(printf 'bash <<'"'"'EOF'"'"'\ngit branch -D x\nEOF')"
 probe deny "$(printf 'python3 - <<EOF\nimport shutil\nshutil.rmtree("x")\nEOF')"
-probe deny 'for b in a c; do git branch -D "$b"; done'
+probe ask 'for b in a c; do git branch -D "$b"; done'
 probe deny 'if true; then rm -r x; fi'
 
 echo "== spellings a review of the hook found"
-probe deny 'git -c alias.zap="branch -D" zap x'
+probe ask 'git -c alias.zap="branch -D" zap x'
 probe deny 'git a1 x'
-probe deny 'sudo --user root git branch -D x'
-probe deny 'sudo -u root -- git branch -D x'
-probe deny 'exec -a label git branch -D x'
-probe deny 'nice --adjustment 5 git branch -D x'
+probe ask 'sudo --user root git branch -D x'
+probe ask 'sudo -u root -- git branch -D x'
+probe ask 'exec -a label git branch -D x'
+probe ask 'nice --adjustment 5 git branch -D x'
 probe deny 'nice --adjustment=5 git push -f origin x'
 probe deny 'timeout --signal=KILL 5 git push -f origin x'
-probe deny 'xargs -n1 -I{} git branch -D {}'
+probe ask 'xargs -n1 -I{} git branch -D {}'
 probe deny 'env -S "HUSKY=0 git commit -m x"'
-probe deny 'env -i - git branch -D x'
-probe deny '2>/dev/null git branch -D x'
-probe deny "\$'git' branch -D x"
+probe ask 'env -i - git branch -D x'
+probe ask '2>/dev/null git branch -D x'
+probe ask "\$'git' branch -D x"
+# Round 4: a \x escape in $'…' denies the whole command (fail closed).
 probe deny "\$'\\x67it' branch -D x"
-probe deny "trap -- 'git branch -D x' EXIT"
-probe deny "$(printf 'cat <<%sEOF%s | bash\ngit branch -D x\nEOF' "'" "'")"
+probe ask "trap -- 'git branch -D x' EXIT"
+probe ask "$(printf 'cat <<%sEOF%s | bash\ngit branch -D x\nEOF' "'" "'")"
 probe deny 'echo "git push --force origin x" | sh'
 probe deny "printf 'git clean -fdx\\n' | bash"
 probe deny "$(printf 'cat <<EOF | python3\nimport shutil; shutil.rmtree("x")\nEOF')"
-probe deny 'bash -o pipefail -c "git branch -D stale"'
+probe ask 'bash -o pipefail -c "git branch -D stale"'
 probe deny 'bash -O extglob -c "rm -rf x"'
 probe deny 'git config --remove-section core'
 probe deny 'git config --rename-section remote.origin remote.old'
@@ -1405,6 +1406,352 @@ unset GH_CONFIG_DIR
 export CODEX_HOME="$no_codex"
 reset_stub
 
+echo "== recoverable deletions ask in Claude Code; the rest, and every one under Codex, stay denied (#129)"
+hook_args=""
+tmpd="$root/tmpdir"; mkdir -p "$tmpd/keep"; ln -s "$root/home" "$tmpd/link-out"
+TMPDIR="$tmpd" probe ask 'git branch -d old'
+TMPDIR="$tmpd" probe ask 'git branch --delete old'
+TMPDIR="$tmpd" probe ask 'git tag -d v1'
+TMPDIR="$tmpd" probe ask 'git worktree remove ../wt'
+TMPDIR="$tmpd" probe deny 'git worktree remove --force ../wt'
+TMPDIR="$tmpd" probe deny 'git worktree remove -f ../wt'
+TMPDIR="$tmpd" probe deny 'git worktree remove ../wt --forc'
+TMPDIR="$tmpd" probe ask 'git rm old.txt'
+TMPDIR="$tmpd" probe ask 'git rm --cached secrets.env'
+TMPDIR="$tmpd" probe ask 'git remote remove upstream'
+TMPDIR="$tmpd" probe ask 'git remote rm upstream'
+TMPDIR="$tmpd" probe deny 'git config remote.origin.url https://example.invalid/x.git'
+TMPDIR="$tmpd" probe deny 'git push --delete origin feat/x'
+TMPDIR="$tmpd" probe deny 'gh pr merge 12 --delete-branch'
+TMPDIR="$tmpd" probe deny 'git branch -d old && git reset --hard HEAD'
+TMPDIR="$tmpd" probe ask "rm -r $tmpd/build"
+TMPDIR="$tmpd" probe ask "rm -rf '$tmpd/a' '$tmpd/b'"
+TMPDIR="$tmpd" probe ask "rm -fr $tmpd/keep"
+TMPDIR="$tmpd" probe ask "rm -R $tmpd/keep/"
+TMPDIR="$tmpd" probe ask "rm --recursive $tmpd/keep"
+TMPDIR="$tmpd" probe deny "rm -r $tmpd"
+TMPDIR="$tmpd" probe deny "rm -r ~"
+TMPDIR="$tmpd" probe deny "rm -r ~/nonexistent-x"
+TMPDIR="$tmpd" probe deny "rm -r $feat"
+TMPDIR="$tmpd" probe deny 'rm -r "$TMPDIR/x"'
+TMPDIR="$tmpd" probe deny 'rm -r "$TMPDIR/../x"'
+TMPDIR="$tmpd" probe deny "rm -r $tmpd/../x"
+TMPDIR="$tmpd" probe deny "rm -r '$tmpd/*'"
+TMPDIR="$tmpd" probe deny "rm -r $tmpd/{a,b}"
+TMPDIR="$tmpd" probe deny "rm -r \$(mktemp -d)"
+TMPDIR="$tmpd" probe deny "rm -r $tmpd/link-out"
+TMPDIR="$tmpd" probe deny "rm -r $tmpd/keep /etc/x"
+TMPDIR="$tmpd" probe deny 'rm -r build'
+TMPDIR="$tmpd" probe deny 'ls | xargs rm -rf'
+TMPDIR="$tmpd" probe deny "rm -r $tmpd/keep && git push --force origin feat/x"
+TMPDIR=/ probe deny 'rm -r /etc/x'
+# Review round 1 of PR #131.
+TMPDIR="$tmpd" probe deny 'git worktree remove --f ../wt'
+TMPDIR="$tmpd" probe deny 'git worktree remove --fo ../wt'
+TMPDIR="$tmpd" probe deny 'git worktree remove ../wt --for'
+TMPDIR="$tmpd" probe ask 'git branch --d old'
+TMPDIR="$tmpd" probe ask 'git branch --de old'
+TMPDIR="$tmpd" probe ask 'git tag --d v1'
+TMPDIR="$tmpd" probe deny 'git rm -f old.txt'
+TMPDIR="$tmpd" probe deny 'git rm -rf olddir'
+TMPDIR="$tmpd" probe deny 'git rm -fr olddir'
+TMPDIR="$tmpd" probe deny 'git rm --f old.txt'
+TMPDIR="$tmpd" probe deny 'git rm --force old.txt'
+TMPDIR="$tmpd" probe deny 'git rm -r --cached --force old.txt'
+TMPDIR="$tmpd" probe ask 'git rm -r olddir'
+# xargs supplies targets at run time, so rm under it is always refused.
+TMPDIR="$tmpd" probe deny "echo ~ | xargs rm -r $tmpd/keep"
+TMPDIR="$tmpd" probe deny "xargs -a list rm -r $tmpd/keep"
+TMPDIR="$tmpd" probe deny "find ~ -maxdepth 0 -print0 | xargs -0 rm -r $tmpd/keep"
+TMPDIR="$tmpd" probe deny "printf '../../../x' | xargs -I Q rm -r $tmpd/keep/Q"
+TMPDIR="$tmpd" probe deny "xargs rm -r $tmpd/keep"
+TMPDIR="$tmpd" probe deny "xargs -n1 rm -r $tmpd/keep < list"
+# Another command in the line could link or move the target before rm runs.
+TMPDIR="$tmpd" probe deny "ln -s ~ $tmpd/new && rm -r $tmpd/new/real"
+TMPDIR="$tmpd" probe deny "mkdir $tmpd/n && ln -s ~ $tmpd/n/y && rm -r $tmpd/n/y/real"
+TMPDIR="$tmpd" probe deny "ln -sfn ~ $tmpd/keep; rm -r $tmpd/keep/"
+TMPDIR="$tmpd" probe deny "mv ~/real $tmpd/moved && rm -r $tmpd/moved"
+TMPDIR="$tmpd" probe deny "cd $tmpd && rm -r $tmpd/keep"
+TMPDIR="$tmpd" probe deny "bash -c 'rm -r $tmpd/keep'"
+TMPDIR="$tmpd" probe ask "rm -r $tmpd/a && rm -r $tmpd/b"
+# Under sudo or doas the rm runs as another user, who can traverse what realpath could not.
+TMPDIR="$tmpd" probe deny "sudo rm -r $tmpd/keep"
+TMPDIR="$tmpd" probe deny "doas rm -r $tmpd/keep"
+mkdir -p "$tmpd/locked"; ln -s "$root/home" "$tmpd/locked/h"; chmod 000 "$tmpd/locked"
+TMPDIR="$tmpd" probe deny "sudo rm -r $tmpd/locked/h/x"
+TMPDIR="$tmpd" reason_is "sudo rm -r: the reason names sudo as the owner's to run" "*under sudo or doas*owner's to run*" "sudo rm -r $tmpd/keep"
+# A substitution inside a target is not literal.
+TMPDIR="$tmpd" probe deny "rm -r $tmpd/keep/\$(cat list)"
+TMPDIR="$tmpd" probe deny "rm -r $tmpd/keep/\`cat list\`"
+TMPDIR="$tmpd" probe deny "rm -r $tmpd/keep/\$(rm -r $tmpd/a)"
+# A relative target is refused even when the guard itself runs under $TMPDIR.
+cd "$tmpd/keep"
+TMPDIR="$tmpd" probe deny 'rm -r build' "$tmpd/keep"
+cd "$repo"
+# $TMPDIR counts only under /private/var/folders or /private/tmp, and not when it holds HOME.
+TMPDIR=/etc probe deny 'rm -r /etc/x'
+TMPDIR="$root" probe deny "rm -r $root/x"
+# Review round 2 of PR #131.
+# A $TMPDIR under /tmp resolves under /private/tmp/ on macOS and /tmp/ on Linux: both ask.
+pt=$(mktemp -d /tmp/bash-guard-pt.XXXXXX)
+TMPDIR="$pt" probe ask "rm -r $pt/x"
+rmdir "$pt"
+# A $TMPDIR this user does not own, such as /private/var/folders/xx above T and C, is not a root.
+vf=$(cd -P "$root" && pwd -P); vf=${vf#/private/var/folders/}
+if [ "$vf" != "$(cd -P "$root" && pwd -P)" ]; then
+  vf="/private/var/folders/${vf%%/*}"
+  if [ "$(stat -f %u "$vf" 2>/dev/null || stat -c %u "$vf")" != "$(id -u)" ]; then
+    TMPDIR="$vf" probe deny "rm -r $vf/zz/x"
+  fi
+fi
+# zsh reads <->, <1-9>, ^, # and (…) as globs, not literal path text.
+TMPDIR="$tmpd" probe deny "rm -r $tmpd/z/<->/bin"
+TMPDIR="$tmpd" probe deny "rm -r $tmpd/z/<1-9>/bin"
+TMPDIR="$tmpd" probe deny "rm -rf $tmpd/z/<->"
+TMPDIR="$tmpd" probe deny "rm -r $tmpd/a^b"
+TMPDIR="$tmpd" probe deny "rm -r $tmpd/a#"
+TMPDIR="$tmpd" probe deny "rm -r $tmpd/a(/)"
+TMPDIR="$tmpd" probe deny "rm -r '$tmpd/a>b'"
+TMPDIR="$tmpd" probe deny "rm -r $tmpd/a!"
+TMPDIR="$tmpd" probe ask "rm -r $tmpd/keep"
+# Only the real rm, with nothing before it, takes the ask path.
+TMPDIR="$tmpd" probe deny "PATH=$tmpd/bin:/usr/bin rm -r $tmpd/keep/a"
+TMPDIR="$tmpd" probe deny "env PATH=$tmpd/bin rm -r $tmpd/keep/a"
+TMPDIR="$tmpd" probe deny "$tmpd/bin/rm -r $tmpd/keep/a"
+TMPDIR="$tmpd" probe deny "./rm -r $tmpd/keep/a"
+TMPDIR="$tmpd" probe deny "BASH_ENV=x rm -r $tmpd/keep/a"
+TMPDIR="$tmpd" probe deny "DYLD_INSERT_LIBRARIES=x rm -r $tmpd/keep/a"
+TMPDIR="$tmpd" probe deny "X=1 rm -r $tmpd/keep/a"
+TMPDIR="$tmpd" probe deny "nice rm -r $tmpd/keep/a"
+TMPDIR="$tmpd" probe deny "command rm -r $tmpd/keep/a"
+TMPDIR="$tmpd" probe deny "time rm -r $tmpd/keep/a"
+TMPDIR="$tmpd" probe ask "/bin/rm -r $tmpd/keep"
+TMPDIR="$tmpd" probe ask "/usr/bin/rm -r $tmpd/keep"
+# time's own -p is not the command.
+TMPDIR="$tmpd" probe deny 'time -p rm -rf ~/x'
+TMPDIR="$tmpd" probe deny 'time -p git push --force'
+TMPDIR="$tmpd" probe deny "time -p rm -r $tmpd/keep"
+TMPDIR="$tmpd" probe allow 'time ls'
+# A bare assignment shares the line too.
+TMPDIR="$tmpd" probe deny "X=1; rm -r $tmpd/a"
+# Review round 3 of PR #131.
+# zsh decodes $'…' (\u2e is .) and keeps $"…" literal; a backslash may hide either.
+TMPDIR="$tmpd" probe deny "rm -r \$'$tmpd/keep/\\u2e\\u2e/\\u2e\\u2e/\\u2e\\u2e/\\u2e\\u2e/\\u2e\\u2e/\\u2e\\u2e/\\u2e\\u2e/\\u2e\\u2e/\\u2e\\u2e/\\u2e\\u2e/\\u2e\\u2e/\\u2e\\u2e/Users/nobody/x'"
+TMPDIR="$tmpd" probe deny "rm -r \$'$tmpd/keep'"
+TMPDIR="$tmpd" probe deny "rm -r \$\"$tmpd/keep\""
+TMPDIR="$tmpd" probe deny "rm -r $tmpd/a\\ b"
+TMPDIR="$tmpd" probe deny "rm -r \"$tmpd/keep\\x\""
+# macOS rm stops reading options at the first operand: a later -x word is one more target.
+TMPDIR="$tmpd" probe deny "rm -r $tmpd/keep -foo"
+TMPDIR="$tmpd" probe deny "rm -r $tmpd/keep --"
+TMPDIR="$tmpd" probe deny "rm -r $tmpd/keep -f"
+TMPDIR="$tmpd" probe ask "rm -rf -- $tmpd/keep"
+# zsh passes a mid-line ! { } to rm as words.
+TMPDIR="$tmpd" probe deny "rm -r $tmpd/keep ! rm"
+TMPDIR="$tmpd" probe deny "rm -r $tmpd/keep { x"
+TMPDIR="$tmpd" probe deny "rm -r $tmpd/keep }"
+TMPDIR="$tmpd" probe deny "{ rm -r $tmpd/a; }"
+# zsh precommand modifiers and =cmd do not hide the command.
+TMPDIR="$tmpd" probe deny 'nocorrect rm -rf /'
+TMPDIR="$tmpd" probe deny 'nocorrect rm -rf ~/x'
+TMPDIR="$tmpd" probe deny '- rm -rf ~/x'
+TMPDIR="$tmpd" probe deny 'nocorrect git push --force'
+TMPDIR="$tmpd" probe deny 'setopt equals; =rm -rf ~/x'
+TMPDIR="$tmpd" probe deny '=rm -rf ~/x'
+TMPDIR="$tmpd" probe deny "nocorrect rm -r $tmpd/keep"
+TMPDIR="$tmpd" probe deny "=rm -r $tmpd/keep"
+TMPDIR="$tmpd" probe allow 'nocorrect ls'
+TMPDIR="$tmpd" probe allow '=ls'
+# A root that group or others can write is not a root.
+wide="$root/wide"; mkdir -p "$wide"; chmod 777 "$wide"
+TMPDIR="$wide" probe deny "rm -r $wide/x"
+# Review round 4 of PR #131.
+# zsh reads \u, \U, \x and octal escapes with a varying number of digits ($'-r\u66' is -rf):
+# any such escape, or \c or \N, denies the whole command.
+TMPDIR="$tmpd" probe deny "rm \$'-r\\u66' ~/x"
+TMPDIR="$tmpd" probe deny "rm \$'-\\u72' ~/x"
+TMPDIR="$tmpd" probe deny "rm \$'--recursiv\\u65' ~/x"
+TMPDIR="$tmpd" probe deny "\$'gi\\u74' push --force"
+TMPDIR="$tmpd" probe deny "\$'\\u72m' -rf ~/x"
+TMPDIR="$tmpd" probe deny "git reset \$'--har\\u64'"
+TMPDIR="$tmpd" probe deny "git stash \$'dro\\u70'"
+TMPDIR="$tmpd" probe deny "find . \$'-delet\\u65'"
+TMPDIR="$tmpd" probe deny "git push origin \$'+mai\\u6e'"
+TMPDIR="$tmpd" probe deny "echo \$'\\x41'"
+TMPDIR="$tmpd" probe deny "ls \$'\\u41'"
+TMPDIR="$tmpd" probe deny "ls \$'\\101'"
+TMPDIR="$tmpd" probe deny "ls \$'\\U41'"
+TMPDIR="$tmpd" probe deny "ls \$'\\ca'"
+TMPDIR="$tmpd" probe deny "ls \$'\\N{LATIN SMALL LETTER A}'"
+TMPDIR="$tmpd" probe allow "printf \$'a\\tb\\n'"
+# cd behind =cmd, command, env, nice or nohup is not zsh's builtin: it does not move the shell.
+probe deny '=cd /; git yolo'
+probe deny '=pushd /; git yolo'
+probe deny 'command cd /; git yolo'
+probe deny 'env cd /; git yolo'
+probe deny 'nice cd /; git yolo'
+probe deny 'nohup cd /; git yolo'
+probe deny '=builtin cd /; git yolo'
+probe deny "=cd $feat; git push" "$onmain"
+probe ask "builtin cd $onmain; git push"
+probe ask "nocorrect cd $onmain; git push"
+# zsh complex commands: repeat N, coproc, and if/while/until [[ … ]] with no separator.
+TMPDIR="$tmpd" probe deny 'repeat 1 rm -rf ~/x'
+TMPDIR="$tmpd" probe deny 'repeat 2 git push --force'
+TMPDIR="$tmpd" probe deny 'coproc rm -rf ~/x'
+TMPDIR="$tmpd" probe deny 'coproc git reset --hard'
+TMPDIR="$tmpd" probe deny 'if [[ 1 ]] rm -rf ~/x'
+TMPDIR="$tmpd" probe deny 'while [[ 0 ]] rm -rf ~/x'
+TMPDIR="$tmpd" probe deny 'until [[ 1 ]] git push --force'
+TMPDIR="$tmpd" probe deny "repeat 1 rm -r $tmpd/keep"
+TMPDIR="$tmpd" probe allow 'repeat 3 ls'
+TMPDIR="$tmpd" probe allow 'coproc ls'
+# A root that its group can write is not a root either.
+for mode in 770 720; do
+  wm="$root/wide$mode"; mkdir -p "$wm"; chmod "$mode" "$wm"
+  TMPDIR="$wm" probe deny "rm -r $wm/x"
+done
+# Review round 5 of PR #131.
+# $'…' is read only for \n, \t, \' and \": any other backslash denies the whole command.
+TMPDIR="$tmpd" probe deny "\$'r\\m' -rf ~/x"
+TMPDIR="$tmpd" probe deny "\$'g\\it' push --force"
+TMPDIR="$tmpd" probe deny "\$'\\git' yolo"
+TMPDIR="$tmpd" probe deny "git \$'re\\set' --hard"
+TMPDIR="$tmpd" probe deny "git stash \$'\\drop'"
+TMPDIR="$tmpd" probe deny "find . \$'-\\delete'"
+TMPDIR="$tmpd" probe deny "git push origin \$'\\+main'"
+TMPDIR="$tmpd" probe deny "eval \$'git push --forc\\\\e'"
+TMPDIR="$tmpd" probe deny "eval \$'git res\\\\et --hard'"
+TMPDIR="$tmpd" probe deny "sh -c \$'git res\\\\et --hard'"
+TMPDIR="$tmpd" probe deny "eval \$'git cl\\\\ean -fdx'"
+TMPDIR="$tmpd" probe deny "eval \$'find . -d\\\\elete'"
+TMPDIR="$tmpd" probe deny "eval \$'rm --recursiv\\\\e ~/x'"
+TMPDIR="$tmpd" probe deny "eval \$'echo x\\"$'\n'"git yolo'"
+TMPDIR="$tmpd" probe deny "printf \$'\\e[1m'"
+TMPDIR="$tmpd" probe deny "printf \$'\\033[1mbold\\033[0m\\n'"
+TMPDIR="$tmpd" probe deny "find . -print0 | while IFS= read -r -d \$'\\0' f; do echo \"\$f\"; done"
+TMPDIR="$tmpd" probe deny "echo \$'a\\\\b'"
+TMPDIR="$tmpd" probe deny "echo \$'a\\"$'\n'"b'"
+TMPDIR="$tmpd" probe allow "echo \$'a\\nb'"
+TMPDIR="$tmpd" probe allow "echo \$'it\\'s \\\"x\\\"'"
+TMPDIR="$tmpd" probe allow "git commit -m \$'fix: café'"
+# A cd in a pipeline or behind & runs in a subshell: it does not move the shell.
+probe deny 'cd / | cat; git yolo'
+probe deny 'cd / & git yolo'
+probe deny 'cd / &; git yolo'
+probe deny 'cd / |& cat; git yolo'
+probe deny 'cat | cd /; git yolo'
+probe deny '{ cd /; } | cat; git yolo'
+probe deny '{ cd /; ls; } & git yolo'
+probe deny 'cat | { cd /; }; git yolo'
+probe deny "cd $feat | cat; git push" "$onmain"
+probe deny "cd $feat & git push" "$onmain"
+probe ask "cd $onmain && git push"
+probe ask "cd $onmain; git push"
+probe allow 'cd sub && git status'
+probe allow 'cd sub && git log | head'
+TMPDIR="$tmpd" probe deny "cd sub; rm -r $tmpd/keep"
+# A quote or backslash between [[ and ]] could hide where zsh ends the test.
+TMPDIR="$tmpd" probe deny 'if [[ "]]" ]] rm -rf ~/x'
+TMPDIR="$tmpd" probe deny 'if [[ -n "]]" ]] git yolo'
+TMPDIR="$tmpd" probe deny 'while [[ \]] ]] git reset --hard'
+TMPDIR="$tmpd" probe deny "if [[ ']]' ]] rm -rf ~/x"
+TMPDIR="$tmpd" probe deny "[[ ' ]] ' ]] && git reset --hard"
+TMPDIR="$tmpd" probe allow '[[ -n x ]] && echo y'
+TMPDIR="$tmpd" probe allow "grep '[[:space:]]' f"
+# zsh evaluates a repeat count as arithmetic, which can run a command substitution.
+TMPDIR="$tmpd" probe deny "a=(1); repeat 'a[\$(git yolo)1]' true"
+TMPDIR="$tmpd" probe deny 'repeat $n ls'
+TMPDIR="$tmpd" probe allow 'repeat 3 echo hi'
+# A deny because the guard cannot read the command says so, and does not call it prohibited.
+jq -n --arg c "printf \$'\\033[1m'" --arg d "$feat" '{tool_name: "Bash", tool_input: {command: $c}, cwd: $d}' >"$root/in.json"
+why=$("$py" -I "$hook" $hook_args <"$root/in.json" | jq -r '.hookSpecificOutput.permissionDecisionReason // empty')
+total=$((total + 1))
+case $why in
+  *"cannot be sure what zsh will run"*) case $why in *"permanently prohibited"*) ok=no ;; *) ok=yes ;; esac ;;
+  *) ok=no ;;
+esac
+if [ "$ok" = yes ]; then echo "ok   reason an unreadable \$'...' is not called prohibited"
+else echo "FAIL reason for an unreadable \$'...': $why"; fails=$((fails + 1)); fi
+# Branches the round 5 review found unprobed.
+probe deny 'coproc cd /; git yolo'
+TMPDIR="$tmpd" probe deny "if [[ -d $tmpd/keep ]] rm -r $tmpd/keep"
+TMPDIR="$tmpd" probe deny "coproc rm -r $tmpd/keep"
+# The scratchpad root is fixed in the guard, so the suite loads the guard as a
+# module and points SCRATCH_ROOT_FMT at directories of its own.
+sp="$root/scratch"; mkdir -p "$sp"
+out=$("$py" -I - "$hook" "$sp" "$tmpd" <<'EOF'
+import importlib.util, os, sys
+sys.dont_write_bytecode = True  # leave no __pycache__ beside the guard
+hook, base, tmpd = sys.argv[1:4]
+spec = importlib.util.spec_from_file_location("guard", hook)
+g = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(g)
+uid = os.getuid()
+
+def answer(cmd):
+    r = g.decide(cmd, base)
+    return "deny" if r.deny else ("ask" if r.ask else "allow")
+
+def check(label, want, cmd):
+    got = answer(cmd)
+    print(("ok   %-5s %s" % (want, label)) if got == want else
+          ("FAIL want %s got %s: %s" % (want, got, label)))
+
+os.environ["TMPDIR"] = "/"  # only the scratchpad can make a root
+os.mkdir(os.path.join(base, "real-%d" % uid))
+os.mkdir(os.path.join(base, "dir-99999"))
+os.symlink(os.path.join(base, "real-%d" % uid), os.path.join(base, "link-%d" % uid))
+g.SCRATCH_ROOT_FMT = os.path.join(base, "real-%d")
+check("scratchpad: a real directory owned by this user", "ask", "rm -r %s/real-%d/build" % (base, uid))
+g.SCRATCH_ROOT_FMT = os.path.join(base, "link-%d")
+check("scratchpad: a symlink to one", "deny", "rm -r %s/link-%d/build" % (base, uid))
+g.SCRATCH_ROOT_FMT = os.path.join(base, "missing-%d")
+check("scratchpad: missing", "deny", "rm -r %s/missing-%d/build" % (base, uid))
+g.SCRATCH_ROOT_FMT = os.path.join(base, "dir-%d")
+real_getuid = os.getuid
+os.getuid = lambda: 99999
+check("scratchpad: owned by another uid", "deny", "rm -r %s/dir-99999/build" % base)
+g.SCRATCH_ROOT_FMT = "/nonexistent/claude-%d"
+os.environ["TMPDIR"] = tmpd
+check("TMPDIR owned by another uid", "deny", "rm -r %s/keep" % tmpd)
+os.getuid = real_getuid
+check("TMPDIR owned by this user", "ask", "rm -r %s/keep" % tmpd)
+EOF
+)
+printf '%s\n' "$out"
+total=$((total + $(printf '%s\n' "$out" | grep -c .)))
+fails=$((fails + $(printf '%s\n' "$out" | grep -c '^FAIL')))
+# The ask reason tells the agent what to state before the call.
+total=$((total + 1))
+jq -n --arg c 'git branch -d old' --arg d "$feat" '{tool_name: "Bash", tool_input: {command: $c}, cwd: $d}' >"$root/in.json"
+why=$("$py" -I "$hook" <"$root/in.json" | jq -r '.hookSpecificOutput.permissionDecisionReason')
+case "$why" in
+  *"the intent, why it is needed, what the deletion check found"*"anything to watch for"*)
+    echo "ok   ask reason names intent, why, the deletion check and what to watch for" ;;
+  *) echo "FAIL ask reason does not name what to state first: $why"; fails=$((fails + 1)) ;;
+esac
+# A worktree removal's reason asks for the ignored files, which go with it.
+total=$((total + 1))
+jq -n --arg c 'git worktree remove ../wt' --arg d "$feat" '{tool_name: "Bash", tool_input: {command: $c}, cwd: $d}' >"$root/in.json"
+why=$("$py" -I "$hook" <"$root/in.json" | jq -r '.hookSpecificOutput.permissionDecisionReason')
+case "$why" in
+  *"ignored files"*"status --short --ignored"*"name every ignored file"*)
+    echo "ok   worktree remove reason asks for git status --short --ignored" ;;
+  *) echo "FAIL worktree remove reason does not ask for the ignored files: $why"; fails=$((fails + 1)) ;;
+esac
+hook_args="--codex"
+TMPDIR="$tmpd" probe deny 'git branch -d old'
+TMPDIR="$tmpd" probe deny 'git tag -d v1'
+TMPDIR="$tmpd" probe deny 'git worktree remove ../wt'
+TMPDIR="$tmpd" probe deny 'git rm old.txt'
+TMPDIR="$tmpd" probe deny 'git remote remove upstream'
+TMPDIR="$tmpd" probe deny "rm -r $tmpd/build"
+TMPDIR="$tmpd" probe deny 'git branch --d old'
+TMPDIR="$tmpd" probe deny 'git tag --d v1'
+TMPDIR="$tmpd" probe deny 'git rm --cached secrets.env'
+hook_args=""
+
 echo "-- agy mode: toolCall/run_command format, ask becomes deny, malformed JSON denies"
 probe_agy() { # expected, command, [cwd], [args_cwd]
   local want=$1 cmd=$2 dir=${3:-$feat} acwd=${4-} label=$2 got out rc
@@ -1432,13 +1779,66 @@ probe_agy() { # expected, command, [cwd], [args_cwd]
 probe_agy deny "git push --force origin feat/x"
 probe_agy deny "git reset --hard HEAD~1"
 probe_agy deny "rm -r $root/sandbox/foo"
+TMPDIR="$tmpd" probe_agy deny "rm -r $tmpd/build"
+TMPDIR="$tmpd" probe_agy deny "git branch -d old"
+TMPDIR="$tmpd" probe_agy deny "git branch --de old"
 probe_agy deny "git commit --no-verify -m x"
 probe_agy deny "gh pr merge 1"
 probe_agy deny "git push origin main" "$onmain"
 probe_agy allow "git status"
 probe_agy allow "ls -la"
-# Phase 5 identity is not on for agy yet, even if Claude's switch is set in the environment.
+# --require-identity stays OFF for agy even when JARVIS_REQUIRE_AGENT_IDENTITY=1 or ~/.claude/agent-identity.require.json is set (Antigravity IDE shares hooks.json).
 JARVIS_REQUIRE_AGENT_IDENTITY=1 probe_agy allow "git push origin feat/x" "$feat"
+JARVIS_REQUIRE_AGENT_IDENTITY=1 probe_agy allow "gh pr create --title x" "$feat"
+agy_req_home="$root/agy-req-home"
+mkdir -p "$agy_req_home/.claude"
+printf '{"env":{"JARVIS_REQUIRE_AGENT_IDENTITY":"1"}}\n' >"$agy_req_home/.claude/agent-identity.require.json"
+HOME="$agy_req_home" CLAUDE_CONFIG_DIR="$agy_req_home/.claude" probe_agy allow "gh pr create --title x" "$feat"
+HOME="$agy_req_home" CLAUDE_CONFIG_DIR="$agy_req_home/.claude" probe_agy allow "git push origin feat/x" "$feat"
+
+echo "-- agy mode: identity-override protection when JARVIS_AGENT_IDENTITY is set"
+agy_id_home="$root/agy-applied"
+mkdir -p "$agy_id_home"
+cat >"$agy_id_home/agent-identity.applied.json" <<'EOF'
+{"version":1,"env":{"GH_CONFIG_DIR":"/agy/gh","GIT_SSH_COMMAND":"ssh -F /dev/null -i /agy/key -o IdentitiesOnly=yes","GIT_CONFIG_COUNT":"2","GIT_CONFIG_KEY_0":"url.git@github.com:.insteadOf","GIT_CONFIG_VALUE_0":"https://github.com/","GIT_CONFIG_KEY_1":"credential.helper","GIT_CONFIG_VALUE_1":""},"wrapper":"/agy/bin/agy","wrapper_sha256":"0000"}
+EOF
+apply_agy_identity() {
+  export AGY_CONFIG_DIR="$agy_id_home"
+  export JARVIS_AGENT_IDENTITY=bot-agent
+  export GH_CONFIG_DIR=/agy/gh
+  export GIT_SSH_COMMAND="ssh -F /dev/null -i /agy/key -o IdentitiesOnly=yes"
+  export GIT_CONFIG_COUNT=2
+  export GIT_CONFIG_KEY_0="url.git@github.com:.insteadOf"
+  export GIT_CONFIG_VALUE_0="https://github.com/"
+  export GIT_CONFIG_KEY_1="credential.helper"
+  export GIT_CONFIG_VALUE_1=""
+}
+drop_agy_identity() {
+  unset AGY_CONFIG_DIR JARVIS_AGENT_IDENTITY GH_CONFIG_DIR GIT_SSH_COMMAND
+  unset GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0 GIT_CONFIG_KEY_1 GIT_CONFIG_VALUE_1
+}
+# Unset JARVIS_AGENT_IDENTITY (e.g. Antigravity IDE): overrides do not block even if applied.json exists on disk.
+AGY_CONFIG_DIR="$agy_id_home" probe_agy allow "GH_TOKEN=x gh pr create --title t" "$feat"
+AGY_CONFIG_DIR="$agy_id_home" probe_agy allow "git -c credential.helper=osxkeychain push origin feat/x" "$feat"
+# Set JARVIS_AGENT_IDENTITY + matching applied.json: normal write allowed, overrides and broken record denied.
+apply_agy_identity
+probe_agy allow "git push origin feat/x" "$feat"
+probe_agy allow "gh pr create --title t" "$feat"
+probe_agy deny "GH_TOKEN=x gh pr create --title t" "$feat"
+probe_agy deny "git -c credential.helper=osxkeychain push origin feat/x" "$feat"
+probe_agy deny "env -u GH_CONFIG_DIR gh pr create --title t" "$feat"
+GH_TOKEN=leaked probe_agy deny "gh pr create --title t" "$feat"
+GH_CONFIG_DIR=/wrong/gh probe_agy deny "gh pr create --title t" "$feat"
+AGY_CONFIG_DIR="$root/agy-no-record" probe_agy deny "gh pr create --title t" "$feat"
+# Verify denial reason starts with "agy guard:" and names --check --agy on missing record.
+agy_reason=$(AGY_CONFIG_DIR="$root/agy-no-record" "$py" -I "$hook" --agy <<<"$(jq -n --arg d "$feat" '{toolCall:{id:"t1",name:"run_command",args:{CommandLine:"gh pr create --title t"}},cwd:$d,hookEventName:"PreToolUse"}')" | jq -r '.reason // empty')
+total=$((total + 1))
+if printf '%s' "$agy_reason" | grep -q '^agy guard:' && printf '%s' "$agy_reason" | grep -qF -- '--check --agy'; then
+  echo "ok   [agy] missing applied.json denial starts with 'agy guard:' and hints --check --agy"
+else
+  echo "FAIL [agy] missing applied.json denial: $agy_reason"; fails=$((fails + 1))
+fi
+drop_agy_identity
 # toolCall.args.Cwd overrides top-level cwd when it is a non-empty string, and relative Cwd joins onto cwd.
 probe_agy deny "git push origin HEAD" "$feat" "$onmain"
 probe_agy allow "git push origin HEAD" "$onmain" "$feat"
