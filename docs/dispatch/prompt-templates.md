@@ -7,8 +7,9 @@
 Rules for use:
 
 - Fill every `<slot>`. An unfilled slot means the brief is not ready.
-- Choose the model and effort from the personal instructions' table in Claude
-  Code, or from [`codex.md`](./codex.md) in Codex.
+- Choose the tier, model and effort from
+  [`model-routing.md`](./model-routing.md), and open the brief with its
+  header.
 - Every brief ends with the closing block below.
 - Paths are absolute or repository-relative, and real: check them before
   sending.
@@ -120,9 +121,11 @@ Criteria:
 - Scope: unrelated changes are absent.
 - <the repository's own review checks>
 - Suppressions: grep the diff for lint and type-check suppressions; each one
-  the task did not ask for is a blocking finding.
-For each finding: file:line, severity, a one-sentence defect, and a concrete
-failure scenario. End with a verdict: APPROVE, or NEEDS WORK with the blocking
-items.
+  the task did not ask for is a finding, and a blocker only when it hides
+  a concrete failure.
+For each finding: path:line and a one-sentence explanation. Give its severity
+(blocker, concern or nit) and the verdict, exactly as section "How it reports"
+of ~/.Jarvis/docs/dispatch/review-loop.md defines them; a blocker carries its
+concrete failure scenario.
 <closing block>
 ```

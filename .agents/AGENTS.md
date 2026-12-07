@@ -57,19 +57,17 @@ a large amount of reading, goes to a subagent on a cheaper model, to save
 tokens and keep this context small. Anything shorter it does itself: a brief
 and a verification cost more than a short task.
 
-<!-- PERSONAL: the owner's preference; a fork replaces this. -->
-| Work | Model |
-| --- | --- |
-| A pure lookup: find where something is, read it back, report | `haiku` |
-| Mechanical work: a change already made elsewhere, batch edits, tests or checks with a known pass condition, searching and summarising | `sonnet` |
-| An independent review of work this session produced | `opus` |
-| Design, judgment, triage of review findings, Git and GitHub operations the safety rules govern, talking to the user | the main session |
+The main session keeps design, judgment, triage of review findings, Git and
+GitHub operations the safety rules govern, and talking to the user.
 
-Set `model` on every dispatch, and `effort: "lower"` when the brief checks
-itself. Each brief gives the goal and why, the acceptance criteria, and the
-report format, ending with exactly one of `DONE`, `BLOCKED: <blocker>` or
-`UNVERIFIED: <what and why>`. A subagent's report is a claim: check it against
-the criteria before calling the work done.
+Before choosing a subagent's model, read
+[`~/.Jarvis/docs/dispatch/model-routing.md`](../docs/dispatch/model-routing.md):
+the tier each kind of task gets, and each CLI's model and effort for it. Set
+`model` and `effort` from it on every dispatch. Each brief gives the goal and
+why, the acceptance criteria, and the report format, ending with exactly one
+of `DONE`, `BLOCKED: <blocker>` or `UNVERIFIED: <what and why>`. A subagent's
+report is a claim: check it against the criteria before calling the work
+done.
 
 Split or parallel work, whether you or the user starts it, goes to these
 subagents, even where the `orchestration` Skill says Orca workers. Use Orca
@@ -78,13 +76,13 @@ Codex), or `/orchestration`.
 
 When a delegated task comes back wrong or blocked twice, take it over here
 with the whole trail of attempts. When it cannot be solved here either, ask
-the user whether to escalate to `fable`; never dispatch `fable` unasked.
+the user whether to use the `escalation` tier; never dispatch it unasked.
 
 Before writing a brief, read
 [`~/.Jarvis/docs/dispatch/policy.md`](../docs/dispatch/policy.md): the roles,
-the report contract, file ownership and escalation, with task-shaped briefs in
+the report contract, worktrees and escalation, with task-shaped briefs in
 `prompt-templates.md` beside it. In Codex, also read `codex.md` there: its
-models and collaboration tools.
+collaboration tools.
 
 A repository's own rules decide which of its work needs independent
 verification. Which model does the work follows this section.
@@ -182,6 +180,19 @@ reaches beyond the user's own files; **Irreversible** says what nothing will
 bring back. Irreversible means neither Git history nor a backup can recover it:
 an untracked or ignored file, a remote branch or tag, a force push, data
 outside any repository.
+
+A deletion Git or a backup can undo — a local branch or tag, a worktree
+without `--force`, `git rm` without `-f`/`--force`, a remote, `rm -r` alone
+on the line, run as `rm`, `/bin/rm` or `/usr/bin/rm` with no assignment or
+wrapper before it, with none of `< > ( ) ! { } \ $' $"` on the line and no
+`-` word after a target, of literal absolute paths strictly under `$TMPDIR`
+or the Claude Code scratchpad — the agent may run in Claude
+Code once the user allows it in the permission prompt. Run the same check
+first, and before the call state the intent, why it is needed, what the check
+found, and anything to watch for. A worktree's ignored files go with it and
+are irreversible: run `git -C <worktree> status --short --ignored` and name
+each one. A deletion under `sudo` or `doas` is always the user's to run.
+Codex and agy cannot ask: there it stays the user's to run.
 
 ### Git in a repository without its own rules
 <!-- MIXED: generic method, owner's style; a fork reviews this. -->

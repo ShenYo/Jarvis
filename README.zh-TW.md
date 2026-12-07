@@ -16,9 +16,10 @@ canonical copy。
 [fork 清單](./docs/fork-checklist.md)說明該改什麼。fork 是一次性的快照，不保證
 upstream 日後能乾淨地 merge 進來。
 
-支援範圍：優先支援 macOS 與 Claude Code。Codex 尚待支援；agy（CLI 1.5.18 與
-Antigravity IDE 2.24.0）已具備個人指示、原生 Skills 探索（`~/.agents/skills/`）與 guard，
-identity 尚待實作；Gemini CLI 不在支援範圍內。不支援 Linux 與 Windows。
+支援範圍：優先支援 macOS 與 Claude Code。Codex 尚待支援；agy（CLI 1.5.22，身分觀察於
+1.5.21；Antigravity IDE 2.36.0）已具備個人指示、原生 Skills 探索（`~/.agents/skills/`）、guard
+與 CLI wrapper identity（Antigravity IDE 維持 owner 身分）；Gemini CLI 不在支援範圍內。
+不支援 Linux 與 Windows。
 
 ## 它解決的問題
 
@@ -65,10 +66,12 @@ runner 或別人的筆電上沒有這個 repository 的副本。因此專案所�
   model）、*Coding*（先理解、不做臆測、外科手術式的修改、驗證、把決定寫在它該在的
   地方）與 *Contracts*（英文文件加中文摘要、沒有自己規則的 repository 的 Git 規則）。
 - **派工文件。** [`docs/dispatch/`](./docs/dispatch/policy.md) 收有 policy、prompt
-  templates、Codex adapter 與 [review loop](./docs/dispatch/review-loop.md)。Codex 以 `gpt-6.1-sol` 擔任 Commander，以 `gpt-6-luna`
-  擔任 Implementer 與 Worker，已於 2026-10-25 在 codex-cli 0.164.0 上驗證。
+  templates、Codex adapter、[review loop](./docs/dispatch/review-loop.md) 與
+  [model routing](./docs/dispatch/model-routing.md)：Claude Code、Codex 與 agy 共用一張 tier 表，
+  由 `scripts/check-model-routing.py` 檢查。
 - **Claude Code guard。** [guard](./docs/guard.md#claude-code-guard) 拒絕永久禁止的 Git 與檔案操作，並在
-  人工審核的關卡詢問，包括可能帶出 tag 的 push 之前。
+  人工審核的關卡詢問，包括可能帶出 tag 的 push 之前。Git 或備份能復原的刪除（local branch 或
+  tag、乾淨的 worktree、`git rm`、remote、暫存目錄下的 `rm -r`）也改為詢問。
 - **Codex guard。** 同一個 guard 以 user-level 的 Codex hook 執行；因為 Codex 無法詢問，
   Claude Code 會詢問的地方，它一律拒絕（[Codex](./docs/guard.md#codex)）。
 - **agy guard。** 同一個 guard 以 user-level 的 agy hook 在 `run_command` 上執行，Claude Code
@@ -80,8 +83,11 @@ runner 或別人的筆電上沒有這個 repository 的副本。因此專案所�
 - **發佈版本。** Jarvis 從 v1.0.0（第一個 tag）開始有版本；每個 release 的說明在
   [`CHANGELOG.md`](./CHANGELOG.md)（見[發佈版本](./docs/releases.md)）。
 - **Agent 身分。** Claude Code 與 Codex 以各自設定在每台機器上的 machine account 在
-  GitHub 上操作，guard 也能拒絕身分沒有套用的 runtime（v1.2.0，
-  [#13](https://github.com/ShenYo/Jarvis/issues/13)）。見 [Agent identity](./docs/agent-identity.md)。
+  GitHub 上操作，guard 也能拒絕身分沒有套用的 runtime（v1.2.0，[#13](https://github.com/ShenYo/Jarvis/issues/13)）。
+  agy CLI 則透過 wrapper 取得相同身分（[#16](https://github.com/ShenYo/Jarvis/issues/16)，未發佈；
+  觀察於 1.5.21），guard 只在 wrapper 啟動的 session 內拒絕覆寫身分，`--require-identity`
+  維持關閉，因為 Antigravity IDE 共用 `hooks.json` 並維持 owner 身分。見
+  [Agent identity](./docs/agent-identity.md)。
 - **Session notes。** 壓縮之前，
   [`session-notes`](./.agents/skills/session-notes/SKILL.md) Skill 會把 session 的工作狀態
   存進每個 session 一個的檔案，兩個 Claude Code hook 則告訴 agent 什麼時候更新、什麼時候讀回來
@@ -89,7 +95,7 @@ runner 或別人的筆電上沒有這個 repository 的副本。因此專案所�
 
 待辦：
 
-- agy 的 agent 身分：[#16](https://github.com/ShenYo/Jarvis/issues/16)。
+- agy 在本機的 agent 身分 live 驗收：[#16](https://github.com/ShenYo/Jarvis/issues/16)。
 - Codex Skill Phase B 整體上仍屬 **UNVERIFIED**；不要從個別探測或 bridge entries 推論
   已經完成。
 
@@ -154,6 +160,7 @@ Codex。接下來是 guard 與 agent identity；[在新機器上設定](./docs/s
 | [Git rules](./docs/git.md) | 要在這裡執行 Git 操作之前。 |
 | [History](./docs/history.md) | 想看某條規則背後的來歷與量測。 |
 | [Dispatch policy](./docs/dispatch/policy.md) | 要把工作交給另一個 model。 |
+| [Model routing](./docs/dispatch/model-routing.md) | 要選 subagent 的 model，或某家推出或下架了 model。 |
 | [Session notes](./docs/session-notes.md) | 想知道什麼時候該壓縮 session，或 session-notes Skill 和它的 hook 做什麼。 |
 | [Changelog](./CHANGELOG.md) | 想知道某個 release 改了什麼，以及在這台機器上要做什麼。 |
 
