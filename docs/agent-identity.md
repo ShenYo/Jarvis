@@ -237,10 +237,11 @@ A real `--agy` run writes, only when every check passes:
   the `env` map, wrapper path, and wrapper `sha256`.
 
 Because `agy` preserves `GIT_CONFIG_COUNT`, HTTPS remotes are forced onto SSH with
-`GIT_CONFIG_COUNT=2`: `url.git@github.com:.insteadOf=https://github.com/` (which applies
-unless an `insteadOf` or `pushInsteadOf` rule in any config file matches a longer prefix,
-or an equal-length prefix from a file read earlier; `--check --agy` tests the system,
-global, and XDG rules for each configured repo) and an empty `credential.helper`
+`GIT_CONFIG_COUNT=2`: `url.git@github.com:.insteadOf=https://github.com/` (for fetch,
+this applies unless an `insteadOf` rule in any config file matches a longer prefix or
+an equal-length one; for push, any matching `pushInsteadOf` rule in any config file
+wins, whatever its length; `--check --agy` tests the system, global, and XDG rules for
+each configured repo) and an empty `credential.helper`
 (outranking both `~/.gitconfig` and per-repo `.git/config`), paired with fail-closed
 `GIT_TERMINAL_PROMPT=0`, `GIT_ASKPASS=/usr/bin/false`, and `SSH_ASKPASS=/usr/bin/false`.
 
@@ -268,10 +269,11 @@ file-editing tools are not seen by the `run_command` guard, so a session can mod
 `agy` CLI session act as the owner with no refusal, because `--require-identity` stays
 off for `agy`. Both `apply-agent-identity.sh --check --agy` and `scripts/doctor.sh`
 verify the wrapper's `sha256` against `agent-identity.applied.json` and report any
-change, so run `scripts/doctor.sh` after any doubt. A longer `url.*.insteadOf` or
-`url.*.pushInsteadOf` rewrite in any config file wins (Git uses the longest match;
-`--check --agy` catches system, global, and XDG rules, while per-repo rules are tracked
-in #136).
+change, so run `scripts/doctor.sh` after any doubt. For fetch, any `url.*.insteadOf`
+rule in a config file matching a longer or equal-length prefix wins over the env rule;
+for push, any matching `url.*.pushInsteadOf` rule in a config file wins, whatever its
+length (`--check --agy` catches system, global, and XDG rules, while per-repo rules are
+tracked in #136).
 
 **Antigravity IDE stays on the owner's identity.** Antigravity IDE (observed on 2.36.0)
 is a signed macOS app bundle launched by LaunchServices with no per-app environment
