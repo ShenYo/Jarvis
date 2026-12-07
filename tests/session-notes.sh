@@ -195,4 +195,118 @@ check "notes 47 hours old: updated 47 hours ago" ctx_has "updated 47 hours ago"
 aged s18h $((48 * 3600 + 10))
 check "notes 48 hours old: updated 2 days ago" ctx_has "updated 2 days ago"
 
+# 19. SessionStart startup|resume lists the handoffs under the main worktree's
+# docs/temp/handoff/. Each silent case also shows the listing appears once its
+# condition is removed, so a hook that never lists fails it.
+day() { python3 -c 'import datetime,sys; print(datetime.date.today()-datetime.timedelta(days=int(sys.argv[1])))' "$1"; }
+handoff() { # repo, file name under docs/temp/handoff, status line ("" for none), days ago, newest-section filler bytes, older-section filler bytes
+  local f="$1/docs/temp/handoff/$2"; mkdir -p "$(dirname "$f")"
+  { printf '# Handoff: %s\n\n' "${2%.md}"
+    [ -n "$3" ] && printf '%s\n' "$3"
+    printf 'Tracks: none\n\n## %s\n\n' "$(day "$4")"
+    head -c "${5:-10}" /dev/zero | tr '\0' 'x'; echo
+    if [ "${6:-0}" -gt 0 ]; then printf '\n## %s\n\n' "$(day $(($4 + 1)))"; head -c "$6" /dev/zero | tr '\0' 'y'; echo; fi
+  } >"$f"
+}
+line_of() { jq -r '.hookSpecificOutput.additionalContext' <<<"$out" | grep -F -- "- $1" ; }
+line_has() { line_of "$1" | grep -qF -- "$2"; }
+line_lacks() { line_of "$1" >/dev/null && ! line_of "$1" | grep -qF -- "$2"; }
+lists() { event_is SessionStart && ctx_has "$1"; }
+
+hp="$root/hp"; mkdir -p "$hp"; git -C "$hp" init -q; printf 'docs/temp/\n' >"$hp/.gitignore"
+handoff "$hp" alpha.md 'Status: active' 1
+handoff "$hp" finished.md 'Status: done' 2
+handoff "$hp" nostatus.md '' 3
+handoff "$hp" old.md 'Status: active' 30
+handoff "$hp" big.md 'Status: active' 4 9000
+handoff "$hp" longhist.md 'Status: active' 5 200 20000
+mkdir -p "$hp/docs/temp/handoff/wt-friday"
+printf '# Handoff\n\n## %s\n\nlegacy\n' "$(day 6)" >"$hp/docs/temp/handoff/wt-friday/handoff.md"
+: >"$hp/docs/temp/handoff/notes.txt"
+run "$(start h1 startup "$hp")"
+check "handoff startup: SessionStart JSON naming the directory" lists "$hp/docs/temp/handoff"
+active_ok() { line_has alpha.md "$(day 1)" && line_lacks alpha.md "done" && line_lacks alpha.md "stale"; }
+check "handoff active task file: listed with its newest date, unflagged" active_ok
+check "handoff Status: done: flagged done" line_has finished.md "done"
+check "handoff task file without Status: flagged no status" line_has nostatus.md "no status"
+check "handoff newest date 30 days old: flagged stale" line_has old.md "stale"
+check "handoff newest section over 8 KB: flagged oversized" line_has big.md "oversized"
+check "handoff large file, small newest section: not oversized" line_lacks longhist.md "oversized"
+check "handoff per-worktree */handoff.md: listed" line_of wt-friday/handoff.md
+others_ok() { lists alpha.md && ctx_lacks "notes.txt"; }
+check "handoff: other files not listed" others_ok
+first_flagged=$(jq -r '.hookSpecificOutput.additionalContext' <<<"$out" | grep -n -e '- finished.md' -e '- old.md' -e '- big.md' -e '- nostatus.md' | head -1 | cut -d: -f1)
+last_active=$(jq -r '.hookSpecificOutput.additionalContext' <<<"$out" | grep -n -e '- alpha.md' -e '- longhist.md' | tail -1 | cut -d: -f1)
+check "handoff: active ones listed before flagged ones" test "${last_active:-99}" -lt "${first_flagged:-0}"
+run "$(start h1 resume "$hp")"
+check "handoff resume: lists too" lists "alpha.md"
+run "$(start h1 compact "$hp")"
+check "handoff compact: no listing" no_out
+
+# A malformed file is listed as unreadable; the rest stay listed.
+bad="$root/bad"; mkdir -p "$bad"; git -C "$bad" init -q; printf 'docs/temp/\n' >"$bad/.gitignore"
+handoff "$bad" good.md 'Status: active' 1
+mkdir -p "$bad/docs/temp/handoff"; printf '# Handoff: broken\n\nStatus: active\n\n## 2026-13-45\n\nx\n' >"$bad/docs/temp/handoff/broken.md"
+run "$(start h8 startup "$bad")"
+bad_ok() { lists good.md && line_has broken.md "unreadable [no status]"; }
+check "handoff malformed date in one file: the valid one still listed, the bad one unreadable" bad_ok
+
+# More than 10: 10 lines, then "and N more".
+many="$root/many"; mkdir -p "$many"; git -C "$many" init -q; printf 'docs/temp/\n' >"$many/.gitignore"
+for i in $(seq -w 1 13); do handoff "$many" "task$i.md" 'Status: active' 1; done
+run "$(start h2 startup "$many")"
+check "handoff 13 files: at most 10 listed, then and 3 more" bash -c \
+  'n=$(jq -r .hookSpecificOutput.additionalContext <<<"$1" | grep -c "^- "); test "$n" = 10 && jq -e ".hookSpecificOutput.additionalContext | contains(\"and 3 more\")" <<<"$1" >/dev/null' _ "$out"
+listing_sample=$out
+
+# Absent, then present.
+ab="$root/absent"; mkdir -p "$ab"; git -C "$ab" init -q; printf 'docs/temp/\n' >"$ab/.gitignore"
+run "$(start h3 startup "$ab")"; silent=$(no_out && echo y)
+handoff "$ab" t.md 'Status: active' 1
+run "$(start h3 startup "$ab")"
+check "handoff directory absent: silent (lists once present)" test "${silent:-n}:$(lists t.md && echo y)" = "y:y"
+
+# Empty, then holding a file.
+em="$root/empty"; mkdir -p "$em/docs/temp/handoff"; git -C "$em" init -q; printf 'docs/temp/\n' >"$em/.gitignore"
+run "$(start h4 startup "$em")"; silent=$(no_out && echo y)
+handoff "$em" t.md 'Status: active' 1
+run "$(start h4 startup "$em")"
+check "handoff directory empty: silent (lists once it holds a file)" test "${silent:-n}:$(lists t.md && echo y)" = "y:y"
+
+# Not ignored, then ignored.
+ni="$root/notignored"; mkdir -p "$ni"; git -C "$ni" init -q
+handoff "$ni" t.md 'Status: active' 1
+run "$(start h5 startup "$ni")"; silent=$(no_out && echo y)
+printf 'docs/temp/\n' >"$ni/.gitignore"
+run "$(start h5 startup "$ni")"
+check "handoff directory not ignored: silent (lists once ignored)" test "${silent:-n}:$(lists t.md && echo y)" = "y:y"
+
+# Outside a repository, then inside one.
+out_r="$root/norepo"; mkdir -p "$out_r"
+handoff "$out_r" t.md 'Status: active' 1
+run "$(start h6 startup "$out_r")"; silent=$(no_out && echo y)
+git -C "$out_r" init -q; printf 'docs/temp/\n' >"$out_r/.gitignore"
+run "$(start h6 startup "$out_r")"
+check "handoff outside a repository: silent (lists once a repo)" test "${silent:-n}:$(lists t.md && echo y)" = "y:y"
+
+# A linked worktree reads the main worktree's directory.
+mr="$root/mainrepo"; mkdir -p "$mr"; git -C "$mr" init -q; printf 'docs/temp/\n' >"$mr/.gitignore"
+git -C "$mr" add .gitignore && git -C "$mr" -c user.name=t -c user.email=t@t commit -qm init
+git -C "$mr" worktree add -q "$root/linked" -b linked 2>/dev/null
+handoff "$mr" maintask.md 'Status: active' 1
+run "$(start h7 startup "$root/linked")"
+check "handoff linked worktree: lists the main worktree's handoffs" lists "$mr/docs/temp/handoff"
+check "handoff linked worktree: names the main task" lists "maintask.md"
+
+# compact output is unchanged with handoffs present.
+f=$(notes_file s19)
+handoff "$proj" ptask.md 'Status: active' 1
+run "$(start s19 compact)"
+check "compact with handoffs present: notes only, no listing" bash -c 'jq -e ".hookSpecificOutput.additionalContext | startswith(\"This session was just compacted.\") and (contains(\"ptask\") | not)" <<<"$1" >/dev/null' _ "$out"
+rm -f "$proj/docs/temp/handoff/ptask.md"
+
+echo "--- sample listing (13 handoffs) ---"
+jq -r '.hookSpecificOutput.additionalContext' <<<"$listing_sample" 2>/dev/null
+echo "---"
+
 if [ "$fails" = 0 ]; then echo "all passed"; else echo "$fails failure(s)"; exit 1; fi

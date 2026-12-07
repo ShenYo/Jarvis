@@ -2,19 +2,24 @@
 """Tell the agent when to save its session notes, and where they are after a compaction.
 
 scripts/apply-claude-guard.sh installs this as ~/.claude/hooks/jarvis-session-notes.py
-and registers it for two events:
+and registers it for these events:
 
   UserPromptSubmit   once the context passes HINT_TOKENS, say how large it is and how
                      old the notes are, so the agent can save them and suggest /compact
                      at the next boundary;
-  SessionStart       after a compaction, point the agent at the notes.
+  SessionStart       after a compaction, point the agent at the notes;
+                     at startup or resume, list the repository's handoffs.
 
 The notes are the session-notes Skill's file, docs/temp/session-notes/<session id>.md
-in the repository the session started in. This hook only advises: on any error it
+in the repository the session started in. The handoffs are docs/temp/handoff/<task>.md
+under the main worktree, and the older per-worktree */handoff.md files; see
+docs/session-notes.md, "Handoff format". This hook only advises: on any error it
 prints nothing and exits 0.
 """
+import datetime
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -25,6 +30,13 @@ import time
 HINT_TOKENS = 300_000
 NOTES_DIR = "docs/temp/session-notes"
 TAIL_BYTES = 4 << 20
+HANDOFF_DIR = "docs/temp/handoff"
+HANDOFF_LINES = 10
+STALE_DAYS = 14
+OVERSIZED_BYTES = 8 << 10
+DATE_HEADING = re.compile(rb"^## (\d{4}-\d{2}-\d{2})[ \t]*$", re.M)
+SECTION_HEADING = re.compile(rb"^## ", re.M)
+STATUS_LINE = re.compile(rb"^Status:[ \t]*(\S+)", re.M)
 
 
 def context_tokens(transcript):
@@ -73,6 +85,88 @@ def notes_path(event):
     return path if ignored.returncode == 0 else None
 
 
+def git(*args):
+    r = subprocess.run(["git", *args], capture_output=True, text=True, timeout=5)
+    return r.stdout.strip() if r.returncode == 0 else None
+
+
+def handoff_dir(project):
+    """<main-root>/docs/temp/handoff when Git ignores it, else None."""
+    top = git("-C", project, "rev-parse", "--show-toplevel")
+    if not top:
+        return None
+    common = git("-C", project, "rev-parse", "--path-format=absolute", "--git-common-dir") or ""
+    roots = [top]
+    if "\n" not in common and common.endswith("/.git"):
+        roots.insert(0, common[:-len("/.git")])
+    for root in roots:
+        probe = os.path.join(HANDOFF_DIR, "probe.md")
+        if subprocess.run(["git", "-C", root, "check-ignore", "-q", probe], timeout=5).returncode == 0:
+            return os.path.join(root, HANDOFF_DIR)
+    return None
+
+
+def handoff_entry(path, today):
+    """(flags, newest date, display line) for one handoff file."""
+    with open(path, "rb") as f:
+        data = f.read()
+    first = SECTION_HEADING.search(data)
+    status = STATUS_LINE.search(data[:first.start()] if first else data)
+    dates = DATE_HEADING.findall(data)
+    if dates:
+        newest = max(dates)
+        heading = re.search(rb"^## " + re.escape(newest) + rb"[ \t]*$", data, re.M)
+        following = SECTION_HEADING.search(data, heading.end())
+        size = (following.start() if following else len(data)) - heading.start()
+        newest = newest.decode()
+    else:
+        newest = datetime.date.fromtimestamp(os.path.getmtime(path)).isoformat()
+        size = len(data)
+    flags = []
+    state = status.group(1).decode(errors="replace").lower() if status else ""
+    if state == "done":
+        flags.append("done")
+    elif state != "active":
+        flags.append("no status")
+    if (today - datetime.date.fromisoformat(newest)).days > STALE_DAYS:
+        flags.append("stale")
+    if size > OVERSIZED_BYTES:
+        flags.append("oversized")
+    return flags, newest, f"{newest}, newest section {-(-size // 1024)} KB"
+
+
+def handoff_listing(event):
+    project = os.environ.get("CLAUDE_PROJECT_DIR") or event.get("cwd") or ""
+    directory = handoff_dir(project) if project else None
+    if not directory or not os.path.isdir(directory):
+        return None
+    names = []
+    for name in sorted(os.listdir(directory)):
+        full = os.path.join(directory, name)
+        if name.endswith(".md") and os.path.isfile(full):
+            names.append(name)
+        elif os.path.isfile(os.path.join(full, "handoff.md")):
+            names.append(name + "/handoff.md")
+    today = datetime.date.today()
+    entries = []
+    for name in names:
+        try:
+            flags, newest, text = handoff_entry(os.path.join(directory, name), today)
+            line = f"- {name}: {text}" + (f" [{', '.join(flags)}]" if flags else "")
+        except Exception:  # one bad file must not silence the rest
+            flags, newest, line = ["no status"], "", f"- {name}: unreadable [no status]"
+        entries.append((bool(flags), [-ord(c) for c in newest], name, line))
+    if not entries:
+        return None
+    entries.sort()
+    lines = [e[3] for e in entries[:HANDOFF_LINES]]
+    if len(entries) > HANDOFF_LINES:
+        lines.append(f"and {len(entries) - HANDOFF_LINES} more")
+    return (f"Handoffs in {directory}/, active ones first. Read the newest section of each "
+            "active one that concerns your work; a flagged one (done, no status, stale, "
+            "oversized) is for the owner to retire or tidy.\n" + "\n".join(lines))
+
+
 def age(path):
     minutes = int((time.time() - os.path.getmtime(path)) // 60)
     if minutes < 1:
@@ -97,6 +191,10 @@ def main():
         if path and os.path.isfile(path):
             say(name, f"This session was just compacted. Its session notes, {age(path)}, are at "
                       f"{path}: read them before continuing. They hold what the summary dropped.")
+    elif name == "SessionStart" and event.get("source") in ("startup", "resume"):
+        text = handoff_listing(event)
+        if text:
+            say(name, text)
     elif name == "UserPromptSubmit":
         tokens = context_tokens(event.get("transcript_path") or "")
         if not tokens or tokens < HINT_TOKENS:

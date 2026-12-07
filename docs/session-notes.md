@@ -4,12 +4,15 @@
 >
 > `session-notes` skill 會在壓縮前把 session 的工作狀態寫進專案的 `docs/temp/session-notes/<session id>.md`，每次都改寫同一個檔案。Claude Code 的兩個 hook 讓這件事半自動：context 超過 300k 時提醒 agent 在段落點更新筆記並建議 `/compact`，壓縮後再提醒 agent 先讀筆記。
 >
-> 筆記只給同一個 session 在壓縮後讀，不是新 session 的入口；跨 session 的接手另寫以 task 命名的 handoff，放在 `docs/temp/handoff/<task>.md`，複製所需內容而不連結筆記，決策與待辦則留在 GitHub issue 與 PR。
+> 筆記只給同一個 session 在壓縮後讀，不是新 session 的入口；跨 session 的接手另寫以 task 命名的 handoff：每個 task 一個檔案（main worktree 的 `docs/temp/handoff/<task>.md`），每天一個 `## YYYY-MM-DD` section，標頭有 `Status`（`active` 或 `done`）、`Tracks`、`Worktree`；task 完成的 session 把它改成 `done`，刪檔要 owner 授權。複製所需內容而不連結筆記，決策與待辦則留在 GitHub issue 與 PR；repository 自己的 handoff 規則優先。
+>
+> Claude Code 的 `SessionStart` hook 在 session 開始或 resume 時列出該 repository 的 handoff：進行中的在前，`done`、`no status`、`stale`（超過 14 天）、`oversized`（最新 section 超過 8 KB）的標記在後，最多 10 行。
 
 Compacting a long session saves tokens, but the summary drops detail. The
 [`session-notes`](../.agents/skills/session-notes/SKILL.md) Skill keeps that
 detail in one file per session, and two Claude Code hooks tell the agent when to
-update it and when to read it back.
+update it and when to read it back. At the start of a session, the same hook
+lists the repository's task handoffs.
 
 ## Why compact at a boundary
 
@@ -43,12 +46,13 @@ ignore `docs/temp/` is that repository's decision.
 [`apply-claude-guard.sh`](../scripts/apply-claude-guard.sh) installs
 [`session-notes.py`](../.agents/claude-guard/session-notes.py) as
 `~/.claude/hooks/jarvis-session-notes.py`, along with the guard, and registers
-it for two events:
+it for three events:
 
 | Event | What the agent is told |
 | --- | --- |
 | `UserPromptSubmit`, once the context passes 300k tokens | How large the context is, and how old the notes are. At the next boundary it updates the notes and suggests `/compact`. Mid-task, it carries on. |
 | `SessionStart` after a compaction | Where the notes are, so it reads them before continuing. |
+| `SessionStart` at startup or resume | The repository's handoffs, under `<main-root>/docs/temp/handoff/`: task files `*.md` and the older per-worktree `*/handoff.md`, each with its newest `## YYYY-MM-DD` date (the file's modification date when there is none) and the size of its newest section. Active ones come first, then flagged ones: `done`; `no status` (no `Status:` line); `stale` (newest date older than 14 days); `oversized` (newest section over 8 KB). At most 10 lines, then "and N more". Nothing when the directory is absent, empty, not ignored by Git, or outside a repository. See [Handoff format](#handoff-format). |
 
 The hook reads the context size from the end of the session's transcript. It
 only advises: on any error it says nothing, and the prompt goes through.
@@ -71,38 +75,72 @@ The notes are never the entry point for a new session. They stay in
 them. Handing a session's notes to a new session, still named by session id,
 mixes the two: the reader gets a session's working state, not the task's.
 
-Any cross-session continuation gets a handoff named by task, at
-`docs/temp/handoff/<task>.md` in the repository the task belongs to. It draws
-on the notes but copies what it needs instead of linking them, so it survives
-the notes being deleted, and a link by absolute path would carry the home
-directory's name and work only on this machine. This location overrides the
-[handoff Skill](../.agents/skills/handoff/SKILL.md)'s default of the OS
-temporary directory, which a reboot may clear, and copying from the notes
-overrides that Skill's advice to reference other artifacts by path. A Friday
-consumer keeps its own per-worktree convention.
+Any cross-session continuation gets a handoff named by task, in the format
+below. It draws on the notes but copies what it needs instead of linking them,
+so it survives the notes being deleted, and a link by absolute path would carry
+the home directory's name and work only on this machine. This location
+overrides the [handoff Skill](../.agents/skills/handoff/SKILL.md)'s default of
+the OS temporary directory, which a reboot may clear, and copying from the
+notes overrides that Skill's advice to reference other artifacts by path.
 
-Where exactly it goes, and when to ask first:
+Where a repository's own rules define handoffs, they win: this format and the
+listing hook enforce nothing there. The hook lists that repository's handoffs
+in either format.
 
-- **The main worktree.** The file sits under the root of the repository's main
-  worktree, so a session in any worktree of that repository finds the same
-  file. That root is what
-  `git rev-parse --path-format=absolute --git-common-dir` prints, without its
-  trailing `/.git`. If it does not end in `/.git`, or the write there is
-  refused, as a sandbox may do from a linked worktree, ask the user. The file
-  is not in Git: a handoff for another clone or another machine is sent there,
-  it does not travel with a push.
-- **Only where Git ignores it.** Run
-  `git -C <main root> check-ignore -q docs/temp/handoff/<task>.md` first; the
-  path is read from that root, not from the directory you are in. If the path
-  is not ignored, or the task belongs to no repository, ask the user where the
-  handoff goes: an untracked file with a session's working state is one broad
-  `git add` away from a commit.
-- **A plain task name.** `<task>` is a short name of lowercase letters, digits
-  and hyphens that you choose, never a path and never text taken as it came
-  from an issue or a message.
-- **One file per task.** A session that continues the task reads the existing
-  handoff first and revises it. It does not write a second file, and it does
-  not replace one it has not read.
+### Handoff format
+
+One file per task, with one dated section per day.
+
+- **Location.** `<main-root>/docs/temp/handoff/<task>.md`. `<main-root>` is the
+  primary checkout: the output of
+  `git rev-parse --path-format=absolute --git-common-dir`, which must be a
+  single line ending in `/.git`, without that suffix;
+  `git rev-parse --show-toplevel` instead when it is not, or when
+  `git -C <main-root> check-ignore -q docs/temp/handoff/<task>.md` fails. If
+  writing under `<main-root>` is refused (a sandbox, for example), use the
+  current worktree's own `docs/temp/handoff/` and report the path.
+- **Name.** `<task>` is a short name of lowercase letters, digits and hyphens
+  that the agent chooses; never a path, never text taken as it came from an
+  issue or a message. One file per task: a session continuing the task reads
+  the existing file and revises it; it never writes a second one.
+- **Header.**
+
+  ```markdown
+  # Handoff: <task>
+
+  Status: active
+  Tracks: <issue or pull request reference, or none>
+  Worktree: `<output of git rev-parse --show-toplevel>`
+
+  ## <YYYY-MM-DD>
+  ```
+
+  `Status` is `active` or `done`. `Worktree` may repeat, one line per worktree
+  the task uses, or read `none`.
+- **Dated sections.** Each day is one `## <YYYY-MM-DD>` section, the machine's
+  local date (`date +%F`), newest first; headings inside a section are level 3
+  or deeper. Every section is the complete current state, and may point to an
+  earlier section by date rather than copy it. Re-read the file immediately
+  before writing. If today's section exists, revise it in place, merging what
+  another session added; otherwise insert a new section before the first `## `
+  date heading. Never change an earlier day's section. The header's `Status`
+  line is the only text outside today's section that may change.
+- **Size.** The newest section stays under about 8 KB; detail beyond that goes
+  to the tracked issue or pull request, and the section points there.
+- **Picking up.** At the start of a session, list the handoffs under the
+  handoff location and the worktree's own fallback location; read the newest
+  section of each `active` one that concerns the work. If the same task exists
+  in both, start from the one whose newest date is newer, and carry the missing
+  sections over at the next write.
+- **Retiring.** The session that finishes the task (its pull request merged or
+  its issue closed) sets `Status: done`. Deleting the file needs the owner's
+  explicit authorization.
+- **Older files.** Files and folders under `docs/temp/handoff/` from before
+  this format, including per-worktree `<worktree>/handoff.md` folders, stay
+  where they are and are never matched as a task's file.
+
+The file is not in Git: a handoff for another clone or another machine is sent
+there, it does not travel with a push.
 
 Durable state, meaning decisions, open items and blockers, goes to GitHub
 issues and pull requests, where every session and agent can read it. The

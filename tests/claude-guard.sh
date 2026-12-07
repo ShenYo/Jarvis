@@ -54,7 +54,8 @@ check "fresh: hook installed" cmp -s "$repo/.agents/claude-guard/bash-guard.py" 
 check "fresh: hook entry fails closed" q '.hooks.PreToolUse[-1].matcher == "Bash" and .hooks.PreToolUse[-1].hooks[0].onFailure == "block"'
 check "fresh: session-notes hook installed" cmp -s "$repo/.agents/claude-guard/session-notes.py" "$dir/hooks/jarvis-session-notes.py"
 check "fresh: session-notes hook runs on every prompt" q '.hooks.UserPromptSubmit[-1].hooks[0].command | contains("hooks/jarvis-session-notes.py")'
-check "fresh: session-notes hook runs after a compaction" q '.hooks.SessionStart[-1].matcher == "compact" and (.hooks.SessionStart[-1].hooks[0].command | contains("hooks/jarvis-session-notes.py"))'
+check "fresh: session-notes hook runs after a compaction" q '[.hooks.SessionStart[] | select(.matcher == "compact" and (.hooks[0].command | contains("hooks/jarvis-session-notes.py")))] | length == 1'
+check "fresh: session-notes hook lists handoffs at startup and resume" q '[.hooks.SessionStart[] | select(.matcher == "startup|resume" and (.hooks[0].command | contains("hooks/jarvis-session-notes.py")) and .hooks[0].timeout == 10)] | length == 1'
 # A UserPromptSubmit hook that exits 2 refuses the prompt, so a missing hook
 # file must be a silent no-op, never Python's "can't open file" exit 2.
 for ev in UserPromptSubmit SessionStart; do
@@ -111,7 +112,7 @@ run
 check "keep: unrelated keys untouched" q '.model == "opus" and .hooks.Stop[0].hooks[0].command == "true" and .permissions.defaultMode == "auto"'
 check "keep: another tool's PreToolUse hook stays first" q '.hooks.PreToolUse[0].hooks[0].command == "other-tool" and (.hooks.PreToolUse | length) == 2'
 check "keep: another tool's PostToolUse hook stays first" q '.hooks.PostToolUse[0].hooks[0].command == "other-post" and (.hooks.PostToolUse | length) == 2'
-check "keep: another tool's SessionStart hook stays first" q '.hooks.SessionStart[0].hooks[0].command == "other-start" and (.hooks.SessionStart | length) == 2'
+check "keep: another tool's SessionStart hook stays first" q '.hooks.SessionStart[0].hooks[0].command == "other-start" and (.hooks.SessionStart | length) == 3'
 check "keep: person's deny and allow rules stay" q '(.permissions.deny | index("Bash(user-rule *)")) != null and .permissions.allow == ["Bash(npm test)"]'
 check "keep: person's rule stays ahead of the guard's" q '.permissions.deny[0] == "Bash(user-rule *)"'
 check "keep: autoMode environment untouched" q '.autoMode.environment == ["Source control: example"]'
