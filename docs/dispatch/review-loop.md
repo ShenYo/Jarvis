@@ -3,6 +3,10 @@
 > **中文摘要**：coding agent 開出 PR，或 owner 要求 review 時，先派一個沒參與實作、也沒繼承作者對話的 fresh reviewer agent 做初步 review。結果以機器帳號留成 PR comment，從不 Approve，也絕不以 owner 的帳號張貼。
 >
 > finding 分 blocker、concern、nit 三級，bot 的 finding 也照同樣三級分類；只有 blocker 擋共識，concern 須修或說明不修。某一輪沒有 blocker 就提早結束，最多 3 輪，round 2 起只看上一輪的 blocker、之後修掉的 bot blocker、回覆與新的 diff。第 3 輪仍有 blocker 就問 owner 是否再跑一輪。這套流程是最低要求：repository 自己的規則可以再多要求，但不能取消它。
+>
+> 預設由 `strong` tier 審查；符合條件的小型純文件 PR（≤ 100 行且不碰規則、
+> 指示、changelog 或腳本）改用 `default` tier，若 owner 要求、改動涉及行為
+> 或 `default` reviewer 對 blocker 不確定，仍升回 `strong`。
 
 This loop runs when an agent opens a pull request, and when the owner asks an
 agent to review one ("review #N"). It applies in every repository, in Claude
@@ -51,13 +55,31 @@ Friday installs (`.agents/docs/`, among them the Git safety boundary).
 The reviewer must be a fresh agent. It must not have written the change, and it
 must not inherit the author's conversation.
 
+Reviews run on the `strong` tier of [`model-routing.md`](./model-routing.md),
+except that an eligible small docs-only PR uses a fresh `default`-tier agent
+(same vendor, report form, loop and rounds). A PR is eligible only when all
+three hold: every changed file is documentation prose (`*.md`); none is an
+instruction file loaded every turn (`AGENTS.md`, `CLAUDE.md`,
+`.agents/AGENTS.md`, any `SKILL.md`), a rule document agents follow
+(`docs/dispatch/**`, `docs/git-guideline/**`, `docs/guard.md`,
+`docs/agent-identity.md`, or a repository's equivalents such as Friday's
+`payload/` managed core), a changelog entry for a release, or anything under
+`scripts/`, `tests/`, `.githooks/`, `.github/`, settings or hooks; and the PR
+changes at most 100 lines in total (additions plus deletions from
+`git diff --numstat`). The Commander uses `strong` anyway when the owner
+asks, when the PR's own text says it changes behaviour, or when a `default`
+reviewer reports a blocker it is unsure of (saying so in the report); any
+later round on that PR stays on `strong`.
+
 - **A PR opened from Claude Code:** dispatch a subagent on the `strong` tier
-  of [`model-routing.md`](./model-routing.md), not a fork, with the review
+  (or `default` for an eligible PR) of
+  [`model-routing.md`](./model-routing.md), not a fork, with the review
   brief in
   [`prompt-templates.md`](./prompt-templates.md#5-review-a-fresh-verifier-never-the-author).
-- **A PR opened from Codex:** on Codex's `strong` tier in
-  [`model-routing.md`](./model-routing.md), dispatch a pure inspection review
-  as a native child with `fork_turns: "none"` and a self-contained brief, or
+- **A PR opened from Codex:** on Codex's `strong` tier (or `default` for an
+  eligible PR) in [`model-routing.md`](./model-routing.md), dispatch a pure
+  inspection review as a native child with `fork_turns: "none"` and a
+  self-contained brief, or
   as `codex exec --ephemeral --sandbox read-only -m <model> -c
   model_reasoning_effort=<effort>`. When the review runs tests or writes
   mutants, dispatch it like a writer in its own worktree or `git archive`
@@ -69,7 +91,8 @@ must not inherit the author's conversation.
   fails), the Commander puts the PR's CI state and diff (or the commit range
   in `<copy>`) into the brief. You can also ask the owner to have Claude Code
   review it.
-- **A PR opened from agy:** on agy's `strong` tier, run a fresh headless agy
+- **A PR opened from agy:** on agy's `strong` tier (or `default` for an
+  eligible PR), run a fresh headless agy
   with the review brief: `agy --model '<display name>' --mode plan
   -p="$(cat <brief>)"` for inspection only, or `cd <copy> && mkdir -p .tmp &&
   TMPDIR="$PWD/.tmp" agy --model '<display name>' --mode auto
@@ -131,6 +154,10 @@ Verdict: NO BLOCKERS | NEEDS WORK
 Surviving mutants: … (code changes only)
 Not checked: … (why)
 ```
+
+Name the tier actually used in the Reviewer header so the owner can see it,
+for example `fresh <runtime and model> (default tier: small docs-only PR)` or
+`fresh <runtime and model> (strong tier)`.
 
 ## How the coding agent responds
 
