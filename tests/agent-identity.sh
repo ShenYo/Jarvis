@@ -191,7 +191,7 @@ EOF
 base_env() {
   env -u GH_TOKEN -u GITHUB_TOKEN -u GH_ENTERPRISE_TOKEN -u GITHUB_ENTERPRISE_TOKEN -u GH_HOST -u GH_CONFIG_DIR \
     -u XDG_CONFIG_HOME -u GIT_DIR -u GIT_WORK_TREE -u JARVIS_AGENT_IDENTITY \
-    HOME="$home" CLAUDE_CONFIG_DIR="$home/.claude" CODEX_HOME="$codex" AGY_CONFIG_DIR="$home/.gemini/config" \
+    HOME="$home" CLAUDE_CONFIG_DIR="${CCD:-$home/.claude}" CODEX_HOME="$codex" AGY_CONFIG_DIR="$home/.gemini/config" \
     JARVIS_AGENT_IDENTITY_FILE="$cfg" STUB_DIR="$stub" \
     STUB_SETTINGS="$settings" GIT_CONFIG_NOSYSTEM=1 PATH="${TEST_PATH:-$root/bin:$PATH}" $XENV "$@"
 }
@@ -2620,6 +2620,124 @@ for args in "--require --codex" "--unrequire --codex" "--require --check" "--req
 done
 check "usage: nothing written" test ! -e "$swrec"
 
+echo "== no temporary file is left behind (#132)"
+# Each run points TMPDIR at a new, empty directory of its own, which must still be empty afterwards:
+# the settings snapshot is a copy of settings.json, and settings.json may hold environment values.
+tn=0
+tmprun() { # sandbox kind (sandbox, rsandbox, csandbox, or keep for the current one), expected exit, then the arguments for run
+  local kind=$1 want=$2 t left; shift 2
+  [ "$kind" = keep ] || "$kind"
+  tn=$((tn + 1)); t="$dir/tmp$tn"; mkdir "$t"; XENV="TMPDIR=$t"
+  run "$@"; rc=$?
+  XENV=""
+  left=$(find "$t" -mindepth 1 -print | sed "s|^$t/||" | tr '\n' ' ')
+  check "temp files: ${*:-apply} exits $want" test "$rc" = "$want"
+  check "temp files: ${*:-apply} leaves nothing in TMPDIR${left:+ (left: $left)}" test -z "$left"
+}
+tmprun sandbox 0 --check
+tmprun keep 0
+tmprun keep 0 --check
+tmprun keep 0 --unapply
+tmprun rsandbox 0 --require
+tmprun keep 0 --unrequire
+tmprun csandbox 0 --codex --check
+tmprun keep 0 --codex
+tmprun keep 0 --codex --unapply
+if [ "$(id -u)" != 0 ]; then # the copy fails: settings.json cannot be read
+  sandbox; chmod 000 "$settings"
+  tmprun keep 1 --check
+  chmod 600 "$settings"
+fi
+# the name of a removed snapshot can go to another run: the exit cleanup must leave that file alone
+sandbox; tn=$((tn + 1)); t="$dir/tmp$tn"; mkdir "$t" "$dir/shimstate$tn"
+mkdir -p "$dir/shim"; real_mktemp=$(PATH="$orig_path" command -v mktemp)
+cat >"$dir/shim/mktemp" <<EOF
+#!/bin/sh
+s="$dir/shimstate$tn"
+case "\$*" in
+  */apply-agent-identity.XXXXXX) # each snapshot gets a new name, s1, s2, ...
+    n=\$(wc -l <"\$s/names" 2>/dev/null || echo 0); p="\${1%XXXXXX}s\$((n + 1))"
+    : >"\$p"; chmod 600 "\$p"; printf '%s\n' "\$p" >>"\$s/names"; printf '%s\n' "\$p"; exit 0 ;;
+esac
+# another run takes the name of the last snapshot once it has been removed
+last=\$(tail -n 1 "\$s/names" 2>/dev/null)
+if [ -n "\$last" ] && [ ! -e "\$last" ]; then echo other >"\$last"; printf '%s\n' "\$last" >>"\$s/other"; fi
+exec "$real_mktemp" "\$@"
+EOF
+chmod +x "$dir/shim/mktemp"
+XENV="TMPDIR=$t"; TEST_PATH="$dir/shim:$root/bin:$PATH" run; rc=$?; XENV=""
+others=$(cat "$dir/shimstate$tn/other" 2>/dev/null)
+check "temp files: a reused snapshot name: apply exits 0" test "$rc" = 0
+check "temp files: a reused snapshot name: the test reuses one" test -n "$others"
+gone=""; for f in $others; do [ "$(cat "$f" 2>/dev/null)" = other ] || gone="$gone $f"; done
+check "temp files: a reused snapshot name: the other run's file is left alone${gone:+ (removed:$gone)}" test -z "$gone"
+# cleanup reads one path per line, so a newline in TMPDIR is refused before anything is created
+sandbox; victim="$dir/victim"; : >"$victim"; mkdir "$victim"$'\n'"x"
+TMPDIR="$victim"$'\n'"x" run --check; rc=$?
+check "temp files: TMPDIR with a newline: exits 2" test "$rc" = 2
+check "temp files: TMPDIR with a newline: says so" has "TMPDIR contains a newline"
+check "temp files: TMPDIR with a newline: the path before the newline is kept" test -f "$victim"
+check "temp files: TMPDIR with a newline: nothing is created in it" test -z "$(find "$victim"$'\n'"x" -mindepth 1 -print)"
+
+# the paths a temporary file is made beside count too: a newline in CLAUDE_CONFIG_DIR is refused, naming the variable
+sandbox; victim="$dir/victim"; : >"$victim"; mkdir "$victim"$'\n'"x"; cp "$settings" "$victim"$'\n'"x/settings.json"
+CCD="$victim"$'\n'"x" run; rc=$?
+check "temp files: CLAUDE_CONFIG_DIR with a newline: exits 2" test "$rc" = 2
+check "temp files: CLAUDE_CONFIG_DIR with a newline: names the variable" has "settings contains a newline"
+check "temp files: CLAUDE_CONFIG_DIR with a newline: the path before the newline is kept" test -f "$victim"
+check "temp files: CLAUDE_CONFIG_DIR with a newline: nothing is created" test -z "$(find "$victim"$'\n'"x" -mindepth 1 -not -name settings.json -print)"
+
+# the same for CODEX_HOME with plain --codex, which writes beside the Codex config
+csandbox; victim="$dir/victim"; : >"$victim"; mkdir "$victim"$'\n'"x"; cp "$toml" "$victim"$'\n'"x/config.toml"
+saved_codex=$codex; codex="$victim"$'\n'"x"; run --codex; rc=$?; codex=$saved_codex
+check "temp files: CODEX_HOME with a newline: exits 2" test "$rc" = 2
+check "temp files: CODEX_HOME with a newline: names the variable" has "codex_cfg contains a newline"
+check "temp files: CODEX_HOME with a newline: the path before the newline is kept" test -f "$victim"
+check "temp files: CODEX_HOME with a newline: nothing is created" test -z "$(find "$victim"$'\n'"x" -mindepth 1 -not -name config.toml -print)"
+
+# a TERM while the snapshot's copy is held: cleanup must remove the snapshot (a cp shim holds on the snapfile's name)
+mkdir -p "$dir/cpshim"; real_cp=$(PATH="$orig_path" command -v cp)
+cat >"$root/cpshim.sh" <<EOF2
+#!/bin/sh
+# holds the HOLD_N-th copy to a snapshot name made by the HOLD_ARG process: records the script's pid and its own, then sleeps until killed
+for last; do :; done
+case \$last in
+  */apply-agent-identity.??????)
+    # only the copies of the process started with HOLD_ARG: --require runs --check children of its own
+    case \$(ps -o command= -p \$PPID) in *" \$HOLD_ARG"*) ;; *) exec "$real_cp" "\$@" ;; esac
+    n=\$(cat "\$HOLD_STATE/count" 2>/dev/null || echo 0); n=\$((n + 1)); echo \$n >"\$HOLD_STATE/count"
+    if [ "\$n" = "\$HOLD_N" ]; then echo \$PPID >"\$HOLD_STATE/script.pid"; echo \$\$ >"\$HOLD_STATE/held.pid"; exec sleep 60; fi ;;
+esac
+exec "$real_cp" "\$@"
+EOF2
+held_term() { # sandbox kind, the HOLD_N to hold, then the arguments for the script: holds, checks the snapshot, sends TERM
+  local kind=$1 hn=$2 t sp hp; shift 2
+  "$kind"; tn=$((tn + 1)); t="$dir/tmp$tn"; mkdir "$t" "$dir/hold$tn"
+  mkdir -p "$dir/cpshim"; cp "$root/cpshim.sh" "$dir/cpshim/cp"; chmod +x "$dir/cpshim/cp"
+  XENV="TMPDIR=$t HOLD_STATE=$dir/hold$tn HOLD_N=$hn HOLD_ARG=$1"
+  (cd "$dir" && TEST_PATH="$dir/cpshim:$root/bin:$orig_path" base_env ${DET[@]+"${DET[@]}"} bash "$apply" "$@" </dev/null >"$dir/out" 2>&1) &
+  pid=$!
+  for _ in $(seq 1 240); do [ -f "$dir/hold$tn/held.pid" ] && break; sleep 0.5; done
+  XENV=""
+  sp=$(cat "$dir/hold$tn/script.pid" 2>/dev/null); hp=$(cat "$dir/hold$tn/held.pid" 2>/dev/null)
+  held_snap=$(find "$t" -name 'apply-agent-identity.*' -print | tr '\n' ' ')
+  [ -z "$sp" ] || kill -TERM "$sp" 2>/dev/null; [ -z "$hp" ] || kill -TERM "$hp" 2>/dev/null
+  wait "$pid"; rc=$?
+  [ -z "$hp" ] || kill -KILL "$hp" 2>/dev/null
+  left=$(find "$t" -name 'apply-agent-identity.*' -print | tr '\n' ' ')
+}
+if [ "$(id -u)" != 0 ]; then
+  held_term sandbox 1 --check
+  check "temp files: TERM during the snapshot copy of --check: the copy was held" test -n "$held_snap"
+  check "temp files: TERM during the snapshot copy of --check: exits by TERM (143, or 241 through detach.py)" test "$rc" = 143 -o "$rc" = 241
+  check "temp files: TERM during the snapshot copy of --check: leaves nothing in TMPDIR${left:+ (left: $left)}" test -z "$left"
+  held_term rsandbox 2 --require
+  check "temp files: TERM during --require's own snapshot: the copy was held" test -n "$held_snap"
+  check "temp files: TERM during --require's own snapshot: exits 143: the abort handler ran" test "$rc" = 143
+  check "temp files: TERM during --require's own snapshot: says it was interrupted" has "interrupted (TERM)"
+  check "temp files: TERM during --require's own snapshot: leaves nothing in TMPDIR${left:+ (left: $left)}" test -z "$left"
+fi
+
 # =================================================================================
 echo "== --agy: wrapper, record, conflicts, tamper detection, unapply, setup"
 asandbox() { # a machine where every --agy check passes
@@ -2786,6 +2904,14 @@ custom_agy="$home/custom-agy"
 (cd "$dir" && base_env AGY_CONFIG_DIR="$custom_agy" bash "$apply" --agy) >"$dir/out" 2>&1; rc=$?
 wrap_custom=$("$det_py" -I "$root/detach.py" 5 env -i HOME="$home" PATH="$custom_agy/bin:$home/.local/bin:/usr/bin:/bin" FAKE_AGY_RC=42 "$custom_agy/bin/agy"); wrc=$?
 check "agy wrapper: non-default AGY_CONFIG_DIR is exported" bash -c "test '$rc' = 0 && test '$wrc' = 42 && printf '%s\n' \"\$1\" | grep -qxF 'AGY_CONFIG_DIR=$custom_agy'" _ "$wrap_custom"
+
+# a newline in AGY_CONFIG_DIR is refused like the other paths a temporary file is made beside (#132)
+asandbox; victim="$dir/victim"; : >"$victim"; mkdir -p "$victim"$'\n'"x/bin"
+(cd "$dir" && base_env AGY_CONFIG_DIR="$victim"$'\n'"x" ${DET[@]+"${DET[@]}"} bash "$apply" --agy </dev/null) >"$dir/out" 2>&1; rc=$?
+check "temp files: AGY_CONFIG_DIR with a newline: exits 2" test "$rc" = 2
+check "temp files: AGY_CONFIG_DIR with a newline: names the variable" has "agy_wrapper contains a newline"
+check "temp files: AGY_CONFIG_DIR with a newline: the path before the newline is kept" test -f "$victim"
+check "temp files: AGY_CONFIG_DIR with a newline: nothing is created" test -z "$(find "$victim"$'\n'"x" -mindepth 1 -not -name bin -print)"
 
 # mode-700 condition in plan (C1)
 asandbox
