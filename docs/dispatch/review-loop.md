@@ -5,9 +5,10 @@
 > finding 分 blocker、concern、nit 三級，bot 的 finding 也照同樣三級分類；只有 blocker 擋共識，concern 須修或說明不修。某一輪沒有 blocker 就提早結束，最多 3 輪，round 2 起只看上一輪的 blocker、之後修掉的 bot blocker、回覆與新的 diff。第 3 輪仍有 blocker 就問 owner 是否再跑一輪。這套流程是最低要求：repository 自己的規則可以再多要求，但不能取消它。
 >
 > 預設由 `strong` tier 審查；符合條件的小型純文件 PR（≤ 100 行且不碰指示檔、
-> Skill、被引用為規則的文件或 changelog）改用 `default` tier。資格不明、
-> owner 要求、PR 自述改變行為或 `default` reviewer 回報不確定的 blocker 時
-> 改用 `strong` 重審整份 PR，且之後各輪維持 `strong`。
+> Skill、指示檔提及的文件或 changelog）改用 `default` tier。資格不明、owner
+> 事前要求或 PR 自述改變行為時直接用 `strong`；`default` reviewer 回報不確定
+> 的 blocker 或 owner 於流程中要求時改以 `strong` 重審該輪，之後各輪維持
+> `strong`。
 
 This loop runs when an agent opens a pull request, and when the owner asks an
 agent to review one ("review #N"). It applies in every repository, in Claude
@@ -66,23 +67,43 @@ renamed file is judged by both its old and new paths
 disqualifies the PR when any of these holds:
 
 - it is not `*.md`;
-- it is an every-turn instruction file (`AGENTS.md`, `CLAUDE.md`,
-  `.agents/AGENTS.md`) or anything inside a Skill directory;
-- an instruction file, a rule document or a Skill links to it as something to
-  follow (the Commander checks with `grep -rn '<file name>'` over instruction
-  files, `docs/`, `.agents/` and the Skills), for example `docs/dispatch/**`,
-  `docs/git-guideline/**`, `docs/guard.md`, `docs/agent-identity.md`,
-  `docs/session-notes.md`, `docs/releases.md` and `docs/git.md` (this list is
-  not complete);
-- it is a Friday `payload/` file or a consumer's installed `.agents/docs/**`;
-- it is a release changelog (`CHANGELOG.md`, `docs/changelog/**`).
+- it is an instruction file loaded by location: any `AGENTS.md`, `CLAUDE.md` or
+  `GEMINI.md` at any level and in any letter case, or anything under
+  `.agents/` (which includes a Friday consumer's `.agents/docs/**`),
+  `.claude/`, `.codex/`, `.gemini/` or `.github/`;
+- it is a Skill: a `SKILL.md`, anything in a Skill's directory, or any file
+  under a `skills/` directory;
+- it is a Friday `payload/` file or a release changelog (`CHANGELOG.md`,
+  `docs/changelog/**`);
+- any instruction file or Skill above mentions its repository-relative path or
+  base name at the PR's head, checked with:
 
-When eligibility is unclear, use `strong`. The Commander also uses `strong`
-when the owner asks, when the PR's own text says it changes behaviour, or when
-a `default`-tier reviewer lists anything under `Unsure blockers:` in its
-report. When returning to `strong`, the `strong` reviewer reviews the whole PR
-as in round 1, replacing that `default` round (same round number; it does not
-add a round), and every later round on that PR stays on `strong`.
+  ```sh
+  git grep -n -i -F -e '<path>' -e '<base name>' <head> -- \
+    ':(glob,icase)**/AGENTS.md' ':(glob,icase)**/CLAUDE.md' \
+    ':(glob,icase)**/GEMINI.md' ':(glob,icase)**/SKILL.md' \
+    ':(glob,icase)**/skills/**' .agents .claude .codex .gemini .github
+  ```
+
+  Any hit disqualifies, with no judging of the hit. In this repository today,
+  this test catches `docs/dispatch/review-loop.md`,
+  `docs/dispatch/model-routing.md`, `docs/dispatch/policy.md`,
+  `docs/dispatch/prompt-templates.md`, `docs/dispatch/codex.md`,
+  `docs/git-guideline/**`, `docs/session-notes.md`, `docs/releases.md` and
+  `docs/git.md`.
+
+When eligibility is unclear, the owner asks up front, or the PR's own text
+says it changes behaviour, review runs on `strong` from the start. When a
+`default`-tier reviewer lists anything under `Unsure blockers:` (or the owner
+asks for `strong` mid-loop), the Commander runs that round again on `strong`
+with that round's inputs (round 1: the whole PR; later rounds: the earlier
+blockers, the author's replies and the new diff). The `default` report is
+still posted and its findings answered like any other (its blockers stand
+until answered); the `strong` report is posted as
+`round <n> (strong re-review)` and governs that round. Round numbers do not
+change, and every later round stays on `strong`. When the owner asks for
+`strong` after a round has ended, that is a round the owner asks for
+([How it ends](#how-it-ends)).
 
 - **A PR opened from Claude Code:** dispatch a subagent on the `strong` tier
   (or `default` for an eligible PR) of
@@ -156,7 +177,7 @@ The verdict is `NEEDS WORK` when the report has a blocker, and `NO BLOCKERS`
 otherwise. The report looks like this:
 
 ```markdown
-**Reviewer: fresh <runtime and model>, <tier> tier (did not write this change)**: round <n> of 3 | round <n> (asked by the owner)
+**Reviewer: fresh <runtime and model>, <tier> tier (did not write this change)**: round <n> of 3 | round <n> (strong re-review) | round <n> (asked by the owner)
 
 Verdict: NO BLOCKERS | NEEDS WORK
 
