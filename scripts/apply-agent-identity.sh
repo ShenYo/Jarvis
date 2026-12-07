@@ -2753,7 +2753,7 @@ main() {
   init
   local v
   for v in cfg_file settings record codex_cfg cg_file cg_record sw_record; do
-    case ${!v} in *$'\n'*) die "$v contains a newline (check CLAUDE_CONFIG_DIR, CODEX_HOME, HOME and JARVIS_AGENT_IDENTITY_FILE)" ;; esac
+    case ${!v} in *$'\n'*) die "$v contains a newline (check CLAUDE_CONFIG_DIR, CODEX_HOME, HOME, JARVIS_AGENT_IDENTITY_FILE and the targets of links to them)" ;; esac
   done
   run_mode=$mode
   case $mode in

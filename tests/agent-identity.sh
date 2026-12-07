@@ -2679,12 +2679,20 @@ check "temp files: TMPDIR with a newline: the path before the newline is kept" t
 check "temp files: TMPDIR with a newline: nothing is created in it" test -z "$(find "$victim"$'\n'"x" -mindepth 1 -print)"
 
 # the paths a temporary file is made beside count too: a newline in CLAUDE_CONFIG_DIR is refused, naming the variable
-sandbox; victim="$dir/victim"; : >"$victim"; mkdir "$victim"$'\n'"x"
-CCD="$victim"$'\n'"x" run --check; rc=$?
+sandbox; victim="$dir/victim"; : >"$victim"; mkdir "$victim"$'\n'"x"; cp "$settings" "$victim"$'\n'"x/settings.json"
+CCD="$victim"$'\n'"x" run; rc=$?
 check "temp files: CLAUDE_CONFIG_DIR with a newline: exits 2" test "$rc" = 2
 check "temp files: CLAUDE_CONFIG_DIR with a newline: names the variable" has "settings contains a newline"
 check "temp files: CLAUDE_CONFIG_DIR with a newline: the path before the newline is kept" test -f "$victim"
-check "temp files: CLAUDE_CONFIG_DIR with a newline: nothing is created" test -z "$(find "$victim"$'\n'"x" -mindepth 1 -print)"
+check "temp files: CLAUDE_CONFIG_DIR with a newline: nothing is created" test -z "$(find "$victim"$'\n'"x" -mindepth 1 -not -name settings.json -print)"
+
+# the same for CODEX_HOME with plain --codex, which writes beside the Codex config
+csandbox; victim="$dir/victim"; : >"$victim"; mkdir "$victim"$'\n'"x"; cp "$toml" "$victim"$'\n'"x/config.toml"
+saved_codex=$codex; codex="$victim"$'\n'"x"; run --codex; rc=$?; codex=$saved_codex
+check "temp files: CODEX_HOME with a newline: exits 2" test "$rc" = 2
+check "temp files: CODEX_HOME with a newline: names the variable" has "codex_cfg contains a newline"
+check "temp files: CODEX_HOME with a newline: the path before the newline is kept" test -f "$victim"
+check "temp files: CODEX_HOME with a newline: nothing is created" test -z "$(find "$victim"$'\n'"x" -mindepth 1 -not -name config.toml -print)"
 
 # a TERM while the snapshot's copy is held: cleanup must remove the snapshot (a cp shim holds on the snapfile's name)
 mkdir -p "$dir/cpshim"; real_cp=$(PATH="$orig_path" command -v cp)
@@ -2724,7 +2732,8 @@ if [ "$(id -u)" != 0 ]; then
   check "temp files: TERM during the snapshot copy of --check: leaves nothing in TMPDIR${left:+ (left: $left)}" test -z "$left"
   held_term rsandbox 2 --require
   check "temp files: TERM during --require's own snapshot: the copy was held" test -n "$held_snap"
-  check "temp files: TERM during --require's own snapshot: exits by TERM (143, or 241 through detach.py)" test "$rc" = 143 -o "$rc" = 241
+  check "temp files: TERM during --require's own snapshot: exits 143: the abort handler ran" test "$rc" = 143
+  check "temp files: TERM during --require's own snapshot: says it was interrupted" has "interrupted (TERM)"
   check "temp files: TERM during --require's own snapshot: leaves nothing in TMPDIR${left:+ (left: $left)}" test -z "$left"
 fi
 
