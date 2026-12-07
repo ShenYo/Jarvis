@@ -1655,6 +1655,8 @@ TMPDIR="$tmpd" probe deny "cd sub; rm -r $tmpd/keep"
 TMPDIR="$tmpd" probe deny 'if [[ "]]" ]] rm -rf ~/x'
 TMPDIR="$tmpd" probe deny 'if [[ -n "]]" ]] git yolo'
 TMPDIR="$tmpd" probe deny 'while [[ \]] ]] git reset --hard'
+TMPDIR="$tmpd" probe deny "if [[ ']]' ]] rm -rf ~/x"
+TMPDIR="$tmpd" probe deny "[[ ' ]] ' ]] && git reset --hard"
 TMPDIR="$tmpd" probe allow '[[ -n x ]] && echo y'
 TMPDIR="$tmpd" probe allow "grep '[[:space:]]' f"
 # zsh evaluates a repeat count as arithmetic, which can run a command substitution.
