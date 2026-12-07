@@ -66,7 +66,8 @@ and report back" means an Orca worker), does not apply to this loop.
 In round 1 the reviewer gets the PR, its description and the issue, and nothing
 of the author's reasoning, and reviews the whole PR. From round 2 on it reviews
 only the previous round's blockers and any bot blocker fixed since, the
-author's replies to them, as claims to check, not as evidence, and the diff of the commits pushed since that round. A
+author's replies to them, as claims to check, not as evidence, and the diff of
+the commits pushed since that round. A
 defect it finds in that diff is a finding like any other.
 
 The reviewer never writes to the shared working tree. It runs tests, mutants
@@ -164,7 +165,7 @@ with it, until every thread is resolved. The coding agent then posts:
 ```markdown
 **Ready for the owner's final check** | **Stopped after round <n>: needs the owner**
 
-- Remaining blockers: none | <list>.
+- Remaining blockers, a declined bot blocker included: none | <list>.
 - Rounds: <n>. Fixed: <list>. Declined, with the reasons in the threads: <list>.
 - Fixed after the last round, not re-reviewed: none | <commits>.
 - Open disagreements: none | <list>. A disagreement from a review thread is also
@@ -173,7 +174,7 @@ with it, until every thread is resolved. The coding agent then posts:
 - Not verified, and why: <list>.
 ```
 
-Then, where the repository's own Git rules allow it, or
+After a **Ready** comment, where the repository's own Git rules allow it, or
 [`docs/git-guideline/safety-boundary.md`](../git-guideline/safety-boundary.md)
 where the repository has none, the coding agent arms auto-merge with
 `gh pr merge <n> --auto --squash -R <owner/repo>`. That is only where the base
@@ -197,7 +198,7 @@ reviewed like round 2, and it ends the loop when its report has no blocker.
 
 ## What the owner does
 
-The owner reads the "Ready" comment and the PR, then approves as **ShenYo** in a
+The owner reads the closing comment (Ready or Stopped) and the PR, then approves as **ShenYo** in a
 browser signed in as ShenYo.
 
 - If the coding agent armed auto-merge, the approval merges the PR once its
