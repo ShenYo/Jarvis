@@ -11,7 +11,8 @@ docs/dispatch/model-routing.md) and prints one status per row:
   - agy: the model is in `agy models`; Orchestrator cells fail (section 4).
   - Claude Code: with --live, the alias answers a one-word prompt; without,
     UNVERIFIED.
-A cell marked TODO that the CLI does not offer is UNVERIFIED, not FAIL. A
+A cell marked TODO that the CLI does not offer is UNVERIFIED, not FAIL,
+unless it is an agy Orchestrator, which always fails. A
 tier missing from the table, a tier listed twice, a short row and an unknown
 column fail. A Claude Code or Codex CLI older than npm's
 newest warns.

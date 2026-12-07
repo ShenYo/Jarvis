@@ -296,6 +296,13 @@ sed 's/`gem-id-2`/`Orchestrator (Future)`, TODO/' "$root/agy-orchestrator-todo/d
 mv "$root/agy-orchestrator-todo/doc.new" "$root/agy-orchestrator-todo/doc.md"
 expect agy-orchestrator-todo 1 '^FAIL +agy strong +Orchestrator \(Future\):.*section 4' '!^UNVERIFIED +agy strong' '!^PASS +agy strong' '^PASS +agy fast'
 
+# An agy Orchestrator cell fails even when `agy models` cannot be read.
+fixture agy-orchestrator-norun
+echo 1 >"$root/agy-orchestrator-norun/agy.rc"
+sed 's/`gem-id-2`/`Orchestrator (Argon)`/' "$root/agy-orchestrator-norun/doc.md" >"$root/agy-orchestrator-norun/doc.new"
+mv "$root/agy-orchestrator-norun/doc.new" "$root/agy-orchestrator-norun/doc.md"
+expect agy-orchestrator-norun 1 '^FAIL +agy strong +Orchestrator \(Argon\):.*section 4' '^UNVERIFIED +agy +could not read'
+
 # --live: a probe that answers OK passes (fakes only).
 fixture live-ok
 LIVE=1 expect live-ok 0 '^PASS +claude fast +haiku' '^PASS +claude escalation +fable' \

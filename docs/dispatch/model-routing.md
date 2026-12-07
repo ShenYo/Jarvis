@@ -235,4 +235,5 @@ means the table needs an edit:
 A model marked *Legacy* or hidden warns, and so does a Claude Code or Codex
 CLI older than npm's newest. A cell marked TODO that the CLI does not offer is
 UNVERIFIED rather than a failure: it waits for the owner's re-check. A missing
-tier fails, and an agy Orchestrator cell fails (section 4).
+tier fails, and an agy Orchestrator cell fails (section 4), even when
+marked TODO or when `agy models` cannot be read.
