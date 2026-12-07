@@ -1611,6 +1611,70 @@ for mode in 770 720; do
   wm="$root/wide$mode"; mkdir -p "$wm"; chmod "$mode" "$wm"
   TMPDIR="$wm" probe deny "rm -r $wm/x"
 done
+# Review round 5 of PR #131.
+# $'…' is read only for \n, \t, \' and \": any other backslash denies the whole command.
+TMPDIR="$tmpd" probe deny "\$'r\\m' -rf ~/x"
+TMPDIR="$tmpd" probe deny "\$'g\\it' push --force"
+TMPDIR="$tmpd" probe deny "\$'\\git' yolo"
+TMPDIR="$tmpd" probe deny "git \$'re\\set' --hard"
+TMPDIR="$tmpd" probe deny "git stash \$'\\drop'"
+TMPDIR="$tmpd" probe deny "find . \$'-\\delete'"
+TMPDIR="$tmpd" probe deny "git push origin \$'\\+main'"
+TMPDIR="$tmpd" probe deny "eval \$'git push --forc\\\\e'"
+TMPDIR="$tmpd" probe deny "eval \$'git res\\\\et --hard'"
+TMPDIR="$tmpd" probe deny "sh -c \$'git res\\\\et --hard'"
+TMPDIR="$tmpd" probe deny "eval \$'git cl\\\\ean -fdx'"
+TMPDIR="$tmpd" probe deny "eval \$'find . -d\\\\elete'"
+TMPDIR="$tmpd" probe deny "eval \$'rm --recursiv\\\\e ~/x'"
+TMPDIR="$tmpd" probe deny "eval \$'echo x\\"$'\n'"git yolo'"
+TMPDIR="$tmpd" probe deny "printf \$'\\e[1m'"
+TMPDIR="$tmpd" probe deny "printf \$'\\033[1mbold\\033[0m\\n'"
+TMPDIR="$tmpd" probe deny "find . -print0 | while IFS= read -r -d \$'\\0' f; do echo \"\$f\"; done"
+TMPDIR="$tmpd" probe deny "echo \$'a\\\\b'"
+TMPDIR="$tmpd" probe deny "echo \$'a\\"$'\n'"b'"
+TMPDIR="$tmpd" probe allow "echo \$'a\\nb'"
+TMPDIR="$tmpd" probe allow "echo \$'it\\'s \\\"x\\\"'"
+TMPDIR="$tmpd" probe allow "git commit -m \$'fix: café'"
+# A cd in a pipeline or behind & runs in a subshell: it does not move the shell.
+probe deny 'cd / | cat; git yolo'
+probe deny 'cd / & git yolo'
+probe deny 'cd / &; git yolo'
+probe deny 'cd / |& cat; git yolo'
+probe deny 'cat | cd /; git yolo'
+probe deny '{ cd /; } | cat; git yolo'
+probe deny '{ cd /; ls; } & git yolo'
+probe deny 'cat | { cd /; }; git yolo'
+probe deny "cd $feat | cat; git push" "$onmain"
+probe deny "cd $feat & git push" "$onmain"
+probe ask "cd $onmain && git push"
+probe ask "cd $onmain; git push"
+probe allow 'cd sub && git status'
+probe allow 'cd sub && git log | head'
+TMPDIR="$tmpd" probe deny "cd sub; rm -r $tmpd/keep"
+# A quote or backslash between [[ and ]] could hide where zsh ends the test.
+TMPDIR="$tmpd" probe deny 'if [[ "]]" ]] rm -rf ~/x'
+TMPDIR="$tmpd" probe deny 'if [[ -n "]]" ]] git yolo'
+TMPDIR="$tmpd" probe deny 'while [[ \]] ]] git reset --hard'
+TMPDIR="$tmpd" probe allow '[[ -n x ]] && echo y'
+TMPDIR="$tmpd" probe allow "grep '[[:space:]]' f"
+# zsh evaluates a repeat count as arithmetic, which can run a command substitution.
+TMPDIR="$tmpd" probe deny "a=(1); repeat 'a[\$(git yolo)1]' true"
+TMPDIR="$tmpd" probe deny 'repeat $n ls'
+TMPDIR="$tmpd" probe allow 'repeat 3 echo hi'
+# A deny because the guard cannot read the command says so, and does not call it prohibited.
+jq -n --arg c "printf \$'\\033[1m'" --arg d "$feat" '{tool_name: "Bash", tool_input: {command: $c}, cwd: $d}' >"$root/in.json"
+why=$("$py" -I "$hook" $hook_args <"$root/in.json" | jq -r '.hookSpecificOutput.permissionDecisionReason // empty')
+total=$((total + 1))
+case $why in
+  *"cannot be sure what zsh will run"*) case $why in *"permanently prohibited"*) ok=no ;; *) ok=yes ;; esac ;;
+  *) ok=no ;;
+esac
+if [ "$ok" = yes ]; then echo "ok   reason an unreadable \$'...' is not called prohibited"
+else echo "FAIL reason for an unreadable \$'...': $why"; fails=$((fails + 1)); fi
+# Branches the round 5 review found unprobed.
+probe deny 'coproc cd /; git yolo'
+TMPDIR="$tmpd" probe deny "if [[ -d $tmpd/keep ]] rm -r $tmpd/keep"
+TMPDIR="$tmpd" probe deny "coproc rm -r $tmpd/keep"
 # The scratchpad root is fixed in the guard, so the suite loads the guard as a
 # module and points SCRATCH_ROOT_FMT at directories of its own.
 sp="$root/scratch"; mkdir -p "$sp"
@@ -1632,9 +1696,6 @@ def check(label, want, cmd):
     print(("ok   %-5s %s" % (want, label)) if got == want else
           ("FAIL want %s got %s: %s" % (want, got, label)))
 
-# An undecodable $'…' body (Python needs 4 hex digits after \u) yields no text at all.
-got = g.ansi_c("/x/\\u2e\\u2e/y")
-print("ok   ansi_c fails closed on \\u2e" if got is None else "FAIL ansi_c returned %r for \\u2e" % got)
 os.environ["TMPDIR"] = "/"  # only the scratchpad can make a root
 os.mkdir(os.path.join(base, "real-%d" % uid))
 os.mkdir(os.path.join(base, "dir-99999"))

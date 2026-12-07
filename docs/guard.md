@@ -78,13 +78,23 @@ and for strings that are themselves git, gh or rm commands. `git rm` asks,
 including `--cached`, and is refused with `-f`/`--force`; to take a file back
 out of the index without a prompt, use `git restore --staged <path>`.
 Where the hook cannot be sure what zsh will run, it refuses the whole
-command, whatever the command is: a `$'…'` string holding a `\u`, `\U`,
-`\x`, octal, `\c` or `\N` escape (zsh reads `$'-r\u66'` as `-rf`, with fewer
-digits than Python), one it cannot decode, and a `cd`, `pushd` or `popd`
-behind a wrapper other than `builtin`, `noglob`, `nocorrect`, `-` or `time`
-(`=cd`, `command cd`, `env cd`, `nice cd` and `nohup cd` do not move the
-shell). `$'…'` with `\n`, `\t`, `\\` or `\'` is still decoded. zsh's
-`repeat <n> cmd`, `coproc cmd` and the short form `if [[ … ]] cmd` (also
+command, whatever the command is, and says so instead of calling it
+prohibited:
+
+- a `$'…'` string holding any backslash escape other than `\n`, `\t`, `\'`
+  and `\"`, the only four it reads (zsh reads `$'-r\u66'` as `-rf`,
+  `$'r\m'` as `rm`, and `$'\\e'` as `\e`, which an `eval` reads again), so
+  `printf $'\033[1m'` and `read -d $'\0'` are refused too;
+- a `cd`, `pushd` or `popd` behind a wrapper other than `builtin`, `noglob`,
+  `nocorrect`, `-` or `time` (`=cd`, `command cd`, `env cd`, `nice cd` and
+  `nohup cd` do not move the shell), or in a pipeline (`|`, `|&`) or behind
+  `&`, alone or in a `{ … }` group, where it runs in a subshell;
+- a `[[ … ]]` holding a quote or a backslash, which could hide where the test
+  ends;
+- a `repeat` count that is not plain digits, since zsh evaluates it as
+  arithmetic.
+
+zsh's `repeat <n> cmd`, `coproc cmd` and the short form `if [[ … ]] cmd` (also
 `while`, `until`) are read as `cmd`. An
 `rm -r` the hook asks for is resolved when the hook runs, not when the
 approved command runs: another process (a background job from an earlier

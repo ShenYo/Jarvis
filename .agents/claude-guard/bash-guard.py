@@ -76,6 +76,11 @@ PROHIBITED = (
     "State the exact command and its target, and ask the user to run it "
     "themselves."
 )
+UNREADABLE = (
+    "The guard cannot be sure what zsh will run here, so it refuses the "
+    "command; the operation itself may be fine. Rewrite it in plainer syntax, "
+    "or ask the user to run it."
+)
 CHECKPOINT = "This is a human-review checkpoint: a person decides it."
 RECOVERABLE = (
     "It can be undone, so the user answers it in the permission prompt. Before "
@@ -345,6 +350,7 @@ class Result:
         self.recoverable = False  # an ask is a recoverable deletion: its reason says what to state first
         self.rm_temp = False   # an rm -r under a temporary root asked
         self.not_rm = False    # the line runs a simple command other than rm
+        self.unreadable = []   # denials because the guard cannot tell what zsh will run
 
     def github_write(self, what):
         if what not in self.writes:
@@ -385,6 +391,13 @@ class Result:
     def no(self, why):
         if why not in self.deny:
             self.deny.append(why)
+
+    def unsure(self, why):
+        """Deny because the guard cannot be sure what zsh will run, not
+        because the operation is prohibited."""
+        self.no(why)
+        if why not in self.unreadable:
+            self.unreadable.append(why)
 
     def check(self, why):
         if why not in self.ask:
@@ -486,14 +499,12 @@ def cut_substitutions(text, subs, problems):
                 step = 2 if text[j] == "\\" and j + 1 < n else 1
                 raw.append(text[j:j + step])
                 j += step
-            unsure = [r for r in raw if len(r) == 2 and r[0] == "\\" and r[1] in ANSI_C_UNSURE]
-            if unsure:
-                problems.append("$'...' holds the escape %s, which zsh decodes differently from "
-                                "the guard" % unsure[0])
-            decoded = ansi_c("".join(raw))
-            if decoded is None:
-                problems.append("the guard could not decode a $'...' string")
-            out.append(shlex.quote("".join(raw) if decoded is None else decoded))
+            bad = [r for r in raw if r.startswith("\\") and r not in ANSI_C_READ]
+            if bad:
+                problems.append("$'...' holds the escape %s, which the guard does not read "
+                                "(it reads only \\n, \\t, \\' and \\\")"
+                                % bad[0].replace("\n", "<newline>"))
+            out.append(shlex.quote("".join(ANSI_C_READ.get(r, r) for r in raw)))
             i = j + 1
             continue
         if quote is None and text.startswith('$"', i):
@@ -552,20 +563,10 @@ def cut_substitutions(text, subs, problems):
     return "".join(out)
 
 
-# $'...' escapes zsh reads with a varying number of digits (\u2e is ".") or
-# that name a control character or character; the guard does not decode them.
-ANSI_C_UNSURE = "uUxcN01234567"
-
-
-def ansi_c(raw):
-    """Decode the body of a bash $'...' string the way bash would; None when
-    it cannot be decoded."""
-    try:
-        import codecs
-        return codecs.decode(raw.replace("\\'", "'").replace("\\e", "\\x1b"),
-                             "unicode_escape")
-    except Exception:
-        return None
+# The only $'...' escapes the guard reads. zsh reads the rest in ways that
+# are easy to get wrong ($'-r\u66' is -rf, $'r\m' is rm, $'\\e' is \e to an
+# eval), so any other backslash denies the whole command.
+ANSI_C_READ = {"\\n": "\n", "\\t": "\t", "\\'": "'", '\\"': '"'}
 
 
 SEPARATORS = {";", ";;", "&&", "||", "|", "|&", "&", "(", ")", "{", "}", "!"}
@@ -591,25 +592,46 @@ def split_operators(tokens):
     return out
 
 
+FORKS = ("|", "|&", "&")
+
+
 def segments(text):
-    """Split into simple commands. Yields (operator before it, words); a
-    subshell's parentheses come through as their own ("(", None) and
-    (")", None) so the caller can scope a cd inside one."""
+    """Split into simple commands. Yields (operator before it, words, forked),
+    where forked says it is part of a pipeline or behind &, alone or in a
+    { } or ( ) group, so zsh may run it in a subshell; a subshell's
+    parentheses come through as their own ("(", None, False) and
+    (")", None, False) so the caller can scope a cd inside one."""
     lex = shlex.shlex(text, posix=True, punctuation_chars=";&|()<>")
     lex.whitespace_split = True
     lex.commenters = ""
     tokens = split_operators(list(lex))
     seg, op, out = [], None, []
+    groups, closed, last = [], None, None  # open groups; the group just closed; the last separator
     k = 0
     while k < len(tokens):
         t = tokens[k]
         nxt = tokens[k + 1] if k + 1 < len(tokens) else None
         if t in SEPARATORS:
             if seg:
-                out.append((op, seg))
+                out.append([op, seg, op in FORKS or t in FORKS])
+                closed = None
+            elif t in FORKS and closed:
+                for e in out[closed[0]:closed[1]]:
+                    e[2] = True
             seg = []
+            if t in ("{", "("):
+                groups.append((len(out), last in FORKS))
+            elif t in ("}", ")") and groups:
+                start, piped = groups.pop()
+                closed = (start, len(out))
+                if piped:
+                    for e in out[start:]:
+                        e[2] = True
+            elif t not in FORKS:
+                closed = None
+            last = t
             if t in ("(", ")"):
-                out.append((t, None))
+                out.append([t, None, False])
                 op = None
             else:
                 op = t
@@ -626,10 +648,11 @@ def segments(text):
             k += 1
         else:
             seg.append(t)
+            last = None
         k += 1
     if seg:
-        out.append((op, seg))
-    return out
+        out.append([op, seg, op in FORKS])
+    return [tuple(e) for e in out]
 
 
 def analyze_text(text, ctx, res, depth=0, bodies=None):
@@ -648,11 +671,16 @@ def analyze_text(text, ctx, res, depth=0, bodies=None):
     problems = []
     text = cut_substitutions(text, subs, problems)
     for why in problems:
-        res.no(why)
+        res.unsure(why)
+    # A quoted or escaped ]] would end the test early for the guard but not for zsh.
+    for m in re.finditer(r"(?:^|(?<=[\s;&|(!{]))\[\[(?=\s)(.*?)\]\]", text, re.S):
+        if re.search(r"[\"'\\]", m.group(1)):
+            res.unsure("[[ ... ]] holds a quote or a backslash, so the guard cannot tell "
+                       "where the test ends")
     for sub in subs:
         analyze_text(sub, ctx.copy(), res, depth + 1, bodies)
     outer, prev = [], None
-    for op, seg in segments(text):
+    for op, seg, forked in segments(text):
         if op == "(":
             outer.append(ctx)
             ctx, prev = ctx.copy(), None
@@ -661,7 +689,7 @@ def analyze_text(text, ctx, res, depth=0, bodies=None):
             ctx, prev = (outer.pop() if outer else ctx), None
             continue
         piped = piped_text(prev, ctx, bodies) if op in ("|", "|&") and prev else []
-        analyze_argv(seg, ctx, res, depth, bodies, piped)
+        analyze_argv(seg, ctx, res, depth, bodies, piped, forked)
         prev = seg
 
 
@@ -857,7 +885,7 @@ def unwrap(argv, res, seen=None):
     return argv
 
 
-def analyze_argv(argv, ctx, res, depth, bodies, piped=()):
+def analyze_argv(argv, ctx, res, depth, bodies, piped=(), forked=False):
     wrappers = []
     while argv and (argv[0] in KEYWORDS or argv[0] in ("repeat", "coproc", "[[")):
         if argv[0] == "[[":  # zsh: if [[ ... ]] cmd, with no separator
@@ -866,6 +894,9 @@ def analyze_argv(argv, ctx, res, depth, bodies, piped=()):
             continue
         if argv[0] in ("repeat", "coproc"):  # zsh: repeat N cmd, coproc cmd
             wrappers.append(argv[0])
+            if argv[0] == "repeat" and not re.fullmatch(r"[0-9]+", argv[1] if len(argv) > 1 else ""):
+                res.unsure("the repeat count is not a plain number, and zsh evaluates it as "
+                           "arithmetic, which can run commands")
             argv = argv[2:] if argv[0] == "repeat" else argv[1:]
             continue
         if argv[0] == "time":
@@ -891,9 +922,15 @@ def analyze_argv(argv, ctx, res, depth, bodies, piped=()):
     args = argv[1:]
 
     if name in ("cd", "pushd", "popd"):
-        if any(w not in CD_KEEPS_BUILTIN for w in wrappers):
-            res.no("%s behind %s may not change the shell's directory, so the guard cannot "
-                   "tell where the next command runs" % (name, wrappers[0]))
+        other = [w for w in wrappers if w not in CD_KEEPS_BUILTIN]
+        if other:
+            res.unsure("%s behind %s may not change the shell's directory, so the guard cannot "
+                       "tell where the next command runs" % (name, other[0]))
+            return
+        if forked:
+            res.unsure("%s in a pipeline or behind & runs in a subshell and does not change the "
+                       "shell's directory, so the guard cannot tell where the next command runs"
+                       % name)
             return
         follow_cd(name, [a for a in args if a not in ("-P", "-L", "-e", "-@")], ctx)
         return
@@ -2249,7 +2286,8 @@ def run():
             suffix += " " + switch_note()
         emit("deny", (GUARD + ": " + "; ".join(reasons) + ". " + advice + suffix).rstrip())
     elif res.deny:
-        emit("deny", GUARD + ": " + "; ".join(res.deny) + ". " + PROHIBITED)
+        tail = UNREADABLE if all(w in res.unreadable for w in res.deny) else PROHIBITED
+        emit("deny", GUARD + ": " + "; ".join(res.deny) + ". " + tail)
     elif res.ask and (CODEX or AGY):
         cp = CODEX_CHECKPOINT if CODEX else AGY_CHECKPOINT
         emit("deny", GUARD + ": " + "; ".join(res.ask) + ". " + cp)
