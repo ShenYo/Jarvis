@@ -6,7 +6,7 @@
 >
 > 預設由 `strong` tier 審查；若未超過硬性限制（全為 `*.md`、≤ 100 行，且不碰
 > 指示檔、Skill、Friday `payload/` 或 changelog），並由 Commander 判斷不改動
-> 任何規則或行為（將理由寫入 brief 與 Ready 留言），改用 `default` tier；
+> 任何規則或行為（將理由寫入 brief 與結尾留言），改用 `default` tier；
 > 不確定、owner 事前要求或 PR 自述改變行為時直接用 `strong`。`default`
 > reviewer 回報不確定的 blocker 或 owner 於流程中要求時，將 `default` 報告與
 > 作者回覆一併交由 `strong` 重審該輪並裁決各 blocker，以 `strong` 報告為準，
@@ -77,11 +77,14 @@ passes these hard limits and the Commander's judgment below:
 
 Within those limits, the Commander judges that the PR changes no rule,
 procedure or behaviour that agents or people follow (for example prose clarity,
-typos, examples, links or user guides), and writes that judgment and its reason
-in both the review brief and the Ready comment. A file that documents rules
-agents follow (for example `docs/dispatch/**`, `docs/git-guideline/**`,
-`docs/guard.md`, `docs/agent-identity.md` or `docs/session-notes.md`) is never
-judged eligible. When unsure, use `strong`.
+typos, examples or links), and writes that judgment and its reason in both the
+review brief and the closing comment (Ready or Stopped). On the `default` tier,
+that judgment is a claim for the reviewer to check; if the PR changes a rule,
+procedure or behaviour, the reviewer lists it under `Unsure blockers:`, which
+triggers the `strong` re-review. A file that documents rules agents follow (for
+example `docs/dispatch/**`, `docs/git-guideline/**`, `docs/guard.md`,
+`docs/agent-identity.md` or `docs/session-notes.md`) is never judged eligible.
+When unsure, use `strong`.
 
 When the owner asks up front, or the PR's own text says it changes behaviour,
 review runs on `strong` from the start. When a `default`-tier reviewer lists
@@ -101,7 +104,10 @@ consensus. The next round's diff starts from that re-review's head, round
 numbers do not change, and every later round stays on `strong`. When the owner
 asks for `strong` after the loop has ended (a Ready or Stopped comment is
 posted), that is a round the owner asks for ([How it ends](#how-it-ends)); if
-every earlier round ran on `default`, it reviews the whole PR as in round 1.
+every earlier round ran on `default`, it reviews the whole PR as in round 1
+and also gets the last round's blockers and the author's replies as claims to
+check, ruling on each under `Rulings on default blockers:` and listing any
+upheld, unfixed blocker in its findings table as in a re-review.
 
 - **A PR opened from Claude Code:** dispatch a subagent on the `strong` tier
   (or `default` for an eligible PR) of
@@ -185,7 +191,7 @@ Verdict: NO BLOCKERS | NEEDS WORK
 | blocker / concern / nit | `path:line` | … | … |
 
 Unsure blockers: none | <list> (default tier only)
-Rulings on default blockers: <id> upheld | not upheld: <reason> (re-review only)
+Rulings on default blockers: <blocker, by its where/why> upheld: <reason> | not upheld: <reason>
 Surviving mutants: … (code changes only)
 Not checked: … (why)
 ```
@@ -196,9 +202,10 @@ for example:
 `fresh <runtime and model>, strong tier (did not write this change)`.
 An unsure blocker is still listed in the findings table as a `blocker` and
 holds consensus until the `strong` re-review rules on it; `Unsure blockers:`
-is only an escalation flag for the Commander, not a fourth severity. On a
-`strong` re-review, any upheld `default` blocker that is not yet fixed is also
-listed as a `blocker` in the findings table so the verdict reflects it.
+is only an escalation flag for the Commander, not a fourth severity. Include
+`Rulings on default blockers:` only on a `strong` re-review or an owner-asked
+`strong` round after a `default`-only loop; list any upheld, unfixed `default`
+blocker as a `blocker` in the findings table so the verdict reflects it.
 
 ## How the coding agent responds
 
@@ -260,6 +267,7 @@ with it, until every thread is resolved. The coding agent then posts:
 
 - Remaining blockers, a declined bot blocker included: none | <list>.
 - Rounds: <n>. Fixed: <list>. Declined, with the reasons in the threads: <list>.
+- Reviewer tier: strong | default (eligibility: <reason>).
 - Fixed after the last round, not re-reviewed: none | <commits>.
 - Open disagreements: none | <list>. A disagreement from a review thread is also
   listed below; one from the reviewer's round comment links that comment.
@@ -287,7 +295,9 @@ Finally the coding agent tells the owner that the PR is ready for their review.
 the loop. Fix or answer it as above, post the comment above under the
 "Stopped" heading with the remaining blockers listed, and ask the owner whether
 to run another round. Do not arm auto-merge. A round the owner asks for is
-reviewed like round 2, and it ends the loop when its report has no blocker.
+reviewed like round 2 (except after a `default`-only loop, where
+[Who reviews](#who-reviews) gives the whole-PR scope), and it ends the loop
+when its report has no blocker.
 
 ## What the owner does
 
