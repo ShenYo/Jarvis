@@ -4,12 +4,13 @@
 >
 > finding 分 blocker、concern、nit 三級，bot 的 finding 也照同樣三級分類；只有 blocker 擋共識，concern 須修或說明不修。某一輪沒有 blocker 就提早結束（重審的輪次以 `strong` 報告為準），最多 3 輪，round 2 起只看上一輪的 blocker、之後修掉的 bot blocker、回覆與新的 diff。第 3 輪仍有 blocker 就問 owner 是否再跑一輪。這套流程是最低要求：repository 自己的規則可以再多要求，但不能取消它。
 >
-> 預設由 `strong` tier 審查；符合條件的小型純文件 PR（≤ 100 行且不碰指示檔、
-> Skill、指示檔或其一層連結提及的文件或 changelog）改用 `default` tier。資格
-> 不明、owner 事前要求或 PR 自述改變行為時直接用 `strong`；`default` reviewer
-> 回報不確定的 blocker 或 owner 於流程中要求時，將 `default` 報告與作者回覆一併
-> 交由 `strong` 重審該輪並裁決各 blocker，以 `strong` 報告為準，之後各輪維持
-> `strong`。
+> 預設由 `strong` tier 審查；若未超過硬性限制（全為 `*.md`、≤ 100 行，且不碰
+> 指示檔、Skill、Friday `payload/` 或 changelog），並由 Commander 判斷不改動
+> 任何規則或行為（將理由寫入 brief 與 Ready 留言），改用 `default` tier；
+> 不確定、owner 事前要求或 PR 自述改變行為時直接用 `strong`。`default`
+> reviewer 回報不確定的 blocker 或 owner 於流程中要求時，將 `default` 報告與
+> 作者回覆一併交由 `strong` 重審該輪並裁決各 blocker，以 `strong` 報告為準，
+> 之後各輪維持 `strong`。
 
 This loop runs when an agent opens a pull request, and when the owner asks an
 agent to review one ("review #N"). It applies in every repository, in Claude
@@ -60,57 +61,47 @@ must not inherit the author's conversation.
 
 Reviews run on the `strong` tier of [`model-routing.md`](./model-routing.md),
 except that an eligible small docs-only PR uses a fresh `default`-tier agent
-(same vendor, report form, loop and rounds). A PR is eligible only when
-`gh pr view <n> --json additions,deletions,files` shows at most 100 changed
-lines (`additions + deletions <= 100`) and no changed file disqualifies it. A
-renamed file is judged by both its old and new paths
-(`git diff --name-status --no-renames <base>...<head>` shows both). A file
-disqualifies the PR when any of these holds:
+(same vendor, report form, loop and rounds). A PR is eligible only when it
+passes these hard limits and the Commander's judgment below:
 
-- it is not `*.md`;
-- it is an instruction file loaded by location: any `AGENTS.md`, `CLAUDE.md` or
-  `GEMINI.md` at any level and in any letter case, or anything under
-  `.agents/` (which includes a Friday consumer's `.agents/docs/**`),
-  `.claude/`, `.codex/`, `.gemini/` or `.github/`;
-- it is a Skill: a `SKILL.md`, anything in a Skill's directory, or any file
-  under a `skills/` directory;
-- it is a Friday `payload/` file or a release changelog (`CHANGELOG.md`,
-  `docs/changelog/**`);
-- any instruction file or Skill above mentions its repository-relative path,
-  base name or an enclosing directory at the PR's head (a directory named
-  there counts as a mention of every file under it), or any file disqualified
-  by that test mentions it in turn (one hop: run the same `git grep` over
-  those disqualified files; a directory named in a one-hop file likewise
-  counts for every file under it). First-hop check:
+- every changed file is `*.md`;
+- `gh pr view <n> --json additions,deletions,files` shows at most 100 changed
+  lines (`additions + deletions <= 100`);
+- no changed file is an instruction file loaded by location (any `AGENTS.md`,
+  `CLAUDE.md` or `GEMINI.md` at any level and in any letter case, or anything
+  under `.agents/`, `.claude/`, `.codex/`, `.gemini/` or `.github/`), a Skill
+  (`SKILL.md`, a Skill's directory, or anything under `skills/`), a Friday
+  `payload/` file, or a release changelog (`CHANGELOG.md`,
+  `docs/changelog/**`). A renamed file is judged by both its old and new paths
+  (`git diff --name-status --no-renames <base>...<head>` shows both).
 
-  ```sh
-  git grep -n -i -F -e '<path>' -e '<base name>' <head> -- \
-    ':(glob,icase)**/AGENTS.md' ':(glob,icase)**/CLAUDE.md' \
-    ':(glob,icase)**/GEMINI.md' ':(glob,icase)**/SKILL.md' \
-    ':(glob,icase)**/skills/**' .agents .claude .codex .gemini .github
-  ```
+Within those limits, the Commander judges that the PR changes no rule,
+procedure or behaviour that agents or people follow (for example prose clarity,
+typos, examples, links or user guides), and writes that judgment and its reason
+in both the review brief and the Ready comment. A file that documents rules
+agents follow (for example `docs/dispatch/**`, `docs/git-guideline/**`,
+`docs/guard.md`, `docs/agent-identity.md` or `docs/session-notes.md`) is never
+judged eligible. When unsure, use `strong`.
 
-  Any hit disqualifies, with no judging of the hit. In this repository today,
-  this test catches `docs/dispatch/**`, `docs/git-guideline/**`,
-  `docs/session-notes.md`, `docs/releases.md`, `docs/git.md`, `docs/guard.md`
-  and `docs/agent-identity.md`.
-
-When eligibility is unclear, the owner asks up front, or the PR's own text
-says it changes behaviour, review runs on `strong` from the start. When a
-`default`-tier reviewer lists anything under `Unsure blockers:` (or the owner
-asks for `strong` mid-loop), the `default` report is still posted and the
-author answers its findings like any other. The Commander then runs that round
-again on `strong` with that round's inputs (round 1: the whole PR; later
-rounds: the earlier blockers, the author's replies and the new diff), plus the
-`default` report and the author's answers to it as claims to check. The
-`strong` reviewer rules on each `default` blocker (upheld or not, with a
-reason). Its report is posted as `round <n> (strong re-review)` and governs
+When the owner asks up front, or the PR's own text says it changes behaviour,
+review runs on `strong` from the start. When a `default`-tier reviewer lists
+anything under `Unsure blockers:` (or the owner asks for `strong` mid-loop),
+the `default` report is still posted and the author answers its findings like
+any other. The Commander then runs that round again on `strong` at the PR's
+head when dispatched (including any fixes pushed in reply to the `default`
+report), with that round's inputs (round 1: the whole PR; later rounds: the
+earlier blockers, the author's replies and the new diff), plus the `default`
+report and the author's answers to it as claims to check. The `strong` reviewer
+rules on each `default` blocker (upheld or not, with a reason) and lists any
+upheld blocker that is not yet fixed in its findings table, so the verdict
+reflects it. Its report is posted as `round <n> (strong re-review)` and governs
 that round: a `default` blocker holds consensus until the `strong` re-review
 rules on it, and one the `strong` report does not uphold no longer holds
-consensus. Round numbers do not change, and every later round stays on
-`strong`. When the owner asks for `strong` after the loop has ended (a Ready
-or Stopped comment is posted), that is a round the owner asks for
-([How it ends](#how-it-ends)).
+consensus. The next round's diff starts from that re-review's head, round
+numbers do not change, and every later round stays on `strong`. When the owner
+asks for `strong` after the loop has ended (a Ready or Stopped comment is
+posted), that is a round the owner asks for ([How it ends](#how-it-ends)); if
+every earlier round ran on `default`, it reviews the whole PR as in round 1.
 
 - **A PR opened from Claude Code:** dispatch a subagent on the `strong` tier
   (or `default` for an eligible PR) of
@@ -194,6 +185,7 @@ Verdict: NO BLOCKERS | NEEDS WORK
 | blocker / concern / nit | `path:line` | … | … |
 
 Unsure blockers: none | <list> (default tier only)
+Rulings on default blockers: <id> upheld | not upheld: <reason> (re-review only)
 Surviving mutants: … (code changes only)
 Not checked: … (why)
 ```
@@ -204,7 +196,9 @@ for example:
 `fresh <runtime and model>, strong tier (did not write this change)`.
 An unsure blocker is still listed in the findings table as a `blocker` and
 holds consensus until the `strong` re-review rules on it; `Unsure blockers:`
-is only an escalation flag for the Commander, not a fourth severity.
+is only an escalation flag for the Commander, not a fourth severity. On a
+`strong` re-review, any upheld `default` blocker that is not yet fixed is also
+listed as a `blocker` in the findings table so the verdict reflects it.
 
 ## How the coding agent responds
 

@@ -128,8 +128,10 @@ For each finding: path:line and a one-sentence explanation. Give its severity
 of ~/.Jarvis/docs/dispatch/review-loop.md defines them; a blocker carries its
 concrete failure scenario. Name the tier used in the Reviewer header. On the
 default tier, include `Unsure blockers: none | <list>` in the report: an unsure
-blocker still goes in the findings table as a blocker and holds consensus like
-any other; this line is only an escalation flag for the Commander, not a fourth
-severity.
+blocker still goes in the findings table as a blocker and holds consensus until
+the strong re-review rules on it; this line is only an escalation flag for the
+Commander, not a fourth severity. On a strong re-review, rule on each default
+blocker under `Rulings on default blockers:` (upheld or not, with a reason) and
+list any upheld, unfixed blocker in the findings table.
 <closing block>
 ```

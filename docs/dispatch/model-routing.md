@@ -4,10 +4,10 @@
 > Tier 對應模型只寫在第 2 節，模型有更新時手動執行 `scripts/check-model-routing.py` 檢查。
 > 預設派給自家模型，跨廠商仍須使用者點名；agy Orchestrator 等 CLI 內建分工不與派工疊用；
 > Herdr `hc run` 開的 agent 算派工，`hc send` 給 owner 開的 peer agent 只是協調。
-> PR review 預設用 `strong`，符合條件的小型純文件 PR 改用 `default`（資格
-> 不明、owner 事前要求或 PR 自述改變行為時直接用 `strong`；回報不確定
-> blocker 或流程中要求時改以 `strong` 重審該輪並以 `strong` 報告為準，之後
-> 各輪維持 `strong`）；遇限流時審查與驗證不降級。
+> PR review 預設用 `strong`，符合硬性限制且由 Commander 判斷不改規則或行為的
+> 小型純文件 PR 改用 `default`（不確定、owner 事前要求或 PR 自述改變行為時
+> 直接用 `strong`；回報不確定 blocker 或流程中要求時改以 `strong` 重審該輪並
+> 以 `strong` 報告為準，之後各輪維持 `strong`）；遇限流時審查與驗證不降級。
 
 This is the Commander's guideline for choosing a subagent's tier and model,
 in Claude Code, Codex CLI and Antigravity CLI (`agy`). The Commander
