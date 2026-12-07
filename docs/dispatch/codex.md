@@ -40,10 +40,10 @@ on codex-cli 0.153.4 a ChatGPT account was refused models that 0.164.0 served.
 
 Root and children start in one working directory, and nothing confines a
 native child's edits to another directory. So native children only read; a
-writer gets its own worktree
-([workspace ownership](./policy.md#workspace-ownership)) and runs as
-`codex exec -C <worktree> --sandbox workspace-write`
-([CLI fallback](#cli-fallback)), which roots its sandbox there.
+writer, or a verifier that runs tests or mutants, gets its own worktree or
+throwaway copy ([workspace ownership](./policy.md#workspace-ownership)) and
+runs through [CLI fallback](#cli-fallback), which roots its
+`workspace-write` sandbox there.
 
 ## Dispatch and integration
 
@@ -51,12 +51,16 @@ writer gets its own worktree
    each to an Implementer or a Worker.
 2. Children that write (Implementers, and Workers applying a proved
    mechanical pattern) run through `codex exec` in their own worktree, as in
-   the [CLI fallback](#cli-fallback). Native children only read: search, or
-   check a finished result.
+   [CLI fallback](#cli-fallback). A verifier or reviewer that runs tests or
+   writes mutants is dispatched the same way in its own worktree or a
+   `git archive` copy, but the Commander integrates nothing from it. Native
+   children only read: search, or inspect files without running writes.
 3. Children report under the policy's contract. The Commander checks each
    writer's worktree diff, integrates it and reports to the user.
 4. Where fresh verification is required, use a child that did not write the
-   work, on the tier its task gets.
+   work, on the tier its task gets: a pure reader for inspection only, or a
+   throwaway-copy `workspace-write` run (step 2) when verification runs
+   tests or mutants.
 
 Children may run scoped checks, and a `codex exec` writer may edit its
 assigned files in its worktree. A child never
@@ -68,22 +72,29 @@ Git rules, or [`~/.Jarvis/docs/git.md`](../git.md) where it has none.
 
 ## CLI fallback
 
-Every writing child runs this way, and so does every child when native
-collaboration is unavailable: keep the interactive session as Commander and
-use bounded headless runs:
+Every writing child and every verifier or reviewer that runs tests or writes
+mutants runs this way, and so does any child when native collaboration is
+unavailable. Keep the interactive session as Commander and use bounded
+headless runs:
 
 ```sh
-codex exec -C <worktree> -m <model> -c model_reasoning_effort=<effort> \
-  --sandbox workspace-write \
-  "Implement only the named files and acceptance criteria in this invocation."
-codex exec --ephemeral -m <model> -c model_reasoning_effort=<effort> \
-  "Read and verify only the named acceptance criteria in this invocation."
+# Writer (own worktree) or verifier/reviewer running tests (throwaway copy):
+codex exec -C <copy> --sandbox workspace-write -m <model> \
+  -c model_reasoning_effort=<effort> \
+  "Implement or verify only the named scope and acceptance criteria."
+# Pure reader (inspection only; no tests or temp files):
+codex exec --ephemeral --sandbox read-only -m <model> \
+  -c model_reasoning_effort=<effort> \
+  "Read and report only the named acceptance criteria in this invocation."
 ```
 
 Take `<model>` and `<effort>` from the tier's row in
 [`model-routing.md`](./model-routing.md).
 
-Give `--sandbox workspace-write` only to a child that must edit files. The
+Give `--sandbox workspace-write` only to a writer in its own worktree or to
+a verifier or reviewer in a throwaway copy (such as a `git archive`
+directory) from which nothing is integrated. Pure readers always pass
+`--sandbox read-only` explicitly rather than relying on the default. The
 fallback keeps exclusive file ownership, the brief, the report contract and
 fresh-verifier selection.
 

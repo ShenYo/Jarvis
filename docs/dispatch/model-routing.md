@@ -136,20 +136,32 @@ or for a cross-CLI agent the user names.
 
 ## 6. Commands
 
-A writer runs in its own worktree with edits allowed; a reader drops the
-worktree and write flags. `<brief>` is the brief's absolute path in the
-Commander's checkout, so it reads from any worktree.
+A writer runs in its own worktree with edits allowed. A verifier or reviewer
+that runs tests or writes mutants runs the same way in its own worktree or a
+`git archive` copy, integrating nothing. A pure reader runs read-only with no
+worktree. `<brief>` is the brief's absolute path in the Commander's checkout,
+so it reads from any worktree.
 
 ```sh
-# Claude Code subagent: Agent tool, model=<alias>, effort=<effort>; a writer adds isolation="worktree"
-# Claude Code headless (Codex or agy as Commander)
-cd <worktree> && claude -p --model <alias> --effort <effort> --permission-mode acceptEdits "$(cat <brief>)"
+# Claude Code subagent: Agent tool, model=<alias>, effort=<effort>;
+# a writer adds isolation="worktree"
+# Claude Code headless (Codex or agy as Commander); a pure reader drops
+# cd <worktree> and --permission-mode acceptEdits
+cd <worktree> && claude -p --model <alias> --effort <effort> \
+  --permission-mode acceptEdits "$(cat <brief>)"
 
-# Codex; a reader drops -C and --sandbox and adds --ephemeral
-codex exec -C <worktree> --sandbox workspace-write -m <model> -c model_reasoning_effort=<effort> "$(cat <brief>)"
+# Codex writer or test-running verifier (own worktree or git archive copy)
+codex exec -C <copy> --sandbox workspace-write -m <model> \
+  -c model_reasoning_effort=<effort> "$(cat <brief>)"
+# Codex pure reader (explicit read-only; no tests or temp files)
+codex exec --ephemeral --sandbox read-only -m <model> \
+  -c model_reasoning_effort=<effort> "$(cat <brief>)"
 
-# agy; the effort is part of the display name. Attach the prompt as -p=, or agy takes the next flag as the prompt
-cd <worktree> && agy --model '<display name>' --mode accept-edits -p="$(cat <brief>)"
+# agy; the effort is part of the display name. Attach the prompt as -p=,
+# or agy takes the next flag as the prompt. A verifier running tests uses
+# cd <copy> and --mode auto; a pure reader drops cd <worktree> and --mode.
+cd <worktree> && agy --model '<display name>' --mode accept-edits \
+  -p="$(cat <brief>)"
 ```
 
 Under Herdr the agent stays interactive, so each command gives the brief as

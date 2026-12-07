@@ -66,7 +66,10 @@ Paste this into every brief:
 ## Workspace ownership
 
 Every assignee that writes files works in its own Git worktree, on its own
-branch, one writer per worktree; a read-only assignee needs none. In Claude
+branch, one writer per worktree. A verifier or reviewer that runs tests or
+writes mutants is dispatched the same way in its own worktree or a throwaway
+copy (such as a `git archive` directory), integrating nothing; a pure reader
+needs none. In Claude
 Code, dispatch with `isolation: "worktree"`; in Codex and agy, the Commander
 creates the worktree and names its path in the brief. Before dispatch, give
 each writer its exact editable paths and its read-only context paths inside
