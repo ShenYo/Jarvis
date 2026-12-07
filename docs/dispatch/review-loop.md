@@ -61,18 +61,22 @@ must not inherit the author's conversation.
   as `codex exec --ephemeral --sandbox read-only -m <model> -c
   model_reasoning_effort=<effort>`. When the review runs tests or writes
   mutants, dispatch it like a writer in its own worktree or `git archive`
-  copy, integrating nothing: `codex exec -C <copy> --sandbox workspace-write
-  -m <model> -c model_reasoning_effort=<effort>` ([`codex.md`](./codex.md)).
-  You can also ask the owner to have Claude Code review it.
+  copy, integrating nothing: `codex exec -C <copy> --skip-git-repo-check
+  --sandbox workspace-write -m <model> -c model_reasoning_effort=<effort>`
+  (`--skip-git-repo-check` is required on a `git archive` copy because it is
+  not a Git repository; writers in a real worktree omit it; see
+  [`codex.md`](./codex.md)). You can also ask the owner to have Claude Code
+  review it.
 - **A PR opened from agy:** on agy's `strong` tier, run a fresh headless agy
   with the review brief: `agy --model '<display name>' -p="$(cat <brief>)"`
-  for inspection only, or `cd <copy> && agy --model '<display name>' --mode
-  auto -p="$(cat <brief>)"` in a throwaway copy when the review runs tests or
-  mutants (per Antigravity's headless docs, `default` mode soft-denies shell
-  commands and outside-workspace writes are soft-denied even in `auto` mode;
-  commands not auto-approved need `permissions.allow` in
-  `~/.gemini/antigravity-cli/settings.json`). You can also ask the owner to
-  have Claude Code review it.
+  for inspection only, or `cd <copy> && mkdir -p .tmp && TMPDIR="$PWD/.tmp"
+  agy --model '<display name>' --mode auto -p="$(cat <brief>)"` in a
+  throwaway copy when the review runs tests or mutants (per Antigravity's
+  headless docs, `default` mode soft-denies shell commands and
+  outside-workspace writes are soft-denied even in `auto` mode, so `TMPDIR`
+  must stay inside the copy for `mktemp`; commands not auto-approved need
+  `permissions.allow` in `~/.gemini/antigravity-cli/settings.json`). You can
+  also ask the owner to have Claude Code review it.
 
 The reviewer is always the one named here. A Skill whose description claims
 review requests, such as `orchestration` ("Have Codex (or Claude) review this

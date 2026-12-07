@@ -149,18 +149,23 @@ so it reads from any worktree.
 cd <worktree> && claude -p --model <alias> --effort <effort> \
   --permission-mode acceptEdits "$(cat <brief>)"
 
-# Codex writer or test-running verifier (own worktree or git archive copy)
-codex exec -C <copy> --sandbox workspace-write -m <model> \
+# Codex writer in its own Git worktree
+codex exec -C <worktree> --sandbox workspace-write -m <model> \
   -c model_reasoning_effort=<effort> "$(cat <brief>)"
+# Codex verifier running tests in a git archive copy (not a Git repo)
+codex exec -C <copy> --skip-git-repo-check --sandbox workspace-write \
+  -m <model> -c model_reasoning_effort=<effort> "$(cat <brief>)"
 # Codex pure reader (explicit read-only; no tests or temp files)
 codex exec --ephemeral --sandbox read-only -m <model> \
   -c model_reasoning_effort=<effort> "$(cat <brief>)"
 
 # agy; the effort is part of the display name. Attach the prompt as -p=,
-# or agy takes the next flag as the prompt. A verifier running tests uses
-# cd <copy> and --mode auto; a pure reader drops cd <worktree> and --mode.
+# or agy takes the next flag as the prompt. Pure reader drops cd and --mode.
 cd <worktree> && agy --model '<display name>' --mode accept-edits \
   -p="$(cat <brief>)"
+# agy verifier running tests in a throwaway copy (TMPDIR inside workspace)
+cd <copy> && mkdir -p .tmp && TMPDIR="$PWD/.tmp" \
+  agy --model '<display name>' --mode auto -p="$(cat <brief>)"
 ```
 
 Under Herdr the agent stays interactive, so each command gives the brief as

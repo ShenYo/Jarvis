@@ -80,10 +80,14 @@ runs this way, and so does any child when native collaboration is unavailable.
 Keep the interactive session as Commander and use bounded headless runs:
 
 ```sh
-# Writer (own worktree) or verifier/reviewer running tests (throwaway copy):
-codex exec -C <copy> --sandbox workspace-write -m <model> \
+# Writer in its own Git worktree:
+codex exec -C <worktree> --sandbox workspace-write -m <model> \
   -c model_reasoning_effort=<effort> \
-  "Implement or verify only the named scope and acceptance criteria."
+  "Implement only the named files and acceptance criteria in this invocation."
+# Verifier or reviewer running tests in a git archive copy (not a Git repo):
+codex exec -C <copy> --skip-git-repo-check --sandbox workspace-write \
+  -m <model> -c model_reasoning_effort=<effort> \
+  "Verify only the named scope and acceptance criteria in this invocation."
 # Pure reader (inspection only; no tests or temp files):
 codex exec --ephemeral --sandbox read-only -m <model> \
   -c model_reasoning_effort=<effort> \
@@ -99,10 +103,12 @@ and cannot write `~/.codex`.
 
 Give `--sandbox workspace-write` only to a writer in its own worktree or to
 a verifier or reviewer in a throwaway copy (such as a `git archive`
-directory) from which nothing is integrated. Pure readers always pass
-`--sandbox read-only` explicitly rather than relying on the default. The
-fallback keeps exclusive file ownership, the brief, the report contract and
-fresh-verifier selection.
+directory) from which nothing is integrated. On a `git archive` copy, pass
+`--skip-git-repo-check` because `codex exec` refuses non-Git directories
+without it (writers in a real worktree do not need it). Pure readers always
+pass `--sandbox read-only` explicitly rather than relying on the default.
+The fallback keeps exclusive file ownership, the brief, the report contract
+and fresh-verifier selection.
 
 ## Agent identity (verified 2026-11-02, codex-cli 0.166.0)
 
