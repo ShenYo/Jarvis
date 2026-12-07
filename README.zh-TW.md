@@ -65,8 +65,9 @@ runner 或別人的筆電上沒有這個 repository 的副本。因此專案所�
   model）、*Coding*（先理解、不做臆測、外科手術式的修改、驗證、把決定寫在它該在的
   地方）與 *Contracts*（英文文件加中文摘要、沒有自己規則的 repository 的 Git 規則）。
 - **派工文件。** [`docs/dispatch/`](./docs/dispatch/policy.md) 收有 policy、prompt
-  templates、Codex adapter 與 [review loop](./docs/dispatch/review-loop.md)。Codex 以 `gpt-6.1-sol` 擔任 Commander，以 `gpt-6-luna`
-  擔任 Implementer 與 Worker，已於 2026-10-25 在 codex-cli 0.164.0 上驗證。
+  templates、Codex adapter、[review loop](./docs/dispatch/review-loop.md) 與
+  [model routing](./docs/dispatch/model-routing.md)：Claude Code、Codex 與 agy 共用一張 tier 表，
+  由 `scripts/check-model-routing.py` 檢查。
 - **Claude Code guard。** [guard](./docs/guard.md#claude-code-guard) 拒絕永久禁止的 Git 與檔案操作，並在
   人工審核的關卡詢問，包括可能帶出 tag 的 push 之前。
 - **Codex guard。** 同一個 guard 以 user-level 的 Codex hook 執行；因為 Codex 無法詢問，
@@ -154,6 +155,7 @@ Codex。接下來是 guard 與 agent identity；[在新機器上設定](./docs/s
 | [Git rules](./docs/git.md) | 要在這裡執行 Git 操作之前。 |
 | [History](./docs/history.md) | 想看某條規則背後的來歷與量測。 |
 | [Dispatch policy](./docs/dispatch/policy.md) | 要把工作交給另一個 model。 |
+| [Model routing](./docs/dispatch/model-routing.md) | 要選 subagent 的 model，或某家推出或下架了 model。 |
 | [Session notes](./docs/session-notes.md) | 想知道什麼時候該壓縮 session，或 session-notes Skill 和它的 hook 做什麼。 |
 | [Changelog](./CHANGELOG.md) | 想知道某個 release 改了什麼，以及在這台機器上要做什麼。 |
 

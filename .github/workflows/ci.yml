@@ -47,6 +47,8 @@ jobs:
         run: bash tests/githooks.sh
       - name: The Skill lock check refuses a locked maintained Skill and an unlocked unknown one
         run: bash tests/skill-lock.sh
+      - name: The model-routing check reports each row against fake CLIs and never probes Claude without --live
+        run: bash tests/check-model-routing.sh
       - name: The Skill bridge links, reports a wrong-target entry, and leaves it alone
         run: bash tests/sync-personal-skills.sh
       - name: The doctor aggregates the checks, reports each fault, and writes nothing

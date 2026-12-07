@@ -10,3 +10,4 @@
 eleven-file
 十一檔
 十一個 managed-core
+gpt-6.1-sol

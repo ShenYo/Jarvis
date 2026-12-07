@@ -74,10 +74,10 @@ In place:
   (documents in English with a Chinese summary, Git in a repository without
   its own rules).
 - **Dispatch docs.** [`docs/dispatch/`](./docs/dispatch/policy.md) holds the
-  policy, the prompt templates, the Codex adapter and the
-  [review loop](./docs/dispatch/review-loop.md). Codex runs
-  `gpt-6.1-sol` as Commander and `gpt-6-luna` as Implementer and Worker,
-  verified 2026-10-25 on codex-cli 0.164.0.
+  policy, the prompt templates, the Codex adapter, the
+  [review loop](./docs/dispatch/review-loop.md) and
+  [model routing](./docs/dispatch/model-routing.md): one tier table for Claude
+  Code, Codex and agy, checked by `scripts/check-model-routing.py`.
 - **Claude Code guard.** The [guard](./docs/guard.md#claude-code-guard) refuses the
   permanently prohibited Git and file operations and asks at the human-review
   checkpoints, including before a push that may carry a tag.
@@ -175,6 +175,7 @@ step in order, with a check after each.
 | [Git rules](./docs/git.md) | You are about to run a Git operation here. |
 | [History](./docs/history.md) | You want the story and the measurements behind a rule. |
 | [Dispatch policy](./docs/dispatch/policy.md) | You are handing work to another model. |
+| [Model routing](./docs/dispatch/model-routing.md) | You are choosing a subagent's model, or a vendor shipped or retired one. |
 | [Session notes](./docs/session-notes.md) | You want to know when to compact a session, or what the session-notes Skill and its hooks do. |
 | [Changelog](./CHANGELOG.md) | You want to know what changed in a release and what to do on this machine. |
 

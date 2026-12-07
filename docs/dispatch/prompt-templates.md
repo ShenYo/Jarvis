@@ -7,8 +7,9 @@
 Rules for use:
 
 - Fill every `<slot>`. An unfilled slot means the brief is not ready.
-- Choose the model and effort from the personal instructions' table in Claude
-  Code, or from [`codex.md`](./codex.md) in Codex.
+- Choose the tier, model and effort from
+  [`model-routing.md`](./model-routing.md), and open the brief with its
+  header.
 - Every brief ends with the closing block below.
 - Paths are absolute or repository-relative, and real: check them before
   sending.

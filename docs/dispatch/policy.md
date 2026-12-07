@@ -1,14 +1,15 @@
 # Dispatch policy
 
 > **中文摘要**：派工的完整規則。三個 role（Commander、Implementer、Worker）、
-> brief 三要素、回報格式、檔案所有權與升降級。personal instructions 的
-> 「Hand work to cheaper models」是短版且優先；哪些工作需要獨立驗證由各
-> repository 自己決定，不在這裡。
+> brief 三要素、回報格式、每個寫入的 subagent 各用一個 worktree，以及升降級。
+> 選 Tier 與模型見 `model-routing.md`。personal instructions 的「Hand work to
+> cheaper models」是短版且優先；哪些工作需要獨立驗證由各 repository 自己決定。
 
 The short rule is in the personal instructions, under Base behavior: "Hand
-work to cheaper models, and verify it here". It decides when to dispatch and,
-for Claude Code, which model does what. This file adds what a dispatch needs
-beyond it. Where the two disagree, the personal instructions win.
+work to cheaper models, and verify it here". It decides when to dispatch;
+[`model-routing.md`](./model-routing.md) decides which tier and model each
+dispatch gets. This file adds what a dispatch needs beyond them. Where they
+disagree, the personal instructions win.
 
 A repository's own rules decide which of its work needs independent
 verification. This file decides only how that work is handed out and checked.
@@ -21,13 +22,11 @@ verification. This file decides only how that work is handed out and checked.
 | Implementer | Bounded feature, fix, refactor, review or synthesis work | Task-wide policy, or edits that overlap another assignee's |
 | Worker | Search, exact mechanical work, focused checks, read-back verification | Ambiguous design decisions, or broad implementation |
 
-The Commander is the main session. In Claude Code, the rows of the personal
-instructions' model table carry the other roles: a Worker is the lookup row or
-the mechanical row, an Implementer is the mechanical row when the change is
-already specified and the main session when it still needs design, and a fresh
-verifier is the independent-review row. In Codex, [`codex.md`](./codex.md)
-names the models. A tool with no separate execution facility keeps the
-role boundaries by using a bounded, fresh execution context.
+The Commander is the main session. The other roles get the tier of the task
+they are given, in [`model-routing.md`](./model-routing.md); an Implementer
+whose change still needs design is the Commander itself. A tool with no
+separate execution facility keeps the role boundaries by using a bounded,
+fresh execution context.
 
 Split, parallel or fan-out work goes to these model subagents, whether the
 session or the user starts it, even where the vendored `orchestration` Skill
@@ -66,14 +65,26 @@ Paste this into every brief:
 
 ## Workspace ownership
 
-Before dispatch, give each writer its exact editable paths and its read-only
-context paths. Parallel work is allowed only when editable paths do not
-overlap. Assignees edit the named originals in the shared workspace, never a
-parallel copy or an isolated version unless the task asks for one. An
-assignee never commits, pushes or writes to GitHub; the Commander does,
-after checking the report. An assignee that finds an ownership overlap stops
-and reports `BLOCKED` instead of editing. The Commander integrates the
-results.
+Every assignee that writes files works in its own Git worktree, on its own
+branch, one writer per worktree. A verifier or reviewer that runs tests or
+writes mutants is dispatched the same way in its own worktree or a throwaway
+copy (such as a `git archive` directory), integrating nothing; a pure reader
+needs none. In Claude
+Code, dispatch with `isolation: "worktree"`; in Codex and agy, the Commander
+creates the worktree and names its path in the brief. Before dispatch, give
+each writer its exact editable paths and its read-only context paths inside
+that worktree. Parallel writers are allowed only when their editable paths
+do not overlap. A worktree starts from a commit, so the Commander commits the
+base a writer needs before dispatching it. An assignee that finds it needs a
+path outside its own stops and reports `BLOCKED` instead of editing.
+
+An assignee never commits, pushes or writes to GitHub. The Commander checks
+the report and the worktree's diff, then brings the change into the working
+branch under the repository's Git rules. Removing a worktree and deleting a
+branch are never the agent's under the
+[Git safety boundary](../git-guideline/safety-boundary.md): after
+integrating, the Commander names each `git worktree remove --force <path>`
+and `git branch -D <branch>` for the assignee, and the owner runs them.
 
 ## Escalation and de-escalation
 
@@ -84,10 +95,10 @@ results.
   approach rather than retrying it. Two rejected verifications, a
   specification that keeps moving, or a high-risk decision bring the work back
   to the Commander the same way.
-- The Commander cannot solve it either: ask the user. In Claude Code, the
-  question is whether to escalate to `fable`; never dispatch `fable` unasked.
+- The Commander cannot solve it either: ask the user whether to use the
+  [`escalation` tier](./model-routing.md#1-tiers); never dispatch it unasked.
 - Once a hard case yields an exact pattern, hand the repetition back to a
-  Worker; a solved pattern does not need a costlier role.
+  Worker, on the tier its task gets.
 
 A repository's own rules may add escalation triggers or stop-and-ask
 conditions; follow them as well.

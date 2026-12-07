@@ -51,13 +51,38 @@ Friday installs (`.agents/docs/`, among them the Git safety boundary).
 The reviewer must be a fresh agent. It must not have written the change, and it
 must not inherit the author's conversation.
 
-- **A PR opened from Claude Code:** dispatch an `opus` subagent that is not a
-  fork, with the review brief in
+- **A PR opened from Claude Code:** dispatch a subagent on the `strong` tier
+  of [`model-routing.md`](./model-routing.md), not a fork, with the review
+  brief in
   [`prompt-templates.md`](./prompt-templates.md#5-review-a-fresh-verifier-never-the-author).
-- **A PR opened from Codex:** spawn a subagent with `fork_turns: "none"` and a
-  self-contained brief, or run `codex exec --ephemeral`, using the model
-  [`codex.md`](./codex.md) names for review. You can also ask the owner to have
-  Claude Code review it.
+- **A PR opened from Codex:** on Codex's `strong` tier in
+  [`model-routing.md`](./model-routing.md), dispatch a pure inspection review
+  as a native child with `fork_turns: "none"` and a self-contained brief, or
+  as `codex exec --ephemeral --sandbox read-only -m <model> -c
+  model_reasoning_effort=<effort>`. When the review runs tests or writes
+  mutants, dispatch it like a writer in its own worktree or `git archive`
+  copy, integrating nothing: `codex exec -C <copy> --skip-git-repo-check
+  --sandbox workspace-write -m <model> -c model_reasoning_effort=<effort>`
+  (`--skip-git-repo-check` is required on a `git archive` copy because it is
+  not a Git repository; writers in a real worktree omit it; see
+  [`codex.md`](./codex.md)). Because `codex exec` runs with no network (`gh`
+  fails), the Commander puts the PR's CI state and diff (or the commit range
+  in `<copy>`) into the brief. You can also ask the owner to have Claude Code
+  review it.
+- **A PR opened from agy:** on agy's `strong` tier, run a fresh headless agy
+  with the review brief: `agy --model '<display name>' --mode plan
+  -p="$(cat <brief>)"` for inspection only, or `cd <copy> && mkdir -p .tmp &&
+  TMPDIR="$PWD/.tmp" agy --model '<display name>' --mode auto
+  -p="$(cat <brief>)"` in a throwaway copy when the review runs tests or
+  mutants (per Antigravity's headless docs, `default` mode soft-denies shell
+  commands and outside-workspace writes are soft-denied even in `auto` mode,
+  so `TMPDIR` must stay inside the copy for `mktemp`; commands not
+  auto-approved need `permissions.allow` in
+  `~/.gemini/antigravity-cli/settings.json`). It is UNVERIFIED whether `agy`
+  forwards `TMPDIR` to the shell that runs commands (a long-lived `agy --hub`
+  may run them), so the brief must also tell the agent to `export
+  TMPDIR=<copy>/.tmp` itself before running tests. You can also ask the owner
+  to have Claude Code review it.
 
 The reviewer is always the one named here. A Skill whose description claims
 review requests, such as `orchestration` ("Have Codex (or Claude) review this
