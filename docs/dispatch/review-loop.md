@@ -4,9 +4,10 @@
 >
 > finding 分 blocker、concern、nit 三級，bot 的 finding 也照同樣三級分類；只有 blocker 擋共識，concern 須修或說明不修。某一輪沒有 blocker 就提早結束（重審的輪次以 `strong` 報告為準），最多 3 輪，round 2 起只看上一輪的 blocker、之後修掉的 bot blocker、回覆與新的 diff。第 3 輪仍有 blocker 就問 owner 是否再跑一輪。這套流程是最低要求：repository 自己的規則可以再多要求，但不能取消它。
 >
-> 預設由 `strong` tier 審查；若未超過硬性限制（全為 `*.md`、≤ 100 行，且不碰
-> 指示檔、Skill、Friday `payload/` 或 changelog），並由 Commander 判斷不改動
-> 任何規則或行為（將理由寫入 brief 與結尾留言），改用 `default` tier；
+> 預設由 `strong` tier 審查；先過機械排除（全為 `*.md`、≤ 100 行，且不碰
+> 指示檔、Skill、Friday `payload/`、`docs/dispatch/`、`docs/git-guideline/` 或
+> changelog），再由 Commander 判斷不改動任何規則或行為（理由寫入 brief、
+> reviewer 標題與結尾留言），才改用 `default` tier；
 > 不確定、owner 事前要求或 PR 自述改變行為時直接用 `strong`。`default`
 > reviewer 回報不確定的 blocker 或 owner 於流程中要求時，將 `default` 報告與
 > 作者回覆一併交由 `strong` 重審該輪並裁決各 blocker，以 `strong` 報告為準，
@@ -62,7 +63,8 @@ must not inherit the author's conversation.
 Reviews run on the `strong` tier of [`model-routing.md`](./model-routing.md),
 except that an eligible small docs-only PR uses a fresh `default`-tier agent
 (same vendor, report form, loop and rounds). A PR is eligible only when it
-passes these hard limits and the Commander's judgment below:
+passes these mechanical exclusions, which need no judgment and which the
+author cannot argue past, and then the Commander's judgment below:
 
 - every changed file is `*.md`;
 - `gh pr view <n> --json additions,deletions,files` shows at most 100 changed
@@ -71,19 +73,22 @@ passes these hard limits and the Commander's judgment below:
   `CLAUDE.md` or `GEMINI.md` at any level and in any letter case, or anything
   under `.agents/`, `.claude/`, `.codex/`, `.gemini/` or `.github/`), a Skill
   (`SKILL.md`, a Skill's directory, or anything under `skills/`), a Friday
-  `payload/` file, or a release changelog (`CHANGELOG.md`,
-  `docs/changelog/**`). A renamed file is judged by both its old and new paths
+  `payload/` file, anything under `docs/dispatch/` or `docs/git-guideline/`,
+  or a release changelog (`CHANGELOG.md`, `docs/changelog/**`). A renamed
+  file is judged by both its old and new paths
   (`git diff --name-status --no-renames <base>...<head>` shows both).
 
-Within those limits, the Commander judges that the PR changes no rule,
-procedure or behaviour that agents or people follow (for example prose clarity,
-typos, examples or links), and writes that judgment and its reason in both the
-review brief and the closing comment (Ready or Stopped). On the `default` tier,
-that judgment is a claim for the reviewer to check; if the PR changes a rule,
-procedure or behaviour, the reviewer lists it under `Unsure blockers:`, which
-triggers the `strong` re-review. A file that documents rules agents follow (for
-example `docs/dispatch/**`, `docs/git-guideline/**`, `docs/guard.md`,
-`docs/agent-identity.md` or `docs/session-notes.md`) is never judged eligible.
+Within those limits, the Commander judges that the PR changes no rule, procedure
+or behaviour that agents or people follow (for example prose clarity, typos,
+examples or links), and writes that judgment and its reason in the review brief,
+the reviewer's report header (for example `default tier: README typo`) and the
+closing comment (Ready or Stopped). The Commander is the PR's author, which is
+why the exclusions above come first. On the `default` tier, that judgment is a
+claim for the reviewer to check; if the PR changes a rule, procedure or
+behaviour, the reviewer lists it under `Unsure blockers:`, which triggers the
+`strong` re-review. A file that documents rules agents follow (for example
+`docs/guard.md`, `docs/agent-identity.md` or `docs/session-notes.md`) is never
+judged eligible.
 When unsure, use `strong`.
 
 When the owner asks up front, or the PR's own text says it changes behaviour,
@@ -198,7 +203,8 @@ Not checked: … (why)
 
 Name the tier actually used in the Reviewer header so the owner can see it,
 for example:
-`fresh <runtime and model>, default tier (did not write this change)` or
+`fresh <runtime and model>, default tier: README typo (did not write this
+change)` or
 `fresh <runtime and model>, strong tier (did not write this change)`.
 An unsure blocker is still listed in the findings table as a `blocker` and
 holds consensus until the `strong` re-review rules on it; `Unsure blockers:`
