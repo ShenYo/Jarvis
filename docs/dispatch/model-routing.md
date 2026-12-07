@@ -58,8 +58,7 @@ ID is what that CLI's model flag accepts.
    `gpt-6-luna`, so the others could not be confirmed: `codex debug models`
    does not list them, and `codex exec -m` refuses them as "not supported
    when using Codex with a ChatGPT account", which does not say whether they
-   exist. Also each tier's
-   effort.
+   exist. Also each tier's effort.
 4. The **Commander or Planner** prefers its CLI's `strong` model. That is the
    owner's CLI setting (`~/.claude/settings.json`, `~/.codex/config.toml`,
    agy `settings.json`); this file only recommends it.

@@ -16,8 +16,9 @@ listed in [`codex-pending-action-items.md`](./codex-pending-action-items.md).
 Each child gets the tier of its task, and that tier's Codex model and
 effort, from [`model-routing.md`](./model-routing.md). The Commander is the
 interactive session, so its model is the `model` in `~/.codex/config.toml`;
-it prefers the `strong` model. An older CLI is the first thing to check when a model errors:
-on codex-cli 0.153.4 a ChatGPT account was refused models that 0.164.0 served.
+it prefers the `strong` model. An older CLI is the first thing to check when
+a model errors: on codex-cli 0.153.4 a ChatGPT account was refused models
+that 0.164.0 served.
 
 ## Native collaboration
 
