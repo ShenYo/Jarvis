@@ -99,6 +99,8 @@ A repository's `docs/lessons.md` holds what its work has taught:
   it) and the date.
 - It is created with the repository's first lesson, never empty in advance.
 - It changes through the repository's normal commits and pull requests.
+- It leaves out secrets, tokens and private details; in a public repository,
+  also personal paths and the names of private projects.
 - Read it when stuck, or before changing what an entry names. It is never
   imported into every turn.
 - A lesson hit a second time is proposed as a rule for the repository's
