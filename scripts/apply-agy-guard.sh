@@ -20,7 +20,8 @@
 # Usage: apply-agy-guard.sh [--check]
 #   (none)   install or update the guard
 #   --check  change nothing; exit 0 when the hooks and hooks.json already carry
-#            the guard, 1 when applying would change something, 2 on error.
+#            the guard, 1 when applying would change something or a hook path
+#            needs fixing by hand, 2 on error.
 set -euo pipefail
 
 usage() { sed -n '/^# Usage:/,/2 on error\./s/^# \{0,1\}//p' "$0"; }
@@ -134,8 +135,8 @@ if [ "$check" = 1 ]; then
   exit "$bad"
 fi
 
-# mv writes into a directory, or a link to one, instead of replacing it: stop
-# before anything is written.
+# mv writes into a directory, or a link to one, instead of replacing it, and a
+# copy inside this checkout goes with it: stop before anything is written.
 for i in ${stale_hooks[@]+"${stale_hooks[@]}"}; do
   [ ! -d "${hook_dsts[$i]}" ] ||
     die "${hook_dsts[$i]} is a directory, or a link to one; move it away, then run this again. Nothing was written."

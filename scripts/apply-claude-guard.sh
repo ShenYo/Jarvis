@@ -18,7 +18,8 @@
 #
 # Usage: apply-claude-guard.sh [--check]
 #   --check  change nothing; exit 0 when the settings already carry the guard,
-#            1 when applying would change them, 2 on error.
+#            1 when applying would change them or a hook path needs fixing by
+#            hand, 2 on error.
 set -euo pipefail
 
 usage() { sed -n '/^# Usage:/,/2 on error/s/^# \{0,1\}//p' "$0"; }
@@ -191,8 +192,8 @@ if [ "$check" = 1 ]; then
   exit 1
 fi
 
-# mv writes into a directory, or a link to one, instead of replacing it: stop
-# before anything is written.
+# mv writes into a directory, or a link to one, instead of replacing it, and a
+# copy inside this checkout goes with it: stop before anything is written.
 for i in ${stale_hooks[@]+"${stale_hooks[@]}"}; do
   [ ! -d "${hook_dsts[$i]}" ] ||
     die "${hook_dsts[$i]} is a directory, or a link to one; move it away, then run this again. Nothing was written."

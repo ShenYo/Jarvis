@@ -45,7 +45,8 @@
 #   --check                change nothing; exit 0 when the hook and hooks.json already carry
 #                          the guard and Codex trusts it, 1 when applying would change
 #                          something or Codex does not trust the entry (UNTRUSTED, DISABLED,
-#                          or not verifiable), 2 on error.
+#                          or not verifiable) or the hook path needs fixing by hand,
+#                          2 on error.
 #   --trust                change nothing; report only whether Codex trusts the installed
 #                          entry; exit 0 when it does, 1 when it does not
 #   --require-identity     write the entry with the agent-identity switch on
@@ -373,8 +374,8 @@ if [ "$check" = 1 ]; then
   exit "$bad"
 fi
 
-# mv writes into a directory, or a link to one, instead of replacing it: stop
-# before anything is written.
+# mv writes into a directory, or a link to one, instead of replacing it, and a
+# copy inside this checkout goes with it: stop before anything is written.
 [ ! -d "$hook_dst" ] ||
   die "$hook_dst is a directory, or a link to one; move it away, then run this again. Nothing was written."
 if at=$(in_checkout "$hook_dst"); then
