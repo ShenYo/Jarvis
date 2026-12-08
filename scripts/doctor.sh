@@ -193,7 +193,7 @@ warn_pattern='^WARN  |: WARN:'
 unverifiable_only() { # <captured output>
   printf '%s\n' "$1" | grep -q 'UNVERIFIABLE' &&
   printf '%s\n' "$1" | grep -q 'needs a python3 with tomllib\|hash formula does not know' &&
-  ! printf '%s\n' "$1" | grep -q 'apply-codex-guard: .*differs from\|trust: UNTRUSTED\|trust: DISABLED\|trust: NOT-INSTALLED'
+  ! printf '%s\n' "$1" | grep -q 'apply-codex-guard: .*\(differs from\|is a link, not a copy\)\|trust: UNTRUSTED\|trust: DISABLED\|trust: NOT-INSTALLED'
 }
 
 # judge <name> <ok text> <fix> <kind>: classify $out and $rc of the check just run.
@@ -245,7 +245,7 @@ judge() {
       return
     fi
   fi
-  if [ "$name" = codex-guard ] && ! printf '%s\n' "$out" | grep -q 'apply-codex-guard: .*differs from' &&
+  if [ "$name" = codex-guard ] && ! printf '%s\n' "$out" | grep -q 'apply-codex-guard: .*\(differs from\|is a link, not a copy\)' &&
      printf '%s\n' "$out" | grep -q 'trust: \(UNTRUSTED\|DISABLED\)'; then
     fix="open /hooks in Codex and trust (or enable) the Jarvis guard; the installed guard itself is current"
   fi

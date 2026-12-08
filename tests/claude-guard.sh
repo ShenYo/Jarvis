@@ -193,6 +193,36 @@ for pair in claude-guard.py:bash-guard.py jarvis-session-notes.py:session-notes.
   check "$hook_file linked to its source: apply leaves a regular copy, source unchanged" link_replaced
 done
 
+# A link to some other file (an older copy) is replaced; that file is not written to.
+sandbox
+run
+printf '# an older guard\n' >"$dir/old-copy.py"; cp "$dir/old-copy.py" "$dir/old-copy.before"
+ln -sf "$dir/old-copy.py" "$dir/hooks/claude-guard.py"
+run
+old_kept() {
+  cmp -s "$dir/old-copy.before" "$dir/old-copy.py" && test ! -L "$dir/hooks/claude-guard.py" &&
+    cmp -s "$repo/.agents/claude-guard/bash-guard.py" "$dir/hooks/claude-guard.py"
+}
+check "claude-guard.py linked to an older copy: replaced, the other file untouched" old_kept
+
+# A directory, or a link to one, where a hook goes: mv would write into it. The
+# last hook is the one in the way, so nothing before it may be written either.
+for kind in link directory; do
+  sandbox
+  mkdir -p "$dir/hooks" "$dir/somedir"
+  if [ "$kind" = link ]; then ln -s "$dir/somedir" "$dir/hooks/jarvis-shell-syntax.py"
+  else mkdir "$dir/hooks/jarvis-shell-syntax.py"; fi
+  run; rc=$?
+  refused() {
+    test "$rc" != 0 && grep -qF "$dir/hooks/jarvis-shell-syntax.py is a directory" "$dir/out" &&
+      test -z "$(ls -A "$dir/somedir")" && test "$(ls -A "$dir/hooks")" = jarvis-shell-syntax.py &&
+      test ! -e "$s" -a ! -e "$r"
+  }
+  link_kept() { [ "$kind" != link ] || test "$(readlink "$dir/hooks/jarvis-shell-syntax.py")" = "$dir/somedir"; }
+  both() { refused && link_kept; }
+  check "hook destination is a directory ($kind): refused, nothing written" both
+done
+
 # 4. A rule the previous guard added, and this one no longer has, is retired.
 #    A person's rule that happens to look similar is not.
 sandbox

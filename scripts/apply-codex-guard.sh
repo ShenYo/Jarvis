@@ -339,9 +339,12 @@ if [ "$check" = 1 ]; then
       echo "apply-codex-guard: $hooks_json differs from the guard:"
       diff <(jq -S . <<<"$current") <(jq -S . <<<"$merged") || true
     fi
-    if [ "$hook_same" = 1 ]; then :
-    elif [ -L "$hook_dst" ]; then echo "apply-codex-guard: $hook_dst is a link, not a copy of $hook_src"
-    else echo "apply-codex-guard: $hook_dst differs from $hook_src"
+    if [ "$hook_same" = 0 ]; then
+      if [ -L "$hook_dst" ]; then
+        echo "apply-codex-guard: $hook_dst is a link, not a copy of $hook_src"
+      else
+        echo "apply-codex-guard: $hook_dst differs from $hook_src"
+      fi
     fi
   fi
   echo "apply-codex-guard: the agent-identity switch is $(switch_word) in the hook command"
@@ -351,6 +354,11 @@ if [ "$check" = 1 ]; then
   [ "$trust_state" = OK ] || bad=1
   exit "$bad"
 fi
+
+# mv writes into a directory, or a link to one, instead of replacing it: stop
+# before anything is written.
+[ ! -d "$hook_dst" ] ||
+  die "$hook_dst is a directory, or a link to one; move it away, then run this again. Nothing was written."
 
 # The hook goes in before the entry that names it. Codex fails open, so an
 # entry whose file is missing would not even block, only leave a failed hook.

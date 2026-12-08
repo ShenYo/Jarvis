@@ -133,6 +133,34 @@ link_replaced() {
 }
 check "jarvis-guard.py linked to its source: apply leaves a regular copy, source unchanged" link_replaced
 
+# A link to some other file (an older copy) is replaced; that file is not written to.
+sandbox
+run
+printf '# an older guard\n' >"$dir/old-copy.py"; cp "$dir/old-copy.py" "$dir/old-copy.before"
+ln -sf "$dir/old-copy.py" "$dir/hooks/jarvis-guard.py"
+run
+old_kept() {
+  cmp -s "$dir/old-copy.before" "$dir/old-copy.py" && test ! -L "$dir/hooks/jarvis-guard.py" &&
+    cmp -s "$src" "$dir/hooks/jarvis-guard.py"
+}
+check "jarvis-guard.py linked to an older copy: replaced, the other file untouched" old_kept
+
+# A directory, or a link to one, where the hook goes: mv would write into it.
+for kind in link directory; do
+  sandbox
+  mkdir -p "$dir/hooks" "$dir/somedir"
+  if [ "$kind" = link ]; then ln -s "$dir/somedir" "$dir/hooks/jarvis-guard.py"
+  else mkdir "$dir/hooks/jarvis-guard.py"; fi
+  run; rc=$?
+  refused() {
+    test "$rc" != 0 && grep -qF "/hooks/jarvis-guard.py is a directory" "$dir/out" &&
+      test -z "$(ls -A "$dir/somedir")" && test "$(ls -A "$dir/hooks")" = jarvis-guard.py && test ! -e "$h"
+  }
+  link_kept() { [ "$kind" != link ] || test "$(readlink "$dir/hooks/jarvis-guard.py")" = "$dir/somedir"; }
+  both() { refused && link_kept; }
+  check "hook destination is a directory ($kind): refused, nothing written" both
+done
+
 # 4. Other tools' entries stay exactly as they are, on every event.
 sandbox
 orca() { # an Orca-style catch-all group

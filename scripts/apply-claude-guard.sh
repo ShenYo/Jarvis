@@ -173,6 +173,13 @@ if [ "$check" = 1 ]; then
   exit 1
 fi
 
+# mv writes into a directory, or a link to one, instead of replacing it: stop
+# before anything is written.
+for i in ${stale_hooks[@]+"${stale_hooks[@]}"}; do
+  [ ! -d "${hook_dsts[$i]}" ] ||
+    die "${hook_dsts[$i]} is a directory, or a link to one; move it away, then run this again. Nothing was written."
+done
+
 # The hooks go in before the settings that name them: a guard hook entry whose
 # file is missing blocks every Bash call, because it fails closed.
 for i in ${stale_hooks[@]+"${stale_hooks[@]}"}; do
