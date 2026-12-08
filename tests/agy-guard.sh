@@ -11,6 +11,7 @@ unset GIT_SSH_COMMAND GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GH_CONFIG_DIR GH_TOKE
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 apply="${APPLY_AGY_GUARD:-$repo/scripts/apply-agy-guard.sh}"
 src="$repo/.agents/claude-guard/bash-guard.py"
+notes_src="$repo/.agents/claude-guard/session-notes.py"
 root=$(mktemp -d "${TMPDIR:-/tmp}/agy-guard-test.XXXXXX")
 echo "sandboxes: $root"
 
@@ -39,8 +40,11 @@ run; rc=$?
 check "fresh: exit 0" test "$rc" = 0
 check "fresh: hook copied, not linked" test -f "$cfg/hooks/jarvis-guard.py" -a ! -L "$cfg/hooks/jarvis-guard.py"
 check "fresh: hook is the repository's" cmp -s "$src" "$cfg/hooks/jarvis-guard.py"
+check "fresh: session-notes hook copied, not linked" test -f "$cfg/hooks/jarvis-session-notes.py" -a ! -L "$cfg/hooks/jarvis-session-notes.py"
+check "fresh: session-notes hook is the repository's" cmp -s "$notes_src" "$cfg/hooks/jarvis-session-notes.py"
 check "fresh: jarvis-guard group has PreToolUse matcher run_command" q '."jarvis-guard".PreToolUse | length == 1 and .[0].matcher == "run_command"'
 check "fresh: one command handler, timeout 10, runs /bin/sh -c with -I and --agy" q '."jarvis-guard".PreToolUse[0].hooks | length == 1 and .[0].type == "command" and .[0].timeout == 10 and (.[0].command | startswith("/bin/sh -c \u0027") and contains("-I") and contains("hooks/jarvis-guard.py") and endswith("--agy\u0027"))'
+check "fresh: jarvis-guard SessionStart flat list with --agy" q '."jarvis-guard".SessionStart | length == 1 and .[0].type == "command" and .[0].timeout == 10 and (.[0].command | startswith("/bin/sh -c \u0027") and contains("[ -f \"$f\" ] || exit 0") and contains("-I") and contains("hooks/jarvis-session-notes.py") and endswith("--agy\u0027"))'
 
 # 2. Idempotent re-run
 snapshot >"$dir/snap.before"
@@ -49,6 +53,7 @@ snapshot >"$dir/snap.after"
 check "idempotent: exit 0" test "$rc" = 0
 check "idempotent: nothing changed" cmp -s "$dir/snap.before" "$dir/snap.after"
 check "idempotent: no backup of unchanged file" test ! -e "$h.guard-backup"
+check "idempotent: SessionStart length stays 1" q '."jarvis-guard".SessionStart | length == 1'
 
 # 3. --check reports each state without writing
 snapshot >"$dir/snap.before"
@@ -60,7 +65,7 @@ check "--check applied: touches no file" cmp -s "$dir/snap.before" "$dir/snap.af
 sandbox
 run --check; rc=$?
 check "--check empty: exit 1" test "$rc" = 1
-check "--check empty: writes nothing" test ! -e "$h" -a ! -e "$cfg/hooks/jarvis-guard.py"
+check "--check empty: writes nothing" test ! -e "$h" -a ! -e "$cfg/hooks/jarvis-guard.py" -a ! -e "$cfg/hooks/jarvis-session-notes.py"
 
 sandbox
 run
@@ -69,6 +74,14 @@ run --check; rc=$?
 check "hook drift: --check exit 1" test "$rc" = 1
 run
 check "hook drift: re-run restores hook" cmp -s "$src" "$cfg/hooks/jarvis-guard.py"
+
+sandbox
+run
+echo "# edited" >>"$cfg/hooks/jarvis-session-notes.py" 2>/dev/null
+run --check; rc=$?
+check "session-notes drift: --check exit 1" test "$rc" = 1 -a -f "$cfg/hooks/jarvis-session-notes.py"
+run
+check "session-notes drift: re-run restores hook" cmp -s "$notes_src" "$cfg/hooks/jarvis-session-notes.py"
 
 # 4. Merge preserves herdr and orca-status byte-for-byte
 sandbox
@@ -167,6 +180,37 @@ check "hook probe non-run_command: fail-closed deny, exit 0" test "$rc" = 0 -a "
 out=$(exec_hook <<<'{bad json'); rc=$?
 got=$(printf '%s' "$out" | jq -r '.decision // empty' 2>/dev/null)
 check "hook probe malformed json: fail-closed deny, exit 0" test "$rc" = 0 -a "$got" = deny
+
+notes_cmd=$(jq -r '."jarvis-guard".SessionStart[0].command // empty' "$h")
+mkdir -p "$dir/proj/docs/temp/handoff"
+git -C "$dir/proj" init -q
+printf 'docs/temp/\n' >"$dir/proj/.gitignore"
+printf '# Handoff: canary-task\n\nStatus: active\nTracks: none\n\n## 2026-12-08\n\nhi\n' >"$dir/proj/docs/temp/handoff/canary-task.md"
+jq -n --arg d "$dir/proj" '{hookEventName:"SessionStart",cwd:$d,workspacePaths:[$d],conversationId:"c1"}' >"$dir/ss.json"
+exec_notes() {
+  HOME="$dir" python3 -c 'import shlex, subprocess, sys; sys.exit(subprocess.run(shlex.split(sys.argv[1])).returncode)' "$notes_cmd" 2>"$dir/notes.err"
+}
+if [ -n "$notes_cmd" ]; then
+  out=$(exec_notes <"$dir/ss.json"); rc=$?
+else
+  out=""; rc=1
+fi
+check "session-notes probe: lists canary-task.md in injectSteps" bash -c 'test -n "$1" -a "$2" = 0 && jq -e ".injectSteps[0].systemMessage.systemMessage | contains(\"canary-task.md\")" <<<"$3" >/dev/null' _ "$notes_cmd" "$rc" "$out"
+
+rm -f "$cfg/hooks/jarvis-session-notes.py"
+if [ -n "$notes_cmd" ]; then
+  out=$(exec_notes <"$dir/ss.json"); rc=$?
+else
+  out=""; rc=1
+fi
+check "session-notes missing file guard: silent, exit 0" test -n "$notes_cmd" -a "$rc" = 0 -a -z "$out"
+
+# 9. Uninstall removes both hooks and jarvis-guard group
+sandbox
+run
+had_notes=0; [ -f "$cfg/hooks/jarvis-session-notes.py" ] && had_notes=1
+HOME="$dir" bash "$repo/scripts/uninstall.sh" --remove >"$dir/uninst.out" 2>&1; rc=$?
+check "uninstall: installed session-notes before removal and removed both hooks cleanly" test "$had_notes" = 1 -a "$rc" = 0 && jq -e '."jarvis-guard" == null' "$h" >/dev/null && test ! -e "$cfg/hooks/jarvis-guard.py" -a ! -e "$cfg/hooks/jarvis-session-notes.py"
 
 echo
 if [ "$fails" -gt 0 ]; then echo "$fails of $total failed"; exit 1; fi

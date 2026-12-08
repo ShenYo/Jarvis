@@ -405,30 +405,37 @@ jq -S 'del(."jarvis-guard")' "$H/.gemini/config/hooks.json" >"$root/agy-others.b
 sbx bash "$repo/scripts/apply-agy-guard.sh" >>"$setup" 2>&1 || { echo "FAIL agy guard install"; exit 1; }
 mrun --dry-run
 { [ "$rc" = 0 ] && [ -f "$H/.gemini/config/hooks/jarvis-guard.py" ] &&
+  [ -f "$H/.gemini/config/hooks/jarvis-session-notes.py" ] &&
   jq -e '."jarvis-guard" != null' "$H/.gemini/config/hooks.json" >/dev/null &&
   logg "^would edit  $H/.gemini/config/hooks\.json" &&
-  logg "^would remove  $H/.gemini/config/hooks/jarvis-guard\.py"; } &&
-  ok "agy guard dry-run: reports would edit hooks.json and would remove jarvis-guard.py without changing them" || bad "agy guard dry-run" "$log"
+  logg "^would remove  $H/.gemini/config/hooks/jarvis-guard\.py" &&
+  logg "^would remove  $H/.gemini/config/hooks/jarvis-session-notes\.py"; } &&
+  ok "agy guard dry-run: reports would edit hooks.json and would remove both agy hooks without changing them" || bad "agy guard dry-run" "$log"
 mrun --remove
 jq -S 'del(."jarvis-guard")' "$H/.gemini/config/hooks.json" >"$root/agy-others.after"
 { [ "$rc" = 0 ] && [ ! -e "$H/.gemini/config/hooks/jarvis-guard.py" ] &&
+  [ ! -e "$H/.gemini/config/hooks/jarvis-session-notes.py" ] &&
   jq -e '."jarvis-guard" == null' "$H/.gemini/config/hooks.json" >/dev/null &&
   cmp -s "$root/agy-others.before" "$root/agy-others.after" &&
   logg "^edited   $H/.gemini/config/hooks\.json" &&
   logg "^removed  $H/.gemini/config/hooks/jarvis-guard\.py" &&
+  logg "^removed  $H/.gemini/config/hooks/jarvis-session-notes\.py" &&
   logg "^left     $H/.gemini/config/hooks\.json\.guard-backup" &&
   logg "^left     $H/.gemini/config/hooks\.json\.uninstall-backup"; } &&
-  ok "agy guard remove: takes out jarvis-guard and jarvis-guard.py, keeps herdr/orca-status byte-for-byte and backups" || bad "agy guard remove" "$log"
+  ok "agy guard remove: takes out jarvis-guard and both agy hooks, keeps herdr/orca-status byte-for-byte and backups" || bad "agy guard remove" "$log"
 
 mini agy-guard-edited
 mkdir -p "$H/.gemini/config"
 sbx bash "$repo/scripts/apply-agy-guard.sh" >>"$setup" 2>&1
+had_notes=0; [ -f "$H/.gemini/config/hooks/jarvis-session-notes.py" ] && had_notes=1
 echo "# edited" >>"$H/.gemini/config/hooks/jarvis-guard.py"
 mrun --remove
-{ [ "$rc" = 0 ] && [ -f "$H/.gemini/config/hooks/jarvis-guard.py" ] &&
+{ [ "$rc" = 0 ] && [ "$had_notes" = 1 ] && [ -f "$H/.gemini/config/hooks/jarvis-guard.py" ] &&
+  [ ! -e "$H/.gemini/config/hooks/jarvis-session-notes.py" ] &&
   jq -e '."jarvis-guard" == null' "$H/.gemini/config/hooks.json" >/dev/null &&
-  logg "^left     $H/.gemini/config/hooks/jarvis-guard\.py  (not byte-identical"; } &&
-  ok "agy guard edited hook: reported as left and kept" || bad "agy guard edited hook" "$log"
+  logg "^left     $H/.gemini/config/hooks/jarvis-guard\.py  (not byte-identical" &&
+  logg "^removed  $H/.gemini/config/hooks/jarvis-session-notes\.py"; } &&
+  ok "agy guard edited hook: edited guard left, unmodified session-notes removed" || bad "agy guard edited hook" "$log"
 
 # --- agy agent identity (--unapply --agy) ------------------------------------
 mini agy-id-applied

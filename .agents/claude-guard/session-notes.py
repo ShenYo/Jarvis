@@ -10,6 +10,10 @@ and registers it for these events:
   SessionStart       after a compaction, point the agent at the notes;
                      at startup or resume, list the repository's handoffs.
 
+scripts/apply-agy-guard.sh also installs this as ~/.gemini/config/hooks/jarvis-session-notes.py
+and registers it with `--agy` on agy `SessionStart` to list the repository's handoffs in
+`injectSteps` shape (new sessions only; agy does not fire `SessionStart` on `--resume`).
+
 The notes are the session-notes Skill's file, docs/temp/session-notes/<session id>.md
 in the repository the session started in. The handoffs are docs/temp/handoff/<task>.md
 under the main worktree, and the older per-worktree */handoff.md files; see
@@ -28,6 +32,7 @@ import unicodedata
 # A cache read costs a tenth of an input token or less, but every request reads the
 # whole context, and a context left idle past the cache's lifetime is written again
 # in full. Past about 300k tokens, compacting at a boundary costs less than carrying on.
+AGY = "--agy" in sys.argv[1:]
 HINT_TOKENS = 300_000
 NOTES_DIR = "docs/temp/session-notes"
 TAIL_BYTES = 4 << 20
@@ -171,8 +176,14 @@ def handoff_entry(path, today):
     return flags, newest, f"{newest}, newest section {-(-size // 1024)} KB"
 
 
-def handoff_listing(event):
-    project = os.environ.get("CLAUDE_PROJECT_DIR") or event.get("cwd") or ""
+def handoff_listing(event, agy=False):
+    if agy:
+        cwd = event.get("cwd")
+        paths = event.get("workspacePaths")
+        first = paths[0] if isinstance(paths, list) and paths and isinstance(paths[0], str) else ""
+        project = (cwd if isinstance(cwd, str) and cwd else "") or first
+    else:
+        project = os.environ.get("CLAUDE_PROJECT_DIR") or event.get("cwd") or ""
     directory = handoff_dir(project) if project else None
     if not directory or not os.path.isdir(directory):
         return None
@@ -222,6 +233,14 @@ def say(event_name, text):
 
 def main():
     event = json.load(sys.stdin)
+    if not isinstance(event, dict):
+        return
+    if AGY:
+        if event.get("hookEventName") == "SessionStart":
+            text = handoff_listing(event, agy=True)
+            if text:
+                print(json.dumps({"injectSteps": [{"systemMessage": {"systemMessage": text}}]}))
+        return
     name = event.get("hook_event_name")
     if name == "SessionStart" and event.get("source") == "compact":
         path = notes_path(event)

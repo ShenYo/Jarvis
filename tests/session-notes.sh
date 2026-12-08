@@ -422,6 +422,65 @@ run "$(start s19 compact)"
 check "compact with handoffs present: notes only, no listing" bash -c 'jq -e ".hookSpecificOutput.additionalContext | startswith(\"This session was just compacted.\") and (contains(\"ptask\") | not)" <<<"$1" >/dev/null' _ "$out"
 rm -f "$proj/docs/temp/handoff/ptask.md"
 
+# 20. agy mode (--agy): SessionStart lists handoffs in injectSteps shape and
+# never performs Claude-only work.
+run_agy() {
+  out=$(printf '%s' "$1" | python3 -I "$hook" --agy 2>/dev/null); rc=$?
+}
+agy_msg() { jq -r '.injectSteps[0].systemMessage.systemMessage' <<<"$out"; }
+agy_has() {
+  jq -e --arg s "$1" '(.injectSteps | length == 1) and (.hookSpecificOutput == null) and (.injectSteps[0].systemMessage.systemMessage | contains($s))' <<<"$out" >/dev/null
+}
+agy_start() { # cwd (default $hp), workspacePaths JSON array (default [$1])
+  local c=${1:-$hp}
+  local w=${2:-$(jq -nc --arg p "$c" '[$p]')}
+  jq -nc --arg c "$c" --argjson w "$w" '{hookEventName:"SessionStart",cwd:$c,workspacePaths:$w,conversationId:"c1"}'
+}
+
+run_agy "$(agy_start "$hp")"
+check "agy SessionStart: exit 0 and injectSteps lists directory" bash -c 'test "$1" = 0 && jq -e --arg s "$2" "(.injectSteps | length == 1) and (.hookSpecificOutput == null) and (.injectSteps[0].systemMessage.systemMessage | contains(\$s))" <<<"$3" >/dev/null' _ "$rc" "$hp/docs/temp/handoff" "$out"
+check "agy SessionStart: lists active alpha.md" agy_has "alpha.md"
+agy_before() {
+  local x y
+  x=$(agy_msg | grep -n -F -- "- $1" | cut -d: -f1)
+  y=$(agy_msg | grep -n -F -- "- $2" | cut -d: -f1)
+  test -n "$x" && test -n "$y" && test "$x" -lt "$y"
+}
+check "agy SessionStart: active alpha.md listed before flagged finished.md" agy_before "alpha.md" "finished.md"
+
+agy_ab="$root/agy-ab"; newrepo "$agy_ab"
+run_agy "$(agy_start "$agy_ab")"; agy_silent=$(no_out && echo y)
+handoff "$agy_ab" t.md 'Status: active' 1
+run_agy "$(agy_start "$agy_ab")"
+check "agy silent when no handoffs (lists once present)" test "${agy_silent:-n}:$(agy_has "t.md" && echo y)" = "y:y"
+
+run_agy "$(agy_start "" "$(jq -nc --arg p "$hp" '[$p]')")"
+check "agy workspacePaths fallback when cwd empty: lists alpha.md" agy_has "alpha.md"
+run_agy "$(jq -nc --arg p "$hp" '{hookEventName:"SessionStart",workspacePaths:[$p],conversationId:"c2"}')"
+check "agy workspacePaths fallback when cwd omitted: lists alpha.md" agy_has "alpha.md"
+
+out=$(CLAUDE_PROJECT_DIR="$hp" python3 -I "$hook" --agy <<<"$(agy_start "$plain" '[]')" 2>/dev/null); rc=$?
+agy_env_silent=$(no_out && echo y)
+out=$(CLAUDE_PROJECT_DIR="$hp" python3 -I "$hook" --agy <<<"$(agy_start "$hp")" 2>/dev/null); rc=$?
+check "agy ignores CLAUDE_PROJECT_DIR (control passes on hp)" test "${agy_env_silent:-n}:$(agy_has "alpha.md" && echo y)" = "y:y"
+
+transcript < <(usage 400000)
+run_agy "$(prompt agy-p1 "$proj")"
+check "agy ignores Claude UserPromptSubmit 400k payload: no output" no_out
+run_agy "$(start s8 compact "$proj")"
+check "agy ignores Claude SessionStart compact payload: no output" no_out
+run_agy "$(start h1 startup "$hp")"
+check "agy ignores Claude snake_case SessionStart startup payload: no output" no_out
+run_agy "$(jq -nc --arg c "$hp" '{hookEventName:"PreInvocation",cwd:$c,workspacePaths:[$c],conversationId:"c3"}')"
+agy_pre_silent=$(no_out && echo y)
+run_agy "$(agy_start "$hp")"
+check "agy ignores PreInvocation (control passes on SessionStart)" test "${agy_pre_silent:-n}:$(agy_has "alpha.md" && echo y)" = "y:y"
+
+run "$(agy_start "$hp")"
+claude_ign_agy=$(no_out && echo y)
+run_agy "$(agy_start "$hp")"
+check "Claude mode ignores agy camelCase SessionStart payload (control passes with --agy)" test "${claude_ign_agy:-n}:$(agy_has "alpha.md" && echo y)" = "y:y"
+
 echo "--- sample listing (13 handoffs) ---"
 jq -r '.hookSpecificOutput.additionalContext' <<<"$listing_sample" 2>/dev/null
 echo "---"

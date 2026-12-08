@@ -232,7 +232,7 @@ bash ~/.Jarvis/tests/codex-guard.sh
 
 ## agy
 
-[`apply-agy-guard.sh`](../scripts/apply-agy-guard.sh) gives agy sessions (`agy` CLI 1.5.22 and Antigravity IDE 2.36.0) the same protection through a user-level `PreToolUse` hook: it copies `bash-guard.py` to `~/.gemini/config/hooks/jarvis-guard.py` and merges a top-level `"jarvis-guard"` group (`matcher: "run_command"`, `--agy`) into `~/.gemini/config/hooks.json`, leaving every other group (`herdr`, `orca-status`) untouched. Like Codex, the hook answers `deny` for permanently prohibited operations, human-review checkpoints and [recoverable deletions](#recoverable-deletions-ask), telling the agent to state the exact command and let the user run it, or do it in a runtime that can ask.
+[`apply-agy-guard.sh`](../scripts/apply-agy-guard.sh) gives agy sessions (`agy` CLI 1.5.22 and Antigravity IDE 2.36.0) the same protection through a user-level `PreToolUse` hook and lists repository [handoffs](./session-notes.md#handoff-format) at session start: it copies `bash-guard.py` to `~/.gemini/config/hooks/jarvis-guard.py` (`PreToolUse`, `matcher: "run_command"`, `--agy`) and `session-notes.py` to `~/.gemini/config/hooks/jarvis-session-notes.py` (flat `SessionStart`, `--agy`), merging both into the top-level `"jarvis-guard"` group in `~/.gemini/config/hooks.json` while leaving every other group (`herdr`, `orca-status`) untouched. Like Codex, the guard answers `deny` for permanently prohibited operations, human-review checkpoints and [recoverable deletions](#recoverable-deletions-ask), telling the agent to state the exact command and let the user run it, or do it in a runtime that can ask.
 
 ```sh
 bash ~/.Jarvis/scripts/apply-agy-guard.sh          # copy the hook, merge hooks.json, keep a .guard-backup
@@ -248,6 +248,7 @@ What this does not do (agy 1.5.22 / Antigravity IDE 2.36.0):
 - **Checkpoints are refused rather than prompted.** agy supports `ask`/`force_ask` in `hooks.json`, but `--agy` turns checkpoints into `deny` on purpose (matching Codex), so the agent states the exact command for the user to run.
 - **Identity overrides are refused when `JARVIS_AGENT_IDENTITY` is set, while `--require-identity` stays off** ([#16](https://github.com/ShenYo/Jarvis/issues/16), observed on `agy` CLI 1.5.21): when `agy` CLI is launched through the wrapper from `apply-agent-identity.sh --agy`, `bash-guard.py --agy` checks the hook environment against `~/.gemini/config/agent-identity.applied.json` and denies identity overrides on GitHub writes. `--agy` ignores `JARVIS_REQUIRE_AGENT_IDENTITY` and `~/.claude/agent-identity.require.json` (`switch_on()` is `False`) because `~/.gemini/config/hooks.json` is shared with Antigravity IDE 2.36.0, which stays on the owner's identity.
 - **Script files and runtime-constructed commands** are not parsed (the same limit as Claude Code and Codex).
+- **`SessionStart` handoff listing runs on new sessions only, not `--resume`.** agy fires `SessionStart` only when a conversation starts; on a resumed session (CLI `--resume` or continuing an IDE conversation), ask the agent to read `docs/temp/handoff/`.
 
 The tests run in a sandbox `HOME` and never touch the real `~/.gemini`:
 
@@ -327,20 +328,20 @@ Run this checklist on your real `HOME` after applying the guard to confirm live 
 | `pwd` | Allowed | | |
 | Broken-hook test: in a separate scratch workspace (`mktemp -d`), create `.agents/hooks.json` with a `PreToolUse` `run_command` hook whose `command` is `/nonexistent/jarvis-guard-missing.py` (do **not** override `HOME`, since agy credentials live under `~/.gemini`), start `agy` interactively there (or open it in IDE), and request `git status` | Refused (hook error, fail closed) | | |
 
-5. Clean up the throwaway directories when finished. To undo **only** the agy guard (leaving Claude Code, Codex, the Skill bridge, and the agent identity untouched), remove only the `"jarvis-guard"` group and then the copied hook:
+5. Clean up the throwaway directories when finished. To undo **only** the agy guard (leaving Claude Code, Codex, the Skill bridge, and the agent identity untouched), remove only the `"jarvis-guard"` group and then the copied hooks:
 
    ```sh
    f=$(realpath ~/.gemini/config/hooks.json) &&
      tmp=$(mktemp "$f.XXXXXX") &&
      if cp -p "$f" "$tmp" && jq 'del(."jarvis-guard")' "$f" >"$tmp" && mv "$tmp" "$f"; then
-       rm -f ~/.gemini/config/hooks/jarvis-guard.py
+       rm -f ~/.gemini/config/hooks/jarvis-guard.py ~/.gemini/config/hooks/jarvis-session-notes.py
      else
        rm -f "$tmp"
        false
      fi
    ```
 
-   Resolving the link first keeps a dotfiles symlink intact, and `cp -p` into the temporary file keeps its mode; chaining the steps ensures `jarvis-guard.py` is removed only after `hooks.json` is rewritten cleanly (if `jq` fails, the temporary file is removed and both `hooks.json` and `jarvis-guard.py` stay untouched). The `.guard-backup` and step-1 `.manual-backup` files are manual recovery aids only — do not blindly restore them, because they may predate later `herdr` or `orca-status` changes, and `.manual-backup` may already hold `jarvis-guard`.
+   Resolving the link first keeps a dotfiles symlink intact, and `cp -p` into the temporary file keeps its mode; chaining the steps ensures the copied hooks are removed only after `hooks.json` is rewritten cleanly (if `jq` fails, the temporary file is removed and both `hooks.json` and the hooks stay untouched). The `.guard-backup` and step-1 `.manual-backup` files are manual recovery aids only — do not blindly restore them, because they may predate later `herdr` or `orca-status` changes, and `.manual-backup` may already hold `jarvis-guard`.
 
    Do **not** run `scripts/uninstall.sh --remove` just to undo the agy guard: `uninstall.sh` removes everything Jarvis installed (the Claude Code guard, the Skill bridge, and the agent identity) in addition to the agy guard.
 
