@@ -18,7 +18,8 @@
 #
 # Usage: apply-claude-guard.sh [--check]
 #   --check  change nothing; exit 0 when the settings already carry the guard,
-#            1 when applying would change them, 2 on error.
+#            1 when applying would change them or a hook path needs fixing by
+#            hand, 2 on error.
 set -euo pipefail
 
 usage() { sed -n '/^# Usage:/,/2 on error/s/^# \{0,1\}//p' "$0"; }
@@ -145,11 +146,27 @@ write_record() { # [content], default the final record
   mv "$tmp" "$record"
 }
 
+# mkdir and mv follow every link above a hook, so its copy can land inside this
+# checkout and go when the checkout does. Prints the directory it would land in,
+# if that is the checkout or under it. /bin/pwd, not the shell's own: it gives
+# the names as the disk has them, whatever case a link was written in.
+in_checkout() { # destination
+  local d top
+  d=$(dirname "$1")
+  while [ ! -d "$d" ]; do d=$(dirname "$d"); done
+  d=$(cd -P "$d" 2>/dev/null && /bin/pwd -P) || return 1
+  top=$(cd -P "$here" && /bin/pwd -P)
+  case "$d/" in "$top"/*) printf '%s\n' "$d" ;; *) return 1 ;; esac
+}
+
 settings_same=0
 [ "$(jq -S . <<<"$current")" = "$(jq -S . <<<"$merged")" ] && settings_same=1
 stale_hooks=()
 for i in "${!hook_srcs[@]}"; do
-  cmp -s "${hook_srcs[$i]}" "${hook_dsts[$i]}" || stale_hooks+=("$i")
+  # A link is never current, even to an identical file: cmp follows it, and the
+  # hook would be gone when its target moves. Nor is a copy inside this checkout.
+  { [ ! -L "${hook_dsts[$i]}" ] && ! in_checkout "${hook_dsts[$i]}" >/dev/null &&
+    cmp -s "${hook_srcs[$i]}" "${hook_dsts[$i]}" 2>/dev/null; } || stale_hooks+=("$i")
 done
 
 if [ "$check" = 1 ]; then
@@ -162,10 +179,28 @@ if [ "$check" = 1 ]; then
     diff <(jq -S . <<<"$current") <(jq -S . <<<"$merged") || true
   fi
   for i in ${stale_hooks[@]+"${stale_hooks[@]}"}; do
-    echo "apply-claude-guard: ${hook_dsts[$i]} differs from ${hook_srcs[$i]}"
+    if [ -d "${hook_dsts[$i]}" ]; then
+      echo "apply-claude-guard: ${hook_dsts[$i]} is a directory, or a link to one, not a copy of ${hook_srcs[$i]}"
+    elif at=$(in_checkout "${hook_dsts[$i]}"); then
+      echo "apply-claude-guard: ${hook_dsts[$i]} resolves inside this checkout ($at)"
+    elif [ -L "${hook_dsts[$i]}" ]; then
+      echo "apply-claude-guard: ${hook_dsts[$i]} is a link, not a copy of ${hook_srcs[$i]}"
+    else
+      echo "apply-claude-guard: ${hook_dsts[$i]} differs from ${hook_srcs[$i]}"
+    fi
   done
   exit 1
 fi
+
+# mv writes into a directory, or a link to one, instead of replacing it, and a
+# copy inside this checkout goes with it: stop before anything is written.
+for i in ${stale_hooks[@]+"${stale_hooks[@]}"}; do
+  [ ! -d "${hook_dsts[$i]}" ] ||
+    die "${hook_dsts[$i]} is a directory, or a link to one; move it away, then run this again. Nothing was written."
+  if at=$(in_checkout "${hook_dsts[$i]}"); then
+    die "${hook_dsts[$i]} resolves inside this checkout ($at); make its directory a real one outside the checkout, then run this again. Nothing was written."
+  fi
+done
 
 # The hooks go in before the settings that name them: a guard hook entry whose
 # file is missing blocks every Bash call, because it fails closed.

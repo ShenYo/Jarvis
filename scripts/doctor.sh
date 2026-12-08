@@ -188,13 +188,16 @@ failed_to_run() { # <name> <captured output>
 
 warn_pattern='^WARN  |: WARN:'
 
+# Each line apply-codex-guard.sh --check prints for a hook or a hooks.json that is not as it should be.
+codex_drift='apply-codex-guard: .*\(differs from\|is a link, not a copy\|is a directory, or a link to one\|resolves inside this checkout\)'
+
 # A trust that could not be read, and nothing else wrong: no python3 with tomllib, or a hook entry key
 # the hash formula does not know. A config.toml that does not parse is not in this set, because its
 # message names neither of the two: that is a fault.
 unverifiable_only() { # <captured output>
   printf '%s\n' "$1" | grep -q 'UNVERIFIABLE' &&
   printf '%s\n' "$1" | grep -q 'needs a python3 with tomllib\|hash formula does not know' &&
-  ! printf '%s\n' "$1" | grep -q 'apply-codex-guard: .*differs from\|trust: UNTRUSTED\|trust: DISABLED\|trust: NOT-INSTALLED'
+  ! printf '%s\n' "$1" | grep -q "$codex_drift"'\|trust: UNTRUSTED\|trust: DISABLED\|trust: NOT-INSTALLED'
 }
 
 # judge <name> <ok text> <fix> <kind>: classify $out and $rc of the check just run.
@@ -246,7 +249,7 @@ judge() {
       return
     fi
   fi
-  if [ "$name" = codex-guard ] && ! printf '%s\n' "$out" | grep -q 'apply-codex-guard: .*differs from' &&
+  if [ "$name" = codex-guard ] && ! printf '%s\n' "$out" | grep -q "$codex_drift" &&
      printf '%s\n' "$out" | grep -q 'trust: \(UNTRUSTED\|DISABLED\)'; then
     fix="open /hooks in Codex and trust (or enable) the Jarvis guard; the installed guard itself is current"
   fi

@@ -101,6 +101,103 @@ for pair in "jarvis-guard.py:$src" "jarvis-session-notes.py:$notes_src"; do
   check "$hook_file linked to its source: apply leaves a regular copy, source unchanged" link_replaced
 done
 
+# A directory, or a link to one, where a hook goes: mv would write into it. The
+# last hook is the one in the way, so nothing before it may be written either.
+for kind in link directory; do
+  sandbox
+  mkdir -p "$cfg/hooks" "$dir/somedir"
+  last="$cfg/hooks/jarvis-session-notes.py"
+  if [ "$kind" = link ]; then ln -s "$dir/somedir" "$last"; else mkdir "$last"; fi
+  run; rc=$?
+  refused() {
+    test "$rc" != 0 && grep -qF "$last is a directory, or a link to one" "$dir/out" &&
+      grep -qF 'Nothing was written' "$dir/out" && test -z "$(ls -A "$dir/somedir")" &&
+      test "$(ls -A "$cfg/hooks")" = jarvis-session-notes.py && test ! -e "$h"
+  }
+  link_kept() { [ "$kind" != link ] || test "$(readlink "$last")" = "$dir/somedir"; }
+  both() { refused && link_kept; }
+  check "hook destination is a directory ($kind): refused, nothing written" both
+  quiet() { ! grep -q '^cmp:' "$dir/out"; }
+  [ "$kind" != directory ] || check "hook destination is a directory: apply prints no cmp error" quiet
+  run --check; rc=$?
+  named() {
+    test "$rc" = 1 && grep -qF "$last is a directory, or a link to one, not a copy of $notes_src" "$dir/out" &&
+      ! grep -qF "$last differs from" "$dir/out"
+  }
+  check "hook destination is a directory ($kind): --check says so" named
+  [ "$kind" != directory ] || check "hook destination is a directory: --check prints no cmp error" quiet
+done
+
+# A linked directory above a hook can put the copy inside the checkout, to go when
+# the checkout does. Each case runs a stand-in checkout, never this one.
+tree_of() { (cd "$1" && find . ! -name out | sort | while IFS= read -r f; do
+  if [ -L "$f" ]; then printf '%s -> %s\n' "$f" "$(readlink "$f")"
+  elif [ -f "$f" ]; then printf '%s %s\n' "$f" "$(cksum <"$f")"; else printf '%s\n' "$f"; fi; done); }
+fake_checkout() {
+  co="$root/co-$n"; fake="$co/scripts/apply-agy-guard.sh"
+  mkdir -p "$co/scripts" "$co/.agents/claude-guard" "$co/inside"
+  cp "$apply" "$fake"; cp "$src" "$notes_src" "$co/.agents/claude-guard/"
+}
+run_in() { HOME="$dir" bash "$fake" "$@" >"$dir/out" 2>&1; }
+says_inside() { grep -qF "$cfg/hooks/jarvis-guard.py resolves inside this checkout (" "$dir/out"; }
+refuses_inside() { # what: apply refuses and writes nothing; --check reports it
+  co_before=$(tree_of "$co"); dir_before=$(tree_of "$dir")
+  run_in; rc=$?
+  inside_refused() {
+    test "$rc" != 0 && says_inside && grep -qF 'Nothing was written' "$dir/out" &&
+      test "$(tree_of "$co")" = "$co_before" && test "$(tree_of "$dir")" = "$dir_before"
+  }
+  check "$1: refused, nothing written" inside_refused
+  run_in --check; rc=$?
+  inside_reported() { test "$rc" = 1 && says_inside; }
+  check "$1: --check exit 1 and says so" inside_reported
+}
+
+sandbox; fake_checkout
+ln -s "$co/inside" "$cfg/hooks"
+refuses_inside "hooks directory linked into the checkout"
+
+sandbox; fake_checkout
+ln -s "$co" "$cfg/hooks"
+refuses_inside "hooks directory linked to the checkout itself"
+
+sandbox; fake_checkout
+rmdir "$cfg" && ln -s "$co/inside" "$cfg"
+refuses_inside "config directory linked into the checkout, no hooks directory yet"
+
+# Already installed: the copies are current, but they are in the checkout.
+sandbox; fake_checkout
+run_in
+mv "$cfg/hooks" "$co/inside/hooks"; ln -s "$co/inside/hooks" "$cfg/hooks"
+refuses_inside "current copies inside the checkout"
+
+# The checkout itself reached through a link, as ~/.Jarvis may be.
+sandbox; fake_checkout
+ln -s "$co" "$dir/colink"; fake="$dir/colink/scripts/apply-agy-guard.sh"
+ln -s "$co/inside" "$cfg/hooks"
+refuses_inside "checkout run through a link"
+
+# A link written in another letter case reaches the same directory where the disk
+# ignores case; where it does not, the link dangles and there is nothing to test.
+sandbox; fake_checkout
+other_case="$root/$(basename "$co" | tr '[:lower:]' '[:upper:]')/inside"
+if [ -d "$other_case" ]; then
+  ln -s "$other_case" "$cfg/hooks"
+  refuses_inside "hooks link spelled in another case"
+else
+  echo "skip hooks link spelled in another case: this file system tells the cases apart"
+fi
+
+for where in elsewhere sibling; do
+  sandbox; fake_checkout
+  if [ "$where" = sibling ]; then target="${co}2/hooks"; else target="$dir/elsewhere"; fi
+  mkdir -p "$target"; ln -s "$target" "$cfg/hooks"
+  run_in; rc=$?
+  run_in --check; check_rc=$?
+  accepted() { test "$rc:$check_rc" = 0:0 -a -f "$target/jarvis-guard.py" -a -f "$target/jarvis-session-notes.py"; }
+  check "hooks directory linked outside the checkout ($where): accepted" accepted
+done
+
 # 4. Merge preserves herdr and orca-status byte-for-byte
 sandbox
 cat >"$h" <<'EOF'

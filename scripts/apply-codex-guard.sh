@@ -45,7 +45,8 @@
 #   --check                change nothing; exit 0 when the hook and hooks.json already carry
 #                          the guard and Codex trusts it, 1 when applying would change
 #                          something or Codex does not trust the entry (UNTRUSTED, DISABLED,
-#                          or not verifiable), 2 on error.
+#                          or not verifiable) or the hook path needs fixing by hand,
+#                          2 on error.
 #   --trust                change nothing; report only whether Codex trusts the installed
 #                          entry; exit 0 when it does, 1 when it does not
 #   --require-identity     write the entry with the agent-identity switch on
@@ -190,10 +191,26 @@ merged=$(jq --argjson g "$group" '
   end' <<<"$current") ||
   die "$hooks_json has a hooks section of an unexpected shape; fix it by hand first, nothing was changed"
 
+# mkdir and mv follow every link above the hook, so its copy can land inside this
+# checkout and go when the checkout does. Prints the directory it would land in,
+# if that is the checkout or under it. /bin/pwd, not the shell's own: it gives
+# the names as the disk has them, whatever case a link was written in.
+in_checkout() { # destination
+  local d top
+  d=$(dirname "$1")
+  while [ ! -d "$d" ]; do d=$(dirname "$d"); done
+  d=$(cd -P "$d" 2>/dev/null && /bin/pwd -P) || return 1
+  top=$(cd -P "$here" && /bin/pwd -P)
+  case "$d/" in "$top"/*) printf '%s\n' "$d" ;; *) return 1 ;; esac
+}
+
 same=0
 [ "$(jq -S . <<<"$current")" = "$(jq -S . <<<"$merged")" ] && same=1
 hook_same=0
-cmp -s "$hook_src" "$hook_dst" && hook_same=1
+# A link is never current, even to an identical file: cmp follows it, and the
+# hook would be gone when its target moves. Nor is a copy inside this checkout.
+{ [ ! -L "$hook_dst" ] && ! in_checkout "$hook_dst" >/dev/null &&
+  cmp -s "$hook_src" "$hook_dst" 2>/dev/null; } && hook_same=1
 
 # Does Codex trust the Jarvis entry in the given hooks.json text? Sets trust_state to OK,
 # UNTRUSTED, DISABLED, NOT-INSTALLED or UNVERIFIABLE, trust_msg to one line saying why and
@@ -337,7 +354,17 @@ if [ "$check" = 1 ]; then
       echo "apply-codex-guard: $hooks_json differs from the guard:"
       diff <(jq -S . <<<"$current") <(jq -S . <<<"$merged") || true
     fi
-    [ "$hook_same" = 1 ] || echo "apply-codex-guard: $hook_dst differs from $hook_src"
+    if [ "$hook_same" = 0 ]; then
+      if [ -d "$hook_dst" ]; then
+        echo "apply-codex-guard: $hook_dst is a directory, or a link to one, not a copy of $hook_src"
+      elif at=$(in_checkout "$hook_dst"); then
+        echo "apply-codex-guard: $hook_dst resolves inside this checkout ($at)"
+      elif [ -L "$hook_dst" ]; then
+        echo "apply-codex-guard: $hook_dst is a link, not a copy of $hook_src"
+      else
+        echo "apply-codex-guard: $hook_dst differs from $hook_src"
+      fi
+    fi
   fi
   echo "apply-codex-guard: the agent-identity switch is $(switch_word) in the hook command"
   warn_codex_off
@@ -345,6 +372,14 @@ if [ "$check" = 1 ]; then
   trust_print
   [ "$trust_state" = OK ] || bad=1
   exit "$bad"
+fi
+
+# mv writes into a directory, or a link to one, instead of replacing it, and a
+# copy inside this checkout goes with it: stop before anything is written.
+[ ! -d "$hook_dst" ] ||
+  die "$hook_dst is a directory, or a link to one; move it away, then run this again. Nothing was written."
+if at=$(in_checkout "$hook_dst"); then
+  die "$hook_dst resolves inside this checkout ($at); make its directory a real one outside the checkout, then run this again. Nothing was written."
 fi
 
 # The hook goes in before the entry that names it. Codex fails open, so an
