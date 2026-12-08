@@ -54,31 +54,47 @@ check "fresh: hook installed" cmp -s "$repo/.agents/claude-guard/bash-guard.py" 
 check "fresh: hook entry fails closed" q '.hooks.PreToolUse[-1].matcher == "Bash" and .hooks.PreToolUse[-1].hooks[0].onFailure == "block"'
 check "fresh: session-notes hook installed" cmp -s "$repo/.agents/claude-guard/session-notes.py" "$dir/hooks/jarvis-session-notes.py"
 check "fresh: session-notes hook runs on every prompt" q '.hooks.UserPromptSubmit[-1].hooks[0].command | contains("hooks/jarvis-session-notes.py")'
-check "fresh: session-notes hook runs after a compaction" q '.hooks.SessionStart[-1].matcher == "compact" and (.hooks.SessionStart[-1].hooks[0].command | contains("hooks/jarvis-session-notes.py"))'
+check "fresh: session-notes hook runs after a compaction" q '[.hooks.SessionStart[] | select(.matcher == "compact" and (.hooks[0].command | contains("hooks/jarvis-session-notes.py")))] | length == 1'
+check "fresh: session-notes hook lists handoffs at startup and resume" q '[.hooks.SessionStart[] | select(.matcher == "startup|resume" and (.hooks[0].command | contains("hooks/jarvis-session-notes.py")) and .hooks[0].timeout == 10)] | length == 1'
 # A UserPromptSubmit hook that exits 2 refuses the prompt, so a missing hook
 # file must be a silent no-op, never Python's "can't open file" exit 2.
+# Every group that runs the session-notes hook is checked, each by its matcher.
+notes_groups() { # event -> "index<TAB>matcher" of each session-notes group
+  jq -r --arg ev "$1" '.hooks[$ev] | to_entries[]
+    | select(.value.hooks[0].command | contains("hooks/jarvis-session-notes.py"))
+    | "\(.key)\t\(.value.matcher // "")"' "$s"
+}
+check "fresh: session-notes groups are UserPromptSubmit, SessionStart compact and startup|resume" test \
+  "$( { notes_groups UserPromptSubmit; notes_groups SessionStart; } | cut -f2 | tr '\n' ,)" = ",compact,startup|resume,"
 for ev in UserPromptSubmit SessionStart; do
-  cmd=$(jq -r --arg ev "$ev" '.hooks[$ev][-1].hooks[0].command' "$s")
-  out=$(echo '{}' | CLAUDE_CONFIG_DIR="$root/no-such-dir" bash -c "$cmd" 2>&1); rc=$?
-  check "missing session-notes hook file: $ev command exits 0 silently" test "$rc:$out" = "0:"
+  while IFS=$'\t' read -r i m; do
+    cmd=$(jq -r --arg ev "$ev" --argjson i "$i" '.hooks[$ev][$i].hooks[0].command' "$s")
+    out=$(echo '{}' | CLAUDE_CONFIG_DIR="$root/no-such-dir" bash -c "$cmd" 2>&1); rc=$?
+    check "missing session-notes hook file: $ev ${m:-(all)} command exits 0 silently" test "$rc:$out" = "0:"
+    check "fresh: session-notes $ev ${m:-(all)} keeps its 10 s timeout" q ".hooks.$ev[$i].hooks[0].timeout == 10"
+  done < <(notes_groups "$ev")
 done
-check "fresh: session-notes hooks keep their 10 s timeout" q '.hooks.UserPromptSubmit[-1].hooks[0].timeout == 10 and .hooks.SessionStart[-1].hooks[0].timeout == 10'
 # With the hook file in place, each installed command runs it: a broken path
 # would otherwise fail open, and the feature would vanish with CI green.
 p="$dir/proj"; mkdir -p "$p/docs/temp/session-notes"; p=$(cd "$p" && pwd -P); git -C "$p" init -q
 printf 'docs/temp/\n' >"$p/.gitignore"; : >"$p/docs/temp/session-notes/s1.md"
+mkdir -p "$p/docs/temp/handoff"; printf '# Handoff: t1\n\nStatus: active\n' >"$p/docs/temp/handoff/t1.md"
 printf '{"type":"assistant","isSidechain":false,"message":{"usage":{"input_tokens":2,"cache_creation_input_tokens":1000,"cache_read_input_tokens":398998}}}\n' >"$dir/t.jsonl"
 names_notes() { # event, notes path; reads $out
   jq -e --arg ev "$1" --arg f "$2" \
     '.hookSpecificOutput.hookEventName == $ev and (.hookSpecificOutput.additionalContext | contains($f))' <<<"$out" >/dev/null
 }
 for ev in UserPromptSubmit SessionStart; do
-  cmd=$(jq -r --arg ev "$ev" '.hooks[$ev][-1].hooks[0].command' "$s")
-  event=$(jq -nc --arg ev "$ev" --arg c "$p" --arg t "$dir/t.jsonl" \
-    '{hook_event_name:$ev,session_id:"s1",cwd:$c,transcript_path:$t,source:"compact"}')
-  out=$(echo "$event" | CLAUDE_CONFIG_DIR="$dir" CLAUDE_PROJECT_DIR="$p" bash -c "$cmd" 2>/dev/null); rc=$?
-  check "installed $ev command exits 0" test "$rc" = 0
-  check "installed $ev command runs the hook" names_notes "$ev" "$p/docs/temp/session-notes/s1.md"
+  while IFS=$'\t' read -r i m; do
+    cmd=$(jq -r --arg ev "$ev" --argjson i "$i" '.hooks[$ev][$i].hooks[0].command' "$s")
+    src=${m%%|*}; src=${src:-compact}  # the group's first matcher; compact otherwise
+    event=$(jq -nc --arg ev "$ev" --arg c "$p" --arg t "$dir/t.jsonl" --arg o "$src" \
+      '{hook_event_name:$ev,session_id:"s1",cwd:$c,transcript_path:$t,source:$o}')
+    out=$(echo "$event" | CLAUDE_CONFIG_DIR="$dir" CLAUDE_PROJECT_DIR="$p" bash -c "$cmd" 2>/dev/null); rc=$?
+    check "installed $ev ${m:-(all)} command exits 0" test "$rc" = 0
+    if [ "$src" = startup ]; then want="$p/docs/temp/handoff/"; else want="$p/docs/temp/session-notes/s1.md"; fi
+    check "installed $ev ${m:-(all)} command runs the hook" names_notes "$ev" "$want"
+  done < <(notes_groups "$ev")
 done
 check "fresh: shell-syntax hook installed" cmp -s "$repo/.agents/claude-guard/shell-syntax.py" "$dir/hooks/jarvis-shell-syntax.py"
 check "fresh: shell-syntax hook runs after Edit and Write" q '.hooks.PostToolUse[-1].matcher == "Edit|Write" and .hooks.PostToolUse[-1].hooks[0].timeout == 10'
@@ -111,7 +127,7 @@ run
 check "keep: unrelated keys untouched" q '.model == "opus" and .hooks.Stop[0].hooks[0].command == "true" and .permissions.defaultMode == "auto"'
 check "keep: another tool's PreToolUse hook stays first" q '.hooks.PreToolUse[0].hooks[0].command == "other-tool" and (.hooks.PreToolUse | length) == 2'
 check "keep: another tool's PostToolUse hook stays first" q '.hooks.PostToolUse[0].hooks[0].command == "other-post" and (.hooks.PostToolUse | length) == 2'
-check "keep: another tool's SessionStart hook stays first" q '.hooks.SessionStart[0].hooks[0].command == "other-start" and (.hooks.SessionStart | length) == 2'
+check "keep: another tool's SessionStart hook stays first" q '.hooks.SessionStart[0].hooks[0].command == "other-start" and (.hooks.SessionStart | length) == 3'
 check "keep: person's deny and allow rules stay" q '(.permissions.deny | index("Bash(user-rule *)")) != null and .permissions.allow == ["Bash(npm test)"]'
 check "keep: person's rule stays ahead of the guard's" q '.permissions.deny[0] == "Bash(user-rule *)"'
 check "keep: autoMode environment untouched" q '.autoMode.environment == ["Source control: example"]'

@@ -195,4 +195,235 @@ check "notes 47 hours old: updated 47 hours ago" ctx_has "updated 47 hours ago"
 aged s18h $((48 * 3600 + 10))
 check "notes 48 hours old: updated 2 days ago" ctx_has "updated 2 days ago"
 
+# 19. SessionStart startup|resume lists the handoffs under the main worktree's
+# docs/temp/handoff/. Each silent case also shows the listing appears once its
+# condition is removed, so a hook that never lists fails it.
+day() { python3 -c 'import datetime,sys; print(datetime.date.today()-datetime.timedelta(days=int(sys.argv[1])))' "$1"; }
+handoff() { # repo, file name under docs/temp/handoff, status line ("" for none), days ago, newest-section filler bytes, older-section filler bytes
+  local f="$1/docs/temp/handoff/$2"; mkdir -p "$(dirname "$f")"
+  { printf '# Handoff: %s\n\n' "${2%.md}"
+    [ -n "$3" ] && printf '%s\n' "$3"
+    printf 'Tracks: none\n\n## %s\n\n' "$(day "$4")"
+    head -c "${5:-10}" /dev/zero | tr '\0' 'x'; echo
+    if [ "${6:-0}" -gt 0 ]; then printf '\n## %s\n\n' "$(day $(($4 + 1)))"; head -c "$6" /dev/zero | tr '\0' 'y'; echo; fi
+  } >"$f"
+}
+line_of() { jq -r '.hookSpecificOutput.additionalContext' <<<"$out" | grep -F -- "- $1" ; }
+line_has() { line_of "$1" | grep -qF -- "$2"; }
+line_lacks() { line_of "$1" >/dev/null && ! line_of "$1" | grep -qF -- "$2"; }
+lists() { event_is SessionStart && ctx_has "$1"; }
+
+hp="$root/hp"; mkdir -p "$hp"; git -C "$hp" init -q; printf 'docs/temp/\n' >"$hp/.gitignore"
+handoff "$hp" alpha.md 'Status: active' 1
+handoff "$hp" finished.md 'Status: done' 2
+handoff "$hp" nostatus.md '' 3
+handoff "$hp" old.md 'Status: active' 30
+handoff "$hp" big.md 'Status: active' 4 9000
+handoff "$hp" longhist.md 'Status: active' 5 200 20000
+mkdir -p "$hp/docs/temp/handoff/wt-friday"
+printf '# Handoff\n\n## %s\n\nlegacy\n' "$(day 6)" >"$hp/docs/temp/handoff/wt-friday/handoff.md"
+: >"$hp/docs/temp/handoff/notes.txt"
+run "$(start h1 startup "$hp")"
+check "handoff startup: SessionStart JSON naming the directory" lists "$hp/docs/temp/handoff"
+active_ok() { line_has alpha.md "$(day 1)" && line_lacks alpha.md "done" && line_lacks alpha.md "stale"; }
+check "handoff active task file: listed with its newest date, unflagged" active_ok
+check "handoff Status: done: flagged done" line_has finished.md "done"
+check "handoff task file without Status: flagged no status" line_has nostatus.md "no status"
+check "handoff newest date 30 days old: flagged stale" line_has old.md "stale"
+check "handoff newest section over 8 KB: flagged oversized" line_has big.md "oversized"
+check "handoff large file, small newest section: not oversized" line_lacks longhist.md "oversized"
+check "handoff per-worktree */handoff.md: listed" line_of wt-friday/handoff.md
+others_ok() { lists alpha.md && ctx_lacks "notes.txt"; }
+check "handoff: other files not listed" others_ok
+first_flagged=$(jq -r '.hookSpecificOutput.additionalContext' <<<"$out" | grep -n -e '- finished.md' -e '- old.md' -e '- big.md' -e '- nostatus.md' | head -1 | cut -d: -f1)
+last_active=$(jq -r '.hookSpecificOutput.additionalContext' <<<"$out" | grep -n -e '- alpha.md' -e '- longhist.md' | tail -1 | cut -d: -f1)
+check "handoff: active ones listed before flagged ones" test "${last_active:-99}" -lt "${first_flagged:-0}"
+run "$(start h1 resume "$hp")"
+check "handoff resume: lists too" lists "alpha.md"
+run "$(start h1 compact "$hp")"
+check "handoff compact: no listing" no_out
+
+# A malformed file is listed as unreadable; the rest stay listed.
+bad="$root/bad"; mkdir -p "$bad"; git -C "$bad" init -q; printf 'docs/temp/\n' >"$bad/.gitignore"
+handoff "$bad" good.md 'Status: active' 1
+mkdir -p "$bad/docs/temp/handoff"; printf '# Handoff: broken\n\nStatus: active\n\n## 2026-13-45\n\nx\n' >"$bad/docs/temp/handoff/broken.md"
+run "$(start h8 startup "$bad")"
+bad_ok() { lists good.md && line_has broken.md "unreadable [no status]"; }
+check "handoff malformed date in one file: the valid one still listed, the bad one unreadable" bad_ok
+
+order_of() { jq -r '.hookSpecificOutput.additionalContext' <<<"$out" | grep -n -F -- "- $1" | cut -d: -f1; }
+before() { local x y; x=$(order_of "$1"); y=$(order_of "$2"); test -n "$x" && test -n "$y" && test "$x" -lt "$y"; }
+bad_order() { before good.md broken.md; }
+check "handoff unreadable file: flagged, listed after the active one" bad_order
+
+# Over 1 MB: flagged oversized from its size alone, never read (so a file it
+# could not read still lists as oversized, not unreadable).
+huge="$root/huge"; mkdir -p "$huge/docs/temp/handoff"; git -C "$huge" init -q; printf 'docs/temp/\n' >"$huge/.gitignore"
+truncate -s 2M "$huge/docs/temp/handoff/huge.md"; chmod 000 "$huge/docs/temp/handoff/huge.md"
+run "$(start h9 startup "$huge")"
+huge_ok() { line_has huge.md "oversized" && line_lacks huge.md "unreadable"; }
+check "handoff file over 1 MB: flagged oversized without being read" huge_ok
+chmod 644 "$huge/docs/temp/handoff/huge.md"
+
+# Round-1 review: cases that kill the surviving mutants.
+r1="$root/r1"; mkdir -p "$r1"; git -C "$r1" init -q; printf 'docs/temp/\n' >"$r1/.gitignore"
+handoff "$r1" aaa-older.md 'Status: active' 5
+handoff "$r1" zzz-newer.md 'Status: active' 1
+handoff "$r1" day14.md 'Status: active' 14
+handoff "$r1" day15.md 'Status: active' 15
+handoff "$r1" upper.md 'Status: DONE' 1
+mkdir -p "$r1/docs/temp/handoff"
+printf '# Handoff: insection\n\nTracks: none\n\n## %s\n\nStatus: active\n' "$(day 1)" >"$r1/docs/temp/handoff/insection.md"
+printf '# Handoff: undated\n\nStatus: active\n\nno dated section\n' >"$r1/docs/temp/handoff/undated.md"
+touch -t 202001020304 "$r1/docs/temp/handoff/undated.md"
+sized() { # file name, newest section bytes (heading included)
+  python3 - "$r1/docs/temp/handoff/$1" "$2" "$(day 1)" <<'EOF'
+import sys
+path, n, d = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+head = "## " + d + "\n"
+open(path, "w").write("# Handoff: x\n\nStatus: active\n\n" + head + "x" * (n - len(head) - 1) + "\n")
+EOF
+}
+sized at8192.md 8192
+sized at8193.md 8193
+run "$(start h10 startup "$plain")"; silent=$(no_out && echo y)
+out=$(CLAUDE_PROJECT_DIR="$r1" python3 -I "$hook" <<<"$(start h10 startup "$plain")" 2>/dev/null); rc=$?
+envwins() { test "${silent:-n}" = y && lists zzz-newer.md; }
+check "handoff CLAUDE_PROJECT_DIR wins over a non-repo cwd" envwins
+r1_more="$out"
+check "handoff: newest first within a group" before zzz-newer.md aaa-older.md
+check "handoff newest date exactly 14 days old: not stale" line_lacks day14.md "stale"
+check "handoff newest date 15 days old: stale" line_has day15.md "stale"
+check "handoff Status: DONE: flagged done (case-insensitive)" line_has upper.md "[done"
+check "handoff Status: inside a dated section is not read: no status" line_has insection.md "no status"
+undated_ok() { line_has undated.md "2020-01-02" && line_has undated.md "stale"; }
+check "handoff without a dated heading: date from the file's mtime" undated_ok
+check "handoff newest section exactly 8192 bytes: not oversized" line_lacks at8192.md "oversized"
+check "handoff newest section 8193 bytes: oversized" line_has at8193.md "oversized"
+
+# Fallback to --show-toplevel: the main root does not ignore docs/temp/, the
+# linked worktree does.
+fm="$root/fbmain"; mkdir -p "$fm"; git -C "$fm" init -q
+: >"$fm/README"; git -C "$fm" add README && git -C "$fm" -c user.name=t -c user.email=t@t commit -qm init
+git -C "$fm" worktree add -q "$root/fblinked" -b fblinked 2>/dev/null
+printf 'docs/temp/\n' >"$root/fblinked/.gitignore"
+handoff "$root/fblinked" wttask.md 'Status: active' 1
+run "$(start h11 startup "$root/fblinked")"
+check "handoff main root not ignoring docs/temp/: falls back to the linked worktree's own" lists "$root/fblinked/docs/temp/handoff"
+
+# Sourcery review on PR #150.
+newrepo() { mkdir -p "$1/docs/temp/handoff"; git -C "$1" init -q; printf 'docs/temp/\n' >"$1/.gitignore"; }
+
+# Names and the directory path cannot add lines of their own to the context.
+ctl="$root/ctl"$'\n'"FORGED-DIR"; newrepo "$ctl"
+handoff "$ctl" $'evil\nFORGED-FILE.md' 'Status: active' 1
+handoff "$ctl" $'sep\xe2\x80\xa8FORGED-SEP.md' 'Status: active' 1
+handoff "$ctl" $'leg\x1b\x7f\nFORGED-LEGACY/handoff.md' 'Status: active' 1
+run "$(start h12 startup "$ctl")"
+ctl_ok() {
+  jq -e '.hookSpecificOutput.additionalContext
+    | (split("\n") | length == 4)
+      and contains("ctl?FORGED-DIR") and contains("evil?FORGED-FILE.md")
+      and contains("sep?FORGED-SEP.md") and contains("leg???FORGED-LEGACY/handoff.md")' <<<"$out" >/dev/null
+}
+check "handoff control characters in names and the path: replaced, no extra lines" ctl_ok
+
+# Heading-like lines inside fenced code blocks are not headings.
+fc="$root/fenced"; newrepo "$fc"
+{ printf '# Handoff: f\n\n```text\nStatus: done\n## 2099-01-01\n```\n\nStatus: active\n\n## %s\n\n~~~~\n~~~\n## 2099-02-02\n~~~~\n\n```\n## not a heading\n' "$(day 1)"
+  head -c 9000 /dev/zero | tr '\0' 'x'; printf '\n```\n'
+} >"$fc/docs/temp/handoff/fenced.md"
+printf '# Handoff: u\n\nStatus: active\n\n## %s\n\n```\n## 2099-03-03\n' "$(day 20)" >"$fc/docs/temp/handoff/unclosed.md"
+printf '# Handoff: i\n\nStatus: active\n\n```inline``` code\n\n## %s\n\nx\n' "$(day 20)" >"$fc/docs/temp/handoff/inline.md"
+run "$(start h13 startup "$fc")"
+fenced_ok() {
+  line_has fenced.md "$(day 1)" && line_has fenced.md "[oversized]" \
+    && line_has unclosed.md "$(day 20)" && line_has unclosed.md "[stale]"
+}
+check "handoff headings inside fenced code blocks: ignored (date, size, status)" fenced_ok
+check "handoff inline triple backticks: not a fence" line_has inline.md "$(day 20)"
+
+# CRLF line endings.
+cr="$root/crlf"; newrepo "$cr"
+{ printf '# Handoff: c\r\n\r\nStatus: active\r\n\r\n## %s\r\n\r\nx\r\n\r\n## %s\r\n\r\n' "$(day 20)" "$(day 21)"
+  head -c 9000 /dev/zero | tr '\0' 'y'; printf '\r\n'
+} >"$cr/docs/temp/handoff/crlf.md"
+run "$(start h14 startup "$cr")"
+crlf_ok() { line_has crlf.md "$(day 20)" && line_has crlf.md "[stale]"; }
+check "handoff CRLF file: date and newest-section size read from its headings" crlf_ok
+
+# A slow git gives up in time: four calls at most, 6 s in all, inside the
+# hook's 10 s. A fake git that takes 2 s must be cut off, whichever call it is.
+real_git=$(command -v git)
+slow="$root/slow"; newrepo "$slow"; handoff "$slow" t.md 'Status: active' 1
+slow_git() { # subcommand to slow down
+  mkdir -p "$root/shim-$1"
+  printf '#!/bin/sh\ncase " $* " in *" %s "*) sleep 2 >/dev/null 2>&1 ;; esac\nexec "%s" "$@"\n' "$1" "$real_git" >"$root/shim-$1/git"
+  chmod +x "$root/shim-$1/git"
+  out=$(PATH="$root/shim-$1:$PATH" python3 -I "$hook" <<<"$(start h15 startup "$slow")" 2>/dev/null); rc=$?
+}
+slow_git rev-parse; r_silent=$(no_out && echo y)
+slow_git check-ignore; c_silent=$(no_out && echo y)
+run "$(start h15 startup "$slow")"
+slow_ok() { test "${r_silent:-n}:${c_silent:-n}" = "y:y" && lists t.md; }
+check "handoff slow git (2 s a call): each call cut off before that" slow_ok
+
+# More than 10: 10 lines, then "and N more".
+many="$root/many"; mkdir -p "$many"; git -C "$many" init -q; printf 'docs/temp/\n' >"$many/.gitignore"
+for i in $(seq -w 1 13); do handoff "$many" "task$i.md" 'Status: active' 1; done
+run "$(start h2 startup "$many")"
+check "handoff 13 files: at most 10 listed, then and 3 more" bash -c \
+  'n=$(jq -r .hookSpecificOutput.additionalContext <<<"$1" | grep -c "^- "); test "$n" = 10 && jq -e ".hookSpecificOutput.additionalContext | contains(\"and 3 more\")" <<<"$1" >/dev/null' _ "$out"
+listing_sample=$out
+
+# Absent, then present.
+ab="$root/absent"; mkdir -p "$ab"; git -C "$ab" init -q; printf 'docs/temp/\n' >"$ab/.gitignore"
+run "$(start h3 startup "$ab")"; silent=$(no_out && echo y)
+handoff "$ab" t.md 'Status: active' 1
+run "$(start h3 startup "$ab")"
+check "handoff directory absent: silent (lists once present)" test "${silent:-n}:$(lists t.md && echo y)" = "y:y"
+
+# Empty, then holding a file.
+em="$root/empty"; mkdir -p "$em/docs/temp/handoff"; git -C "$em" init -q; printf 'docs/temp/\n' >"$em/.gitignore"
+run "$(start h4 startup "$em")"; silent=$(no_out && echo y)
+handoff "$em" t.md 'Status: active' 1
+run "$(start h4 startup "$em")"
+check "handoff directory empty: silent (lists once it holds a file)" test "${silent:-n}:$(lists t.md && echo y)" = "y:y"
+
+# Not ignored, then ignored.
+ni="$root/notignored"; mkdir -p "$ni"; git -C "$ni" init -q
+handoff "$ni" t.md 'Status: active' 1
+run "$(start h5 startup "$ni")"; silent=$(no_out && echo y)
+printf 'docs/temp/\n' >"$ni/.gitignore"
+run "$(start h5 startup "$ni")"
+check "handoff directory not ignored: silent (lists once ignored)" test "${silent:-n}:$(lists t.md && echo y)" = "y:y"
+
+# Outside a repository, then inside one.
+out_r="$root/norepo"; mkdir -p "$out_r"
+handoff "$out_r" t.md 'Status: active' 1
+run "$(start h6 startup "$out_r")"; silent=$(no_out && echo y)
+git -C "$out_r" init -q; printf 'docs/temp/\n' >"$out_r/.gitignore"
+run "$(start h6 startup "$out_r")"
+check "handoff outside a repository: silent (lists once a repo)" test "${silent:-n}:$(lists t.md && echo y)" = "y:y"
+
+# A linked worktree reads the main worktree's directory.
+mr="$root/mainrepo"; mkdir -p "$mr"; git -C "$mr" init -q; printf 'docs/temp/\n' >"$mr/.gitignore"
+git -C "$mr" add .gitignore && git -C "$mr" -c user.name=t -c user.email=t@t commit -qm init
+git -C "$mr" worktree add -q "$root/linked" -b linked 2>/dev/null
+handoff "$mr" maintask.md 'Status: active' 1
+run "$(start h7 startup "$root/linked")"
+check "handoff linked worktree: lists the main worktree's handoffs" lists "$mr/docs/temp/handoff"
+check "handoff linked worktree: names the main task" lists "maintask.md"
+
+# compact output is unchanged with handoffs present.
+f=$(notes_file s19)
+handoff "$proj" ptask.md 'Status: active' 1
+run "$(start s19 compact)"
+check "compact with handoffs present: notes only, no listing" bash -c 'jq -e ".hookSpecificOutput.additionalContext | startswith(\"This session was just compacted.\") and (contains(\"ptask\") | not)" <<<"$1" >/dev/null' _ "$out"
+rm -f "$proj/docs/temp/handoff/ptask.md"
+
+echo "--- sample listing (13 handoffs) ---"
+jq -r '.hookSpecificOutput.additionalContext' <<<"$listing_sample" 2>/dev/null
+echo "---"
+
 if [ "$fails" = 0 ]; then echo "all passed"; else echo "$fails failure(s)"; exit 1; fi
