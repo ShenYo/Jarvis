@@ -19,7 +19,7 @@
 #
 # Usage: apply-agy-guard.sh [--check]
 #   (none)   install or update the guard
-#   --check  change nothing; exit 0 when the hook and hooks.json already carry
+#   --check  change nothing; exit 0 when the hooks and hooks.json already carry
 #            the guard, 1 when applying would change something, 2 on error.
 set -euo pipefail
 

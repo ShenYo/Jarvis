@@ -13,6 +13,7 @@ and registers it for these events:
 scripts/apply-agy-guard.sh also installs this as ~/.gemini/config/hooks/jarvis-session-notes.py
 and registers it with `--agy` on agy `SessionStart` to list the repository's handoffs in
 `injectSteps` shape (new sessions only; agy does not fire `SessionStart` on `--resume`).
+There the repository comes from `cwd`, else from the first of `workspacePaths`.
 
 The notes are the session-notes Skill's file, docs/temp/session-notes/<session id>.md
 in the repository the session started in. The handoffs are docs/temp/handoff/<task>.md
@@ -28,6 +29,7 @@ import subprocess
 import sys
 import time
 import unicodedata
+import urllib.parse
 
 # A cache read costs a tenth of an input token or less, but every request reads the
 # whole context, and a context left idle past the cache's lifetime is written again
@@ -41,8 +43,10 @@ HANDOFF_LINES = 10
 STALE_DAYS = 14
 OVERSIZED_BYTES = 8 << 10
 UNREAD_BYTES = 1 << 20
-# At most four git calls find the handoffs: 6 s in all, inside the hook's 10 s timeout.
+# The git calls that find the handoffs: 1.5 s each, and 6 s in all, inside the hook's
+# 10 s timeout.
 GIT_TIMEOUT = 1.5
+GIT_DEADLINE = time.monotonic() + 6
 HEADING_END = rb"[ \t]*\r?$"
 DATE_HEADING = re.compile(rb"^## (\d{4}-\d{2}-\d{2})" + HEADING_END, re.M)
 FENCE = re.compile(rb"^ {0,3}(`{3,}(?=[^`]*$)|~{3,})")
@@ -97,7 +101,8 @@ def notes_path(event):
 
 
 def git(*args):
-    r = subprocess.run(["git", *args], capture_output=True, text=True, timeout=GIT_TIMEOUT)
+    r = subprocess.run(["git", *args], capture_output=True, text=True,
+                       timeout=max(0, min(GIT_TIMEOUT, GIT_DEADLINE - time.monotonic())))
     return r.stdout.strip() if r.returncode == 0 else None
 
 
@@ -176,15 +181,25 @@ def handoff_entry(path, today):
     return flags, newest, f"{newest}, newest section {-(-size // 1024)} KB"
 
 
+def agy_projects(event):
+    """Where an agy event may name the repository: cwd, then the first workspace path."""
+    cwd = event.get("cwd")
+    if isinstance(cwd, str):
+        yield cwd
+    paths = event.get("workspacePaths")
+    if isinstance(paths, list) and paths and isinstance(paths[0], str):
+        first = paths[0]
+        if first.startswith("file://"):
+            first = urllib.parse.unquote(urllib.parse.urlsplit(first).path)
+        yield first
+
+
 def handoff_listing(event, agy=False):
     if agy:
-        cwd = event.get("cwd")
-        paths = event.get("workspacePaths")
-        first = paths[0] if isinstance(paths, list) and paths and isinstance(paths[0], str) else ""
-        project = (cwd if isinstance(cwd, str) and cwd else "") or first
+        projects = agy_projects(event)
     else:
-        project = os.environ.get("CLAUDE_PROJECT_DIR") or event.get("cwd") or ""
-    directory = handoff_dir(project) if project else None
+        projects = [os.environ.get("CLAUDE_PROJECT_DIR") or event.get("cwd") or ""]
+    directory = next(filter(None, (handoff_dir(p) for p in projects if p)), None)
     if not directory or not os.path.isdir(directory):
         return None
     names = []

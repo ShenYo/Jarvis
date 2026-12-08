@@ -431,8 +431,8 @@ agy_msg() { jq -r '.injectSteps[0].systemMessage.systemMessage' <<<"$out"; }
 agy_has() {
   jq -e --arg s "$1" '(.injectSteps | length == 1) and (.hookSpecificOutput == null) and (.injectSteps[0].systemMessage.systemMessage | contains($s))' <<<"$out" >/dev/null
 }
-agy_start() { # cwd (default $hp), workspacePaths JSON array (default [$1])
-  local c=${1:-$hp}
+agy_start() { # cwd (default $hp; "" is sent as empty), workspacePaths JSON array (default [cwd])
+  local c=${1-$hp}
   local w=${2:-$(jq -nc --arg p "$c" '[$p]')}
   jq -nc --arg c "$c" --argjson w "$w" '{hookEventName:"SessionStart",cwd:$c,workspacePaths:$w,conversationId:"c1"}'
 }
@@ -480,6 +480,45 @@ run "$(agy_start "$hp")"
 claude_ign_agy=$(no_out && echo y)
 run_agy "$(agy_start "$hp")"
 check "Claude mode ignores agy camelCase SessionStart payload (control passes with --agy)" test "${claude_ign_agy:-n}:$(agy_has "alpha.md" && echo y)" = "y:y"
+
+# cwd first, then the first workspace path when cwd names no repository.
+wa="$root/agy-a"; newrepo "$wa"; handoff "$wa" a-task.md 'Status: active' 1
+wb="$root/agy b"; newrepo "$wb"; handoff "$wb" b-task.md 'Status: active' 1
+wc="$root/agy-c"; newrepo "$wc"; handoff "$wc" c-task.md 'Status: active' 1
+ws() { printf '%s\n' "$@" | jq -R . | jq -cs .; }
+agy_only() { agy_has "$1" && ! agy_has "$2"; }
+
+run_agy "$(agy_start "$wa" "$(ws "$wb")")"
+check "agy cwd wins over a different workspace path" agy_only a-task.md b-task.md
+run_agy "$(agy_start "" "$(ws "$wb" "$wc")")"
+check "agy takes the first workspace path, not a later one" agy_only b-task.md c-task.md
+run_agy "$(jq -nc --arg p "$wb" '{hookEventName:"SessionStart",cwd:7,workspacePaths:[$p]}')"
+check "agy non-string cwd: falls back to the workspace path" agy_has b-task.md
+run_agy "$(agy_start "$plain" "$(ws "$wb")")"
+check "agy cwd outside a repository: falls back to the workspace path" agy_has b-task.md
+run_agy "$(agy_start / "$(ws "$wb")")"
+check "agy cwd /: falls back to the workspace path" agy_has b-task.md
+run_agy "$(agy_start "" "$(ws "$(python3 -c 'import pathlib,sys; print(pathlib.Path(sys.argv[1]).as_uri())' "$wb")")")"
+check "agy file:// workspace path, percent-encoded: read as a path" agy_has b-task.md
+we="$root/agy-nohandoffs"; mkdir -p "$we"; git -C "$we" init -q; printf 'docs/temp/\n' >"$we/.gitignore"
+run_agy "$(agy_start "$we" "$(ws "$wb")")"; we_silent=$(no_out && echo y)
+run_agy "$(agy_start "" "$(ws "$wb")")"
+check "agy cwd a repository without handoffs: silent, not another repository's" \
+  test "${we_silent:-n}:$(agy_has b-task.md && echo y)" = "y:y"
+
+# Trying two paths must not double the git time: with a git that takes 1 s a
+# call (inside the per-call limit), the seven calls would all finish and print a
+# listing after 7 s; the shared 6 s budget stops them first.
+open_a="$root/agy-open"; mkdir -p "$open_a"; git -C "$open_a" init -q
+mkdir -p "$root/shim-agy"
+printf '#!/bin/sh\nsleep 1 >/dev/null 2>&1\nexec "%s" "$@"\n' "$real_git" >"$root/shim-agy/git"
+chmod +x "$root/shim-agy/git"
+now() { python3 -c 'import time; print(time.time())'; }
+t0=$(now)
+out=$(PATH="$root/shim-agy:$PATH" python3 -I "$hook" --agy <<<"$(agy_start "$open_a" "$(ws "$wb")")" 2>/dev/null); rc=$?
+spent=$(python3 -c 'import sys; print(float(sys.argv[2]) - float(sys.argv[1]))' "$t0" "$(now)")
+in_budget() { no_out && python3 -c 'import sys; sys.exit(not 4 < float(sys.argv[1]) < 9)' "$spent"; }
+check "agy slow git over both paths: ends within the git budget" in_budget
 
 echo "--- sample listing (13 handoffs) ---"
 jq -r '.hookSpecificOutput.additionalContext' <<<"$listing_sample" 2>/dev/null

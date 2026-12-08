@@ -210,7 +210,11 @@ sandbox
 run
 had_notes=0; [ -f "$cfg/hooks/jarvis-session-notes.py" ] && had_notes=1
 HOME="$dir" bash "$repo/scripts/uninstall.sh" --remove >"$dir/uninst.out" 2>&1; rc=$?
-check "uninstall: installed session-notes before removal and removed both hooks cleanly" test "$had_notes" = 1 -a "$rc" = 0 && jq -e '."jarvis-guard" == null' "$h" >/dev/null && test ! -e "$cfg/hooks/jarvis-guard.py" -a ! -e "$cfg/hooks/jarvis-session-notes.py"
+uninstalled_both() {
+  test "$had_notes" = 1 -a "$rc" = 0 && jq -e '."jarvis-guard" == null' "$h" >/dev/null &&
+    test ! -e "$cfg/hooks/jarvis-guard.py" -a ! -e "$cfg/hooks/jarvis-session-notes.py"
+}
+check "uninstall: installed session-notes before removal and removed both hooks cleanly" uninstalled_both
 
 echo
 if [ "$fails" -gt 0 ]; then echo "$fails of $total failed"; exit 1; fi
