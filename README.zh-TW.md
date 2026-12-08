@@ -163,7 +163,7 @@ Codex。接下來是 guard 與 agent identity；[在新機器上設定](./docs/s
 | [History](./docs/history.md) | 想看某條規則背後的來歷與量測。 |
 | [Dispatch policy](./docs/dispatch/policy.md) | 要把工作交給另一個 model。 |
 | [Model routing](./docs/dispatch/model-routing.md) | 要選 subagent 的 model，或某家推出或下架了 model。 |
-| [Session notes](./docs/session-notes.md) | 想知道什麼時候該壓縮 session，或 session-notes Skill 和它的 hook 做什麼。 |
+| [Session notes](./docs/session-notes.md) | 想知道什麼時候該壓縮 session、session-notes Skill 和它的 hook 做什麼，或要留到之後的筆記該放哪裡（包括個人的教訓 vault）。 |
 | [Changelog](./CHANGELOG.md) | 想知道某個 release 改了什麼，以及在這台機器上要做什麼。 |
 
 設定指南有[英文](./docs/setup-new-machine.md)與繁體中文兩版；其餘文件只有英文，開頭附中文摘要。
