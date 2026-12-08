@@ -72,8 +72,8 @@ State or Open has finished.
 
 Tell the user the path, and suggest they run `/compact` now: only they can.
 
-Before the session's task ends, or when you write a handoff, move each
-"Learned" item to its home or drop it, and note which:
+Before the session's task ends, or when you write a handoff, propose a home
+for each "Learned" item, or drop it, and note which:
 [`~/.Jarvis/docs/session-notes.md`](../../../docs/session-notes.md#promoting-lessons).
 
 After a compaction, when you need a detail the summary lacks, read this file
