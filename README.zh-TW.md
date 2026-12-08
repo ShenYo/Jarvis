@@ -91,7 +91,8 @@ runner 或別人的筆電上沒有這個 repository 的副本。因此專案所�
 - **Session notes。** 壓縮之前，
   [`session-notes`](./.agents/skills/session-notes/SKILL.md) Skill 會把 session 的工作狀態
   存進每個 session 一個的檔案，兩個 Claude Code hook 則告訴 agent 什麼時候更新、什麼時候讀回來；
-  session 開始或 resume 時，同一個 hook 會列出該 repository 進行中與被標記的 task handoff
+  session 開始或 resume 時，同一個 hook 會列出該 repository 進行中與被標記的 task handoff；
+  agy 的新 session（resume 不會）也會拿到同一份清單
   （[Session notes](./docs/session-notes.md)）。
 
 待辦：
@@ -162,7 +163,7 @@ Codex。接下來是 guard 與 agent identity；[在新機器上設定](./docs/s
 | [History](./docs/history.md) | 想看某條規則背後的來歷與量測。 |
 | [Dispatch policy](./docs/dispatch/policy.md) | 要把工作交給另一個 model。 |
 | [Model routing](./docs/dispatch/model-routing.md) | 要選 subagent 的 model，或某家推出或下架了 model。 |
-| [Session notes](./docs/session-notes.md) | 想知道什麼時候該壓縮 session，或 session-notes Skill 和它的 hook 做什麼。 |
+| [Session notes](./docs/session-notes.md) | 想知道什麼時候該壓縮 session、session-notes Skill 和它的 hook 做什麼，或要留到之後的筆記該放哪裡（包括個人的教訓 vault）。 |
 | [Changelog](./CHANGELOG.md) | 想知道某個 release 改了什麼，以及在這台機器上要做什麼。 |
 
 設定指南有[英文](./docs/setup-new-machine.md)與繁體中文兩版；其餘文件只有英文，開頭附中文摘要。

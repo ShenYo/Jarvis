@@ -109,7 +109,8 @@ In place:
   [`session-notes`](./.agents/skills/session-notes/SKILL.md) Skill saves the
   session's working state to one file per session, and two Claude Code hooks
   tell the agent when to update it and when to read it back; at startup or
-  resume, the same hook lists the repository's active and flagged task handoffs
+  resume, the same hook lists the repository's active and flagged task handoffs,
+  and a new agy session (not a resumed one) gets the same list
   ([Session notes](./docs/session-notes.md)).
 
 Pending:
@@ -185,7 +186,7 @@ step in order, with a check after each.
 | [History](./docs/history.md) | You want the story and the measurements behind a rule. |
 | [Dispatch policy](./docs/dispatch/policy.md) | You are handing work to another model. |
 | [Model routing](./docs/dispatch/model-routing.md) | You are choosing a subagent's model, or a vendor shipped or retired one. |
-| [Session notes](./docs/session-notes.md) | You want to know when to compact a session, or what the session-notes Skill and its hooks do. |
+| [Session notes](./docs/session-notes.md) | You want to know when to compact a session, what the session-notes Skill and its hooks do, or where a note for later belongs (including the personal lesson vault). |
 | [Changelog](./CHANGELOG.md) | You want to know what changed in a release and what to do on this machine. |
 
 The setup guide comes in English and in [Traditional Chinese](./docs/setup-new-machine.zh-TW.md);

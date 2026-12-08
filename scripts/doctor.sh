@@ -99,7 +99,8 @@ for p in "$claude_home/claude-guard.applied.json" "$claude_home/agent-identity.a
          "$HOME/.claude/agent-identity.require.json" \
          "$claude_home/hooks/claude-guard.py" "$claude_home/hooks/jarvis-session-notes.py" \
          "$claude_home/hooks/jarvis-shell-syntax.py" \
-         "$HOME/.gemini/config/hooks/jarvis-guard.py"; do
+         "$HOME/.gemini/config/hooks/jarvis-guard.py" \
+         "$HOME/.gemini/config/hooks/jarvis-session-notes.py"; do
   { [ -e "$p" ] || [ -L "$p" ]; } && installed=1
 done
 [ -L "$HOME/.agents" ] && installed=1

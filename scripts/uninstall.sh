@@ -14,8 +14,9 @@
 #      "left" and the run exits 1
 #   1b agy guard ($HOME/.gemini/config): removes the "jarvis-guard" group from
 #      hooks.json (other groups such as herdr and orca-status stay), and removes
-#      hooks/jarvis-guard.py if byte-identical to this checkout's bash-guard.py
-#      and no hooks.json entry still names it
+#      hooks/jarvis-guard.py and hooks/jarvis-session-notes.py if byte-identical
+#      to this checkout's bash-guard.py and session-notes.py and no hooks.json
+#      entry still names them
 #   2  the bridge: ~/.claude/skills/<name>, ~/.claude/CLAUDE.md, under
 #      $CODEX_HOME (default ~/.codex) skills/<name> and AGENTS.md,
 #      ~/.gemini/config/AGENTS.md, then ~/.agents
@@ -246,10 +247,16 @@ done
 # --- 1b. agy guard ---------------------------------------------------------------
 agy_home="$HOME/.gemini/config"
 agy_hooks="$agy_home/hooks.json"
-agy_hook_dst="$agy_home/hooks/jarvis-guard.py"
+agy_hook_names=(jarvis-guard.py jarvis-session-notes.py)
+agy_hook_srcs=(bash-guard.py session-notes.py)
 real_agy_hooks=$(follow "$agy_hooks")
 echo ""
 echo "== agy guard ($agy_home) =="
+agy_present=()
+for i in "${!agy_hook_names[@]}"; do
+  p="$agy_home/hooks/${agy_hook_names[$i]}"
+  if [ -e "$p" ] || [ -L "$p" ]; then agy_present+=("$i"); fi
+done
 agy_stop=0 agy_cur='' agy_new='' agy_edit=0 agy_sum=''
 agy_backup="$real_agy_hooks.uninstall-backup"
 if [ -e "$real_agy_hooks" ]; then
@@ -288,17 +295,22 @@ if [ "$agy_stop" = 0 ]; then
     echo "no jarvis-guard entry in $real_agy_hooks"
   fi
 fi
-if [ "$agy_stop" = 0 ] && { [ -e "$agy_hook_dst" ] || [ -L "$agy_hook_dst" ]; }; then
-  if [ -n "$agy_new" ] && jq -e '[.. | strings | select(contains("hooks/jarvis-guard.py"))] | length > 0' <<<"$agy_new" >/dev/null 2>&1; then
-    left "$agy_hook_dst" "an entry in $real_agy_hooks still names it; removing it would break that entry"
-  elif [ -f "$agy_hook_dst" ] && [ ! -L "$agy_hook_dst" ] && cmp -s "$agy_hook_dst" "$here/.agents/claude-guard/bash-guard.py"; then
-    do_rm "$agy_hook_dst" "hook copied by apply-agy-guard.sh, identical to this checkout's bash-guard.py"
-  else
-    left "$agy_hook_dst" "not byte-identical to this checkout's bash-guard.py (edited, a link, or not copied by the installer); delete it by hand if you want it gone"
-  fi
-elif [ "$agy_stop" = 1 ]; then
+if [ "$agy_stop" = 0 ]; then
+  for i in ${agy_present[@]+"${agy_present[@]}"}; do
+    h="$agy_home/hooks/${agy_hook_names[$i]}"
+    if [ -n "$agy_new" ] && names_hook "$agy_new" "${agy_hook_names[$i]}"; then
+      left "$h" "an entry in $real_agy_hooks still names it; removing it would break that entry"
+    elif [ -f "$h" ] && [ ! -L "$h" ] && cmp -s "$h" "$here/.agents/claude-guard/${agy_hook_srcs[$i]}"; then
+      do_rm "$h" "hook copied by apply-agy-guard.sh, identical to this checkout's ${agy_hook_srcs[$i]}"
+    else
+      left "$h" "not byte-identical to this checkout's ${agy_hook_srcs[$i]} (edited, a link, or not copied by the installer); delete it by hand if you want it gone"
+    fi
+  done
+else
   [ ! -e "$real_agy_hooks" ] || left "$real_agy_hooks" "agy guard left whole, see PROBLEM above"
-  { [ ! -e "$agy_hook_dst" ] && [ ! -L "$agy_hook_dst" ]; } || left "$agy_hook_dst" "agy guard left whole, see PROBLEM above"
+  for i in ${agy_present[@]+"${agy_present[@]}"}; do
+    left "$agy_home/hooks/${agy_hook_names[$i]}" "agy guard left whole, see PROBLEM above"
+  done
 fi
 prev_b=''
 for b in "$agy_hooks.guard-backup" "$real_agy_hooks.guard-backup" "$agy_hooks.uninstall-backup" "$agy_backup"; do

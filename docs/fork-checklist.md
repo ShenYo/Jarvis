@@ -60,9 +60,9 @@ nothing can merge.
 ## 3. Review the marked sections of `.agents/AGENTS.md` and the model table
 
 [`.agents/AGENTS.md`](../.agents/AGENTS.md) is linked as `~/.claude/CLAUDE.md`,
-so a fork would otherwise load the owner's taste as its own rules. Four sections
+so a fork would otherwise load the owner's taste as its own rules. Five sections
 carry a one-line marker, and the model table in
-[`docs/dispatch/model-routing.md`](./dispatch/model-routing.md) a fifth. List
+[`docs/dispatch/model-routing.md`](./dispatch/model-routing.md) a sixth. List
 them:
 
 ```sh
@@ -72,7 +72,8 @@ grep -n '<!-- \(PERSONAL\|MIXED\):' ~/.Jarvis/.agents/AGENTS.md ~/.Jarvis/docs/d
 - `PERSONAL` is the owner's preference: reply language, the Traditional Chinese
   summary on documents, and the model table. Replace each with your own.
 - `MIXED` is a generic method written in the owner's style: the deletion
-  section and the Git pointer section. Keep what fits and review the rest.
+  section, the Git pointer section, and the note-routing section, whose vault
+  path is the owner's. Keep what fits and review the rest.
 
 Sections without a marker are generic. If you change a rule that
 [`docs/git.md`](./git.md) or a hook also states, change them together.
