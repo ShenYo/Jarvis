@@ -12,7 +12,7 @@ commit rules are in [`git-commit.md`](./git-commit.md).
 | Operation | Whose call |
 | --- | --- |
 | Reading history, diffs, PRs and CI | The agent's, whenever relevant |
-| Committing; pushing a non-default branch; opening a pull request | The agent's, under [the commit rules](./git-commit.md) |
+| Committing; pushing a non-default branch; opening a pull request | The agent's, under [the commit rules](./git-commit.md). A pull request opens as a draft ([review loop](../dispatch/review-loop.md#open-it-as-a-draft)). |
 | Merging, closing or reopening a pull request | A person's. They name the PR in their own message. |
 | Arming auto-merge (`gh pr merge <n> --auto`) | The agent's, but only where the base branch's rules require the code owner's approval: at least one approval, code-owner review, stale approvals dismissed on push, and last-push approval. The guard checks this at the moment of use, for a single `gh pr merge <n> --auto -R owner/repo` command ([Arming auto-merge](#arming-auto-merge)). The owner's Approve still decides the merge. |
 | Pushing directly to the default branch | A person's. `pre-push` refuses it. |
@@ -80,6 +80,10 @@ branch, and found all of:
 It refuses on any error, timeout, unreadable answer or missing piece. The refusal
 names what failed. Until the pull request that adds `.github/CODEOWNERS` has
 merged, `--auto` stays refused on a repository, which is the intended order.
+
+**It comes after the pull request is ready.** A draft cannot be merged, so an
+agent arms auto-merge only once it has marked its draft ready
+([review loop](../dispatch/review-loop.md#how-it-ends)).
 
 **The form is exact.** The accepted forms are the whole command, nothing around
 it:
