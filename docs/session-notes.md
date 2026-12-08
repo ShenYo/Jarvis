@@ -6,7 +6,7 @@
 >
 > 筆記只給同一個 session 在壓縮後讀，不是新 session 的入口；跨 session 的接手另寫以 task 命名的 handoff：每個 task 一個檔案（main worktree 的 `docs/temp/handoff/<task>.md`），每天一個 `## YYYY-MM-DD` section，標頭有 `Status`（`active` 或 `done`）、`Tracks`、`Worktree`；task 完成的 session 把它改成 `done`，刪檔要 owner 授權。複製所需內容而不連結筆記，決策與待辦則留在 GitHub issue 與 PR；repository 自己的 handoff 規則優先。
 >
-> 寫下要留到之後的事之前，先問「多久之後就不再成立？」：永遠成立的是規則；專案的長期教訓寫進該 repository 納入 Git 的 `docs/lessons.md`；關於 owner 的事寫 auto memory；到 task 結束為止的寫 handoff（決策與待辦放 issue 或 PR）；只在本 session 有用的寫 session notes。task 結束或寫 handoff 時，筆記裡的「Learned」逐條搬到它的家或丟掉。
+> 寫下要留到之後的事之前，先問「多久之後就不再成立？」：永遠成立的是規則；專案的長期教訓寫進該 repository 納入 Git 的 `docs/lessons.md`；關於 owner 的事寫 auto memory；到 task 結束為止的寫 handoff（決策與待辦放 issue 或 PR）；只在本 session 有用的寫 session notes。每件事只記一次，其他地方用連結；唯一例外是 handoff 從筆記複製內容。owner 的指示若超出本 session，當場提議寫進 memory 或規則；同一個錯第二次發生，提議寫成規則。task 結束或寫 handoff 時，筆記裡的「Learned」逐條搬到它的家或丟掉。
 >
 > Claude Code 的 `SessionStart` hook 在 session 開始或 resume 時列出該 repository 的 handoff：進行中的在前，`done`、`no status`、`stale`（超過 14 天）、`oversized`（最新 section 超過 8 KB，或檔案超過 1 MB 而不讀）的標記在後，最多 10 行。
 
@@ -75,7 +75,7 @@ table, so every runtime has it.
 | --- | --- |
 | Always, as a rule | The personal instructions, or a repository's `AGENTS.md` or docs |
 | Long-term, about a project: a gotcha, a fact verified the hard way, why the code is the way it is | The repository's [`docs/lessons.md`](#project-lessons), tracked in Git and read by every runtime |
-| Long-term, about the owner: a preference, why a personal rule exists | Auto memory |
+| Long-term, about the owner: a preference, why a personal rule exists | Auto memory; in a runtime without one, propose it to the owner for the personal instructions |
 | Until a task ends: task state, who is doing what, ids, pull request state | The task's [handoff](#notes-and-handoffs); its decisions and open items in its issue or pull request |
 | Only within this session, for after a compaction | Session notes |
 
@@ -88,7 +88,8 @@ An instruction from the owner that holds only for this session goes to the
 session notes. One that outlasts the session is proposed at once for memory or
 a rule, and the notes link to it. When the same mistake happens a second time,
 propose a rule for its home (the personal instructions, a repository's
-`AGENTS.md`, or a Skill we own) rather than only writing a memory.
+`AGENTS.md`, or a Skill we own) rather than only recording a lesson or a
+memory.
 
 ### Project lessons
 
