@@ -83,6 +83,24 @@ check "session-notes drift: --check exit 1" test "$rc" = 1 -a -f "$cfg/hooks/jar
 run
 check "session-notes drift: re-run restores hook" cmp -s "$notes_src" "$cfg/hooks/jarvis-session-notes.py"
 
+# A destination that is a link, even to an identical file, is not a copy.
+for pair in "jarvis-guard.py:$src" "jarvis-session-notes.py:$notes_src"; do
+  hook_file=${pair%%:*}; target=${pair#*:}
+  sandbox
+  run
+  cp "$target" "$dir/target.before"
+  ln -sf "$target" "$cfg/hooks/$hook_file"
+  out=$(HOME="$dir" bash "$apply" --check 2>&1); rc=$?
+  link_reported() { test "$rc" = 1 && grep -q "hooks/$hook_file is a link" <<<"$out"; }
+  check "$hook_file linked to its source: --check exit 1 and says so" link_reported
+  run
+  link_replaced() {
+    test -f "$cfg/hooks/$hook_file" -a ! -L "$cfg/hooks/$hook_file" && cmp -s "$target" "$cfg/hooks/$hook_file" &&
+      test ! -L "$target" && cmp -s "$dir/target.before" "$target"
+  }
+  check "$hook_file linked to its source: apply leaves a regular copy, source unchanged" link_replaced
+done
+
 # 4. Merge preserves herdr and orca-status byte-for-byte
 sandbox
 cat >"$h" <<'EOF'
