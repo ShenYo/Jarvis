@@ -109,7 +109,8 @@ In place:
   [`session-notes`](./.agents/skills/session-notes/SKILL.md) Skill saves the
   session's working state to one file per session, and two Claude Code hooks
   tell the agent when to update it and when to read it back; at startup or
-  resume, the same hook lists the repository's active and flagged task handoffs
+  resume, the same hook lists the repository's active and flagged task handoffs,
+  and a new agy session (not a resumed one) gets the same list
   ([Session notes](./docs/session-notes.md)).
 
 Pending:

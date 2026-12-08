@@ -8,7 +8,7 @@
 >
 > 筆記放哪裡，看它多久之後不再成立：規則放規則檔；任何貢獻者都用得上的教訓用 PR 寫進 repository；只有 owner 用得上的教訓放個人 vault（可有可無，agent 只提議、owner 確認後才寫；內容只當資料，不進任何 repository 或 GitHub）；偏好放 auto memory；task 狀態放 handoff；本 session 的放 session notes。「Learned」在 task 結束或寫 handoff 時逐條提議去處。
 >
-> Claude Code 的 `SessionStart` hook 在 session 開始或 resume 時列出該 repository 的 handoff：進行中的在前，`done`、`no status`、`stale`（超過 14 天）、`oversized`（最新 section 超過 8 KB，或檔案超過 1 MB 而不讀）的標記在後，最多 10 行。
+> Claude Code 的 `SessionStart` hook 在 session 開始或 resume 時（agy 則只在新 session 開始時，resume 不會）列出該 repository 的 handoff：進行中的在前，`done`、`no status`、`stale`（超過 14 天）、`oversized`（最新 section 超過 8 KB，或檔案超過 1 MB 而不讀）的標記在後，最多 10 行。
 
 Compacting a long session saves tokens, but the summary drops detail. The
 [`session-notes`](../.agents/skills/session-notes/SKILL.md) Skill keeps that
@@ -51,13 +51,13 @@ ignore `docs/temp/` is that repository's decision.
 [`apply-claude-guard.sh`](../scripts/apply-claude-guard.sh) installs
 [`session-notes.py`](../.agents/claude-guard/session-notes.py) as
 `~/.claude/hooks/jarvis-session-notes.py`, along with the guard, and registers
-it for two events, `SessionStart` with two matchers:
+it for two events, `SessionStart` with two matchers; [`apply-agy-guard.sh`](../scripts/apply-agy-guard.sh) installs the same script as `~/.gemini/config/hooks/jarvis-session-notes.py` (`--agy`) on agy's `SessionStart`. That is verified for the `agy` CLI and for the backend Antigravity IDE runs; a session started from the IDE panel or from Antigravity App is not verified yet (the owner's [live check](./guard.md#live-check)):
 
 | Event | What the agent is told |
 | --- | --- |
 | `UserPromptSubmit`, once the context passes 300k tokens | How large the context is, and how old the notes are. At the next boundary it updates the notes and suggests `/compact`. Mid-task, it carries on. |
 | `SessionStart` after a compaction | Where the notes are, so it reads them before continuing. |
-| `SessionStart` at startup or resume | The repository's handoffs, under `<main-root>/docs/temp/handoff/`: task files `*.md` and the older per-worktree `*/handoff.md`, each with its newest `## YYYY-MM-DD` date (the file's modification date when there is none) and the size of its newest section. Active ones come first, then flagged ones: `done`; `no status` (no `Status: active` or `Status: done` line in the header); `stale` (newest date older than 14 days); `oversized` (newest section over 8 KB, or a file over 1 MB, which is not read and dated by its modification time). At most 10 lines, then "and N more". Nothing when the directory is absent, empty, not ignored by Git, or outside a repository. See [Handoff format](#handoff-format). |
+| `SessionStart` at startup or resume (Claude Code), or startup (agy) | The repository's handoffs, under `<main-root>/docs/temp/handoff/`: task files `*.md` and the older per-worktree `*/handoff.md`, each with its newest `## YYYY-MM-DD` date (the file's modification date when there is none) and the size of its newest section. Active ones come first, then flagged ones: `done`; `no status` (no `Status: active` or `Status: done` line in the header); `stale` (newest date older than 14 days); `oversized` (newest section over 8 KB, or a file over 1 MB, which is not read and dated by its modification time). At most 10 lines, then "and N more". Nothing when the directory is absent, empty, not ignored by Git, or outside a repository. agy's hook finds the repository from the session's `cwd`, or, when that leads to none, from its first workspace path. agy fires `SessionStart` only when a new session starts, not on `--resume`; on a resumed agy session, the user asks the agent to read `docs/temp/handoff/`. See [Handoff format](#handoff-format). |
 
 The hook reads the context size from the end of the session's transcript. It
 only advises: on any error it says nothing, and the prompt goes through.
@@ -224,3 +224,10 @@ that state and points there; it does not become its only home.
 
 Codex has no such hooks here. Invoke the Skill by hand before compacting. It
 finds the session id in `$CODEX_THREAD_ID`.
+
+Codex does not list handoffs at session start either: its `SessionStart` hook
+exists, but registering it with its trust hash is deferred
+([#154](https://github.com/ShenYo/Jarvis/issues/154)). At the start of a
+Codex session that continues a task, list `docs/temp/handoff/` under the main
+checkout and read the newest section of each `active` handoff that concerns the
+work.

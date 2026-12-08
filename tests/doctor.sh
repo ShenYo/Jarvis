@@ -718,6 +718,14 @@ run agy-guard-drift
 expect "agy guard drifted: doctor reports PROBLEM agy-guard and exits 1" bash -c "
   [ $code = 1 ] && grep -Eq '^PROBLEM +agy-guard ' '$log'"
 
+HOME="$h" CODEX_HOME="$cx" bash "$repo/scripts/apply-agy-guard.sh" >>"$root/agy-guard-ok.setup" 2>&1
+if [ -f "$h/.gemini/config/hooks/jarvis-session-notes.py" ]; then
+  echo "# drift" >>"$h/.gemini/config/hooks/jarvis-session-notes.py"
+fi
+run agy-guard-notes-drift
+expect "agy session-notes drifted: doctor reports PROBLEM agy-guard and exits 1" bash -c "
+  [ $code = 1 ] && grep -Eq '^PROBLEM +agy-guard ' '$log' && grep -q 'jarvis-session-notes.py' '$log'"
+
 h="$root/agy-guard-partial"; cx="$h/.codex"
 mkdir -p "$h/.gemini/config"
 ln -s "$repo" "$h/.Jarvis"
@@ -725,6 +733,14 @@ HOME="$h" bash "$repo/scripts/apply-agy-guard.sh" >>"$root/agy-guard-partial.set
 run agy-guard-partial
 expect "agy-guard partial install: doctor recognizes it as installed (not 'not installed') and exits 1" bash -c "
   [ $code = 1 ] && ! grep -q 'Jarvis is not installed' '$log' && grep -Eq '^PROBLEM +bridge ' '$log'"
+
+h="$root/agy-notes-partial"; cx="$h/.codex"
+mkdir -p "$h/.gemini/config/hooks"
+ln -s "$repo" "$h/.Jarvis"
+: >"$h/.gemini/config/hooks/jarvis-session-notes.py"
+run agy-notes-partial
+expect "agy session-notes partial install: doctor recognizes it as installed (not 'not installed') and exits 1" bash -c "
+  [ $code = 1 ] && ! grep -q 'Jarvis is not installed' '$log' && grep -Eq '^PROBLEM +agy-guard ' '$log'"
 
 # --- identity-agy -------------------------------------------------------------
 fixture agy-id-nohome

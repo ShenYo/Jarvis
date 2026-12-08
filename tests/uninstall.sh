@@ -405,30 +405,72 @@ jq -S 'del(."jarvis-guard")' "$H/.gemini/config/hooks.json" >"$root/agy-others.b
 sbx bash "$repo/scripts/apply-agy-guard.sh" >>"$setup" 2>&1 || { echo "FAIL agy guard install"; exit 1; }
 mrun --dry-run
 { [ "$rc" = 0 ] && [ -f "$H/.gemini/config/hooks/jarvis-guard.py" ] &&
+  [ -f "$H/.gemini/config/hooks/jarvis-session-notes.py" ] &&
   jq -e '."jarvis-guard" != null' "$H/.gemini/config/hooks.json" >/dev/null &&
   logg "^would edit  $H/.gemini/config/hooks\.json" &&
-  logg "^would remove  $H/.gemini/config/hooks/jarvis-guard\.py"; } &&
-  ok "agy guard dry-run: reports would edit hooks.json and would remove jarvis-guard.py without changing them" || bad "agy guard dry-run" "$log"
+  logg "^would remove  $H/.gemini/config/hooks/jarvis-guard\.py" &&
+  logg "^would remove  $H/.gemini/config/hooks/jarvis-session-notes\.py"; } &&
+  ok "agy guard dry-run: reports would edit hooks.json and would remove both agy hooks without changing them" || bad "agy guard dry-run" "$log"
 mrun --remove
 jq -S 'del(."jarvis-guard")' "$H/.gemini/config/hooks.json" >"$root/agy-others.after"
 { [ "$rc" = 0 ] && [ ! -e "$H/.gemini/config/hooks/jarvis-guard.py" ] &&
+  [ ! -e "$H/.gemini/config/hooks/jarvis-session-notes.py" ] &&
   jq -e '."jarvis-guard" == null' "$H/.gemini/config/hooks.json" >/dev/null &&
   cmp -s "$root/agy-others.before" "$root/agy-others.after" &&
   logg "^edited   $H/.gemini/config/hooks\.json" &&
   logg "^removed  $H/.gemini/config/hooks/jarvis-guard\.py" &&
+  logg "^removed  $H/.gemini/config/hooks/jarvis-session-notes\.py" &&
   logg "^left     $H/.gemini/config/hooks\.json\.guard-backup" &&
   logg "^left     $H/.gemini/config/hooks\.json\.uninstall-backup"; } &&
-  ok "agy guard remove: takes out jarvis-guard and jarvis-guard.py, keeps herdr/orca-status byte-for-byte and backups" || bad "agy guard remove" "$log"
+  ok "agy guard remove: takes out jarvis-guard and both agy hooks, keeps herdr/orca-status byte-for-byte and backups" || bad "agy guard remove" "$log"
 
 mini agy-guard-edited
 mkdir -p "$H/.gemini/config"
 sbx bash "$repo/scripts/apply-agy-guard.sh" >>"$setup" 2>&1
+had_notes=0; [ -f "$H/.gemini/config/hooks/jarvis-session-notes.py" ] && had_notes=1
 echo "# edited" >>"$H/.gemini/config/hooks/jarvis-guard.py"
 mrun --remove
-{ [ "$rc" = 0 ] && [ -f "$H/.gemini/config/hooks/jarvis-guard.py" ] &&
+{ [ "$rc" = 0 ] && [ "$had_notes" = 1 ] && [ -f "$H/.gemini/config/hooks/jarvis-guard.py" ] &&
+  [ ! -e "$H/.gemini/config/hooks/jarvis-session-notes.py" ] &&
   jq -e '."jarvis-guard" == null' "$H/.gemini/config/hooks.json" >/dev/null &&
-  logg "^left     $H/.gemini/config/hooks/jarvis-guard\.py  (not byte-identical"; } &&
-  ok "agy guard edited hook: reported as left and kept" || bad "agy guard edited hook" "$log"
+  logg "^left     $H/.gemini/config/hooks/jarvis-guard\.py  (not byte-identical" &&
+  logg "^removed  $H/.gemini/config/hooks/jarvis-session-notes\.py"; } &&
+  ok "agy guard edited hook: edited guard left, unmodified session-notes removed" || bad "agy guard edited hook" "$log"
+
+# jarvis-session-notes.py goes through the same per-file checks as the guard hook.
+agy_mini() { # <name>: the mini sandbox plus the agy guard; sets AG, AN and AH
+  mini "$1"; mkdir -p "$H/.gemini/config"
+  sbx bash "$repo/scripts/apply-agy-guard.sh" >>"$root/$1.setup" 2>&1 || echo "FAIL $1: agy guard"
+  AH="$H/.gemini/config/hooks.json"; AG="$H/.gemini/config/hooks/jarvis-guard.py"
+  AN="$H/.gemini/config/hooks/jarvis-session-notes.py"
+}
+
+agy_mini agy-notes-named
+jq '.mine = {SessionStart: [{type: "command", command: "python3 $HOME/.gemini/config/hooks/jarvis-session-notes.py"}]}' \
+  "$AH" >"$AH.new" && mv "$AH.new" "$AH"
+mrun --remove
+{ [ "$rc" = 0 ] && [ -f "$AN" ] && [ ! -e "$AG" ] && jq -e '.mine != null' "$AH" >/dev/null &&
+  logg "^left     $AN  (an entry in" && logg "^removed  $AG"; } &&
+  ok "agy session-notes still named by another group: left, guard hook removed" || bad "agy session-notes still named" "$log"
+
+agy_mini agy-notes-link
+mv "$AN" "$H/notes-copy.py"; ln -s "$H/notes-copy.py" "$AN"
+mrun --remove
+{ [ "$rc" = 0 ] && [ -L "$AN" ] && [ -f "$H/notes-copy.py" ] && logg "^left     $AN  (not byte-identical"; } &&
+  ok "agy session-notes a link to an identical file: left" || bad "agy session-notes link" "$log"
+
+agy_mini agy-notes-dangling
+mv "$AN" "$H/notes-copy.py"; ln -s "$H/nowhere.py" "$AN"
+mrun --remove
+{ [ "$rc" = 0 ] && [ -L "$AN" ] && logg "^left     $AN  (not byte-identical"; } &&
+  ok "agy session-notes a dangling link: reported as left" || bad "agy session-notes dangling link" "$log"
+
+agy_mini agy-notes-whole
+echo 'not json' >"$AH"
+mrun --remove
+{ [ "$rc" = 1 ] && [ -f "$AN" ] && [ -f "$AG" ] &&
+  logg "^left     $AG  (agy guard left whole" && logg "^left     $AN  (agy guard left whole"; } &&
+  ok "agy guard left whole: both hooks kept and reported" || bad "agy guard left whole" "$log"
 
 # --- agy agent identity (--unapply --agy) ------------------------------------
 mini agy-id-applied

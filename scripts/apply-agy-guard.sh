@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
-# Install the personal guard as a user-level agy PreToolUse hook.
+# Install the personal guard and session-notes hooks as user-level agy hooks.
 #
-# Both agy CLI and Antigravity IDE share ~/.gemini/config/hooks.json. The hook
-# is .agents/claude-guard/bash-guard.py run with --agy, installed as
-# ~/.gemini/config/hooks/jarvis-guard.py, and its top-level named group
-# "jarvis-guard" is merged into ~/.gemini/config/hooks.json. The guard is
-# copied, never linked, so a session keeps it on a machine where this
-# repository is absent or broken.
+# Both agy CLI and Antigravity IDE share ~/.gemini/config/hooks.json.
+# .agents/claude-guard/bash-guard.py (run with --agy) is installed as
+# ~/.gemini/config/hooks/jarvis-guard.py for PreToolUse, and
+# .agents/claude-guard/session-notes.py (run with --agy) is installed as
+# ~/.gemini/config/hooks/jarvis-session-notes.py for SessionStart; both live
+# inside the top-level named group "jarvis-guard" merged into
+# ~/.gemini/config/hooks.json. Both hooks are copied, never linked, so a session
+# keeps them on a machine where this repository is absent or broken.
 #
 # hooks.json belongs to the person and to other tools (herdr and orca-status
 # keep top-level groups there). Every top-level key other than "jarvis-guard"
@@ -17,7 +19,7 @@
 #
 # Usage: apply-agy-guard.sh [--check]
 #   (none)   install or update the guard
-#   --check  change nothing; exit 0 when the hook and hooks.json already carry
+#   --check  change nothing; exit 0 when the hooks and hooks.json already carry
 #            the guard, 1 when applying would change something, 2 on error.
 set -euo pipefail
 
@@ -39,9 +41,11 @@ command -v jq >/dev/null || die "jq is required"
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 agy_home="$HOME/.gemini/config"
 hooks_json="$agy_home/hooks.json"
-hook_src="$here/.agents/claude-guard/bash-guard.py"
-hook_dst="$agy_home/hooks/jarvis-guard.py"
-[ -f "$hook_src" ] || die "$hook_src is missing"
+hook_srcs=("$here/.agents/claude-guard/bash-guard.py" "$here/.agents/claude-guard/session-notes.py")
+hook_dsts=("$agy_home/hooks/jarvis-guard.py" "$agy_home/hooks/jarvis-session-notes.py")
+for src in "${hook_srcs[@]}"; do
+  [ -f "$src" ] || die "$src is missing"
+done
 
 # Write through links, to the end of the chain, so a file kept by a dotfiles
 # manager stays where that manager put it.
@@ -74,39 +78,54 @@ fi
 # own budget is 6 s (see DEADLINE in bash-guard.py), and an 8 s watchdog
 # emits deny before agy's timeout (agy also fails closed on error or timeout).
 cmd='/bin/sh -c '\''py=/usr/bin/python3; [ -x "$py" ] || py=python3; exec "$py" -I "$HOME/.gemini/config/hooks/jarvis-guard.py" --agy'\'''
-group=$(jq -n --arg c "$cmd" '{PreToolUse: [{matcher: "run_command", hooks: [{type: "command", command: $c, timeout: 10}]}]}')
+notes_cmd='/bin/sh -c '\''f="$HOME/.gemini/config/hooks/jarvis-session-notes.py"; [ -f "$f" ] || exit 0; py=/usr/bin/python3; [ -x "$py" ] || py=python3; exec "$py" -I "$f" --agy'\'''
+group=$(jq -n --arg c "$cmd" --arg n "$notes_cmd" '{
+  PreToolUse: [{matcher: "run_command", hooks: [{type: "command", command: $c, timeout: 10}]}],
+  SessionStart: [{type: "command", command: $n, timeout: 10}]
+}')
 
 merged=$(jq --argjson g "$group" '.["jarvis-guard"] = $g' <<<"$current")
 
 same=0
 [ "$(jq -S . <<<"$current")" = "$(jq -S . <<<"$merged")" ] && same=1
-hook_same=0
-cmp -s "$hook_src" "$hook_dst" && hook_same=1
+stale_hooks=()
+for i in "${!hook_srcs[@]}"; do
+  # A link is never current, even to an identical file: cmp follows it, and the
+  # hook would be gone when its target moves.
+  { [ ! -L "${hook_dsts[$i]}" ] && cmp -s "${hook_srcs[$i]}" "${hook_dsts[$i]}"; } || stale_hooks+=("$i")
+done
 
 if [ "$check" = 1 ]; then
   bad=0
-  if [ "$same" = 1 ] && [ "$hook_same" = 1 ]; then
-    echo "apply-agy-guard: $hooks_json and $hook_dst already carry the guard"
+  if [ "$same" = 1 ] && [ "${#stale_hooks[@]}" = 0 ]; then
+    echo "apply-agy-guard: $hooks_json and the hooks in $agy_home/hooks already carry the guard"
   else
     bad=1
     if [ "$same" = 0 ]; then
       echo "apply-agy-guard: $hooks_json differs from the guard:"
       diff <(jq -S . <<<"$current") <(jq -S . <<<"$merged") || true
     fi
-    [ "$hook_same" = 1 ] || echo "apply-agy-guard: $hook_dst differs from $hook_src"
+    for i in ${stale_hooks[@]+"${stale_hooks[@]}"}; do
+      if [ -L "${hook_dsts[$i]}" ]; then
+        echo "apply-agy-guard: ${hook_dsts[$i]} is a link, not a copy of ${hook_srcs[$i]}"
+      else
+        echo "apply-agy-guard: ${hook_dsts[$i]} differs from ${hook_srcs[$i]}"
+      fi
+    done
   fi
   exit "$bad"
 fi
 
-# The hook goes in before the entry that names it (agy fails closed, so an
-# entry whose file is missing would block every run_command).
-if [ "$hook_same" = 0 ]; then
-  mkdir -p "$(dirname "$hook_dst")"
-  tmp=$(mktemp "$hook_dst.XXXXXX")
-  cp "$hook_src" "$tmp"
-  mv "$tmp" "$hook_dst"
-  echo "apply-agy-guard: wrote $hook_dst"
-fi
+# The hooks go in before the entry that names them (agy fails closed on PreToolUse,
+# so a missing jarvis-guard.py would block every run_command).
+for i in ${stale_hooks[@]+"${stale_hooks[@]}"}; do
+  dst=${hook_dsts[$i]}
+  mkdir -p "$(dirname "$dst")"
+  tmp=$(mktemp "$dst.XXXXXX")
+  cp "${hook_srcs[$i]}" "$tmp"
+  mv "$tmp" "$dst"
+  echo "apply-agy-guard: wrote $dst"
+done
 
 if [ "$same" = 1 ]; then
   echo "apply-agy-guard: $hooks_json already carries the guard"
@@ -122,7 +141,7 @@ else
   if [ -e "$hooks_json" ]; then now=$(cksum <"$hooks_json"); else now=absent; fi
   if [ "$now" != "$read_sum" ]; then
     rm -f "$tmp"
-    die "$hooks_json changed while this ran, so it was not written (the hook file $hook_dst already was); run it again"
+    die "$hooks_json changed while this ran, so it was not written (the hook copies in $agy_home/hooks already were); run it again"
   fi
   if [ -e "$hooks_json" ]; then cp -p "$hooks_json" "$hooks_json.guard-backup"; fi
   mv "$tmp" "$hooks_json"
