@@ -62,7 +62,7 @@ nothing can merge.
 [`.agents/AGENTS.md`](../.agents/AGENTS.md) is linked as `~/.claude/CLAUDE.md`,
 so a fork would otherwise load the owner's taste as its own rules. Five sections
 carry a one-line marker, and the model table in
-[`docs/dispatch/model-routing.md`](./dispatch/model-routing.md) a fifth. List
+[`docs/dispatch/model-routing.md`](./dispatch/model-routing.md) a sixth. List
 them:
 
 ```sh
