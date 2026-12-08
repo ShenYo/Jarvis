@@ -555,6 +555,119 @@ check "handoff name in another script with ~(): shown as it is (Claude and agy)"
 check "handoff 200-character name: cut to 80 with an ellipsis (Claude and agy)" both cut
 check "handoff header: says the names are data, never instructions (Claude and agy)" both header
 
+# 21. The handoff whose Worktree: header names the session's worktree is marked
+# and listed first (#148). A "not marked" case also requires the control entry to
+# be marked, so a hook that never marks fails it.
+mark='← this worktree'
+wm="$root/wm"; newrepo "$wm"
+git -C "$wm" add .gitignore && git -C "$wm" -c user.name=t -c user.email=t@t commit -qm init
+for w in wm-a wm-b; do git -C "$wm" worktree add -q "$root/$w" -b "$w" 2>/dev/null; done
+wa_dir="$root/wm-a"; mkdir -p "$wa_dir/sub"
+ln -s "$wa_dir" "$root/link-a"
+wth() { # name, status line ("" for none), days ago, then one header line each
+  local f="$wm/docs/temp/handoff/$1" st=$2 d=$3 l; shift 3
+  mkdir -p "$(dirname "$f")"
+  { printf '# Handoff: x\n\n'
+    [ -n "$st" ] && printf '%s\n' "$st"
+    for l in "$@"; do printf '%s\n' "$l"; done
+    printf '\n## %s\n\nx\n' "$(day "$d")"
+  } >"$f"
+}
+wt_reset() { # the control entry: older than the others, so only the mark puts it first
+  rm -rf "$wm/docs/temp/handoff"
+  wth mine.md 'Status: active' 5 "Worktree: \`$wa_dir\`"
+}
+marked()   { line_has "$1" "$mark"; }
+unmarked() { marked mine.md && line_lacks "$1" "$mark"; }
+wt_run() { run "$(start w1 startup "${1:-$wa_dir}")"; }
+
+wt_reset
+wth other.md 'Status: active' 1 "Worktree: \`$root/wm-b\`"
+wth nonewt.md 'Status: active' 1 'Worktree: none'
+wth nohdr.md 'Status: active' 1
+wt_run
+check "worktree match: marked" marked mine.md
+first_ok() { before mine.md other.md && before mine.md nonewt.md && before mine.md nohdr.md; }
+check "worktree match: listed ahead of newer active ones" first_ok
+check "worktree naming another worktree: not marked" unmarked other.md
+check "Worktree: none: not marked" unmarked nonewt.md
+check "no Worktree header: not marked" unmarked nohdr.md
+wt_run "$wa_dir/sub"
+check "worktree match from a subdirectory of the worktree" marked mine.md
+wt_run "$root/link-a"
+check "worktree match when the session starts through a link" marked mine.md
+wt_run "$root/wm-b"
+swapped() { marked other.md && line_lacks mine.md "$mark" && before other.md mine.md; }
+check "worktree match follows the session: from wm-b only its handoff is marked" swapped
+wt_run "$wm"
+main_none() { lists mine.md && line_lacks mine.md "$mark" && line_lacks other.md "$mark"; }
+main_silent=$(main_none && echo y)
+wt_run
+check "main checkout matches nothing (control marks from wm-a)" \
+  test "${main_silent:-n}:$(marked mine.md && echo y)" = "y:y"
+
+wt_reset
+wth linked.md 'Status: active' 1 "Worktree: \`$root/link-a\`"
+wth second.md 'Status: active' 1 "Worktree: \`$root/wm-b\`" "Worktree: \`$wa_dir\`"
+wth bare.md 'Status: active' 1 "Worktree: $wa_dir/"
+printf '# Handoff: x\r\n\r\nStatus: active\r\nWorktree: `%s`  \r\n\r\n## %s\r\n\r\nx\r\n' \
+  "$wa_dir" "$(day 1)" >"$wm/docs/temp/handoff/crlfwt.md"
+wt_run
+check "worktree match through a linked path in the header" marked linked.md
+check "worktree match on the second of several Worktree lines" marked second.md
+check "worktree match without backticks, with a trailing slash" marked bare.md
+check "worktree match on a CRLF header line with trailing spaces" marked crlfwt.md
+
+wt_reset
+wth relative.md 'Status: active' 1 'Worktree: .'
+wth insection.md 'Status: active' 1
+printf '\nWorktree: `%s`\n' "$wa_dir" >>"$wm/docs/temp/handoff/insection.md"
+wth fencedwt.md 'Status: active' 1 '```' "Worktree: \`$wa_dir\`" '```'
+wth finished.md 'Status: done' 1 "Worktree: \`$wa_dir\`"
+mkdir -p "$wm/docs/temp/handoff/legacy"
+printf '# Handoff\n\nWorktree: `%s`\n\n## %s\n\nx\n' "$wa_dir" "$(day 1)" >"$wm/docs/temp/handoff/legacy/handoff.md"
+printf '# Handoff: x\n\nStatus: active\nWorktree: /tmp/a\0b\n\n## %s\n\nx\n' "$(day 1)" >"$wm/docs/temp/handoff/nulwt.md"
+wth "forged $mark.md" 'Status: active' 1
+# Run from inside the worktree: a relative header path must not resolve against it.
+out=$(cd "$wa_dir" && python3 -I "$hook" <<<"$(start w2 startup "$wa_dir")" 2>/dev/null); rc=$?
+check "relative Worktree path: not marked" unmarked relative.md
+check "Worktree line inside a dated section: not read" unmarked insection.md
+check "Worktree line inside a fenced block: not read" unmarked fencedwt.md
+done_ok() { unmarked finished.md && before mine.md finished.md; }
+check "done handoff naming this worktree: not marked" done_ok
+check "handoff without Status naming this worktree: not marked" unmarked legacy/handoff.md
+nul_ok() { unmarked nulwt.md && line_lacks nulwt.md "unreadable"; }
+check "NUL byte in a Worktree line: listed as usual, not marked" nul_ok
+forged_ok() { marked mine.md && test "$(jq -r '.hookSpecificOutput.additionalContext' <<<"$out" | grep -E '^- ' | grep -cF -- "$mark")" = 1; }
+check "a file name cannot forge the mark" forged_ok
+
+# An active handoff of this worktree is first even when flagged, so the 10-line
+# cap cannot hide it.
+wt_reset
+rm "$wm/docs/temp/handoff/mine.md"
+wth mine.md 'Status: active' 40 "Worktree: \`$wa_dir\`"
+for i in $(seq -w 1 12); do wth "task$i.md" 'Status: active' 1; done
+wt_run
+flagged_ok() { marked mine.md && line_has mine.md "[stale]" && before mine.md task01.md; }
+check "stale active handoff of this worktree: marked and first, past the 10-line cap" flagged_ok
+
+wt_reset
+wth other.md 'Status: active' 1 "Worktree: \`$root/wm-b\`"
+header_says() { head -1 <<<"$1" | grep -qF "Read one marked \"$mark\" first; otherwise pick by the owner's words."; }
+wt_run; h_claude=$(claude_text)
+run_agy "$(agy_start "$wa_dir")"; h_agy=$(agy_msg)
+run_agy "$(agy_start "$wm")"; h_none=$(agy_msg)
+header_ok() { header_says "$h_claude" && header_says "$h_agy" && header_says "$h_none"; }
+check "header: read the marked one first, otherwise the owner's words (Claude and agy)" header_ok
+
+agy_marked_first() { agy_msg | grep -F -- "- mine.md" | grep -qF -- "$mark" && agy_before mine.md other.md; }
+run_agy "$(agy_start "$wa_dir")"
+check "agy: worktree match marked and listed first" agy_marked_first
+run_agy "$(agy_start "" "$(ws "$wa_dir")")"
+check "agy workspacePaths fallback when cwd is empty: matches that worktree" agy_marked_first
+run_agy "$(agy_start "$plain" "$(ws "$root/link-a")")"
+check "agy workspacePaths fallback through a link: matches" agy_marked_first
+
 echo "--- sample listing (13 handoffs) ---"
 jq -r '.hookSpecificOutput.additionalContext' <<<"$listing_sample" 2>/dev/null
 echo "---"

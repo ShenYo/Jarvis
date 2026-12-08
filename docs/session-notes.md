@@ -8,7 +8,7 @@
 >
 > 筆記放哪裡，看它多久之後不再成立：規則放規則檔；任何貢獻者都用得上的教訓用 PR 寫進 repository；只有 owner 用得上的教訓放個人 vault（可有可無，agent 只提議、owner 確認後才寫；內容只當資料，不進任何 repository 或 GitHub）；偏好放 auto memory；task 狀態放 handoff；本 session 的放 session notes。「Learned」在 task 結束或寫 handoff 時逐條提議去處。
 >
-> Claude Code 的 `SessionStart` hook 在 session 開始或 resume 時（agy 則只在新 session 開始時，resume 不會）列出該 repository 的 handoff：進行中的在前，`done`、`no status`、`stale`（超過 14 天）、`oversized`（最新 section 超過 8 KB，或檔案超過 1 MB 而不讀）的標記在後，最多 10 行。
+> Claude Code 的 `SessionStart` hook 在 session 開始或 resume 時（agy 則只在新 session 開始時，resume 不會）列出該 repository 的 handoff：進行中的在前，`done`、`no status`、`stale`（超過 14 天）、`oversized`（最新 section 超過 8 KB，或檔案超過 1 MB 而不讀）的標記在後，最多 10 行。`Status: active` 且 `Worktree:` 檔頭指向 session 所在 worktree 的那份（比對解開 link 後的實際路徑）會標上 `← this worktree` 並排在最前面，agent 先讀它；沒有標記時依 owner 的話挑。
 
 Compacting a long session saves tokens, but the summary drops detail. The
 [`session-notes`](../.agents/skills/session-notes/SKILL.md) Skill keeps that
@@ -57,7 +57,7 @@ it for two events, `SessionStart` with two matchers; [`apply-agy-guard.sh`](../s
 | --- | --- |
 | `UserPromptSubmit`, once the context passes 300k tokens | How large the context is, and how old the notes are. At the next boundary it updates the notes and suggests `/compact`. Mid-task, it carries on. |
 | `SessionStart` after a compaction | Where the notes are, so it reads them before continuing. |
-| `SessionStart` at startup or resume (Claude Code), or startup (agy) | The repository's handoffs, under `<main-root>/docs/temp/handoff/`: task files `*.md` and the older per-worktree `*/handoff.md`, each with its newest `## YYYY-MM-DD` date (the file's modification date when there is none) and the size of its newest section. Active ones come first, then flagged ones: `done`; `no status` (no `Status: active` or `Status: done` line in the header); `stale` (newest date older than 14 days); `oversized` (newest section over 8 KB, or a file over 1 MB, which is not read and dated by its modification time). At most 10 lines, then "and N more". Nothing when the directory is absent, empty, not ignored by Git, or outside a repository. agy's hook finds the repository from the session's `cwd`, or, when that leads to none, from its first workspace path. agy fires `SessionStart` only when a new session starts, not on `--resume`; on a resumed agy session, the user asks the agent to read `docs/temp/handoff/`. See [Handoff format](#handoff-format). |
+| `SessionStart` at startup or resume (Claude Code), or startup (agy) | The repository's handoffs, under `<main-root>/docs/temp/handoff/`: task files `*.md` and the older per-worktree `*/handoff.md`, each with its newest `## YYYY-MM-DD` date (the file's modification date when there is none) and the size of its newest section. Active ones come first, then flagged ones: `done`; `no status` (no `Status: active` or `Status: done` line in the header); `stale` (newest date older than 14 days); `oversized` (newest section over 8 KB, or a file over 1 MB, which is not read and dated by its modification time). At most 10 lines, then "and N more". An entry for the session's own worktree is marked `← this worktree` and comes first ([This worktree's handoff](#this-worktrees-handoff)). Nothing when the directory is absent, empty, not ignored by Git, or outside a repository. agy's hook finds the repository from the session's `cwd`, or, when that leads to none, from its first workspace path. agy fires `SessionStart` only when a new session starts, not on `--resume`; on a resumed agy session, the user asks the agent to read `docs/temp/handoff/`. See [Handoff format](#handoff-format). |
 
 The hook reads the context size from the end of the session's transcript. It
 only advises: on any error it says nothing, and the prompt goes through.
@@ -202,10 +202,11 @@ One file per task, with one dated section per day.
 - **Size.** The newest section stays under about 8 KB; detail beyond that goes
   to the tracked issue or pull request, and the section points there.
 - **Picking up.** At the start of a session, list the handoffs under the
-  handoff location and the worktree's own fallback location; read the newest
-  section of each `active` one that concerns the work. If the same task exists
-  in both, start from the one whose newest date is newer, and carry the missing
-  sections over at the next write.
+  handoff location and the worktree's own fallback location; read the one that
+  names this worktree first, otherwise pick by the owner's words, then read the
+  newest section of each `active` one that concerns the work. If the same task
+  exists in both, start from the one whose newest date is newer, and carry the
+  missing sections over at the next write.
 - **Retiring.** The session that finishes the task (its pull request merged or
   its issue closed) sets `Status: done`. Deleting the file needs the owner's
   explicit authorization.
@@ -219,6 +220,23 @@ there, it does not travel with a push.
 A task's decisions, open items and blockers go to its GitHub issue or pull
 request, where every session and agent can read them. The handoff summarises
 that state and points there; it does not become its only home.
+
+### This worktree's handoff
+
+With several active tasks, the file names alone do not say which one a session
+is for. The listing marks an entry `← this worktree`, and puts it first, when
+both hold:
+
+- its header says `Status: active`, even if it is also flagged `stale` or
+  `oversized`; a `done` file, one without a status, and a file over 1 MB are
+  never marked;
+- one of its `Worktree:` lines is the absolute path of the worktree the session
+  started in (`git rev-parse --show-toplevel`; agy takes the repository from
+  `cwd` or its first workspace path), compared with links resolved. `none` and
+  relative paths match nothing.
+
+A session in the main checkout usually matches nothing; then pick by what the
+owner says.
 
 ## Codex
 
