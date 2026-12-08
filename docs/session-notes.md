@@ -6,6 +6,8 @@
 >
 > 筆記只給同一個 session 在壓縮後讀，不是新 session 的入口；跨 session 的接手另寫以 task 命名的 handoff：每個 task 一個檔案（main worktree 的 `docs/temp/handoff/<task>.md`），每天一個 `## YYYY-MM-DD` section，標頭有 `Status`（`active` 或 `done`）、`Tracks`、`Worktree`；task 完成的 session 把它改成 `done`，刪檔要 owner 授權。複製所需內容而不連結筆記，決策與待辦則留在 GitHub issue 與 PR；repository 自己的 handoff 規則優先。
 >
+> 寫下要留到之後的事之前，先問「多久之後就不再成立？」：永遠成立的是規則；專案的長期教訓寫進該 repository 納入 Git 的 `docs/lessons.md`；關於 owner 的事寫 auto memory；到 task 結束為止的寫 handoff（決策與待辦放 issue 或 PR）；只在本 session 有用的寫 session notes。task 結束或寫 handoff 時，筆記裡的「Learned」逐條搬到它的家或丟掉。
+>
 > Claude Code 的 `SessionStart` hook 在 session 開始或 resume 時列出該 repository 的 handoff：進行中的在前，`done`、`no status`、`stale`（超過 14 天）、`oversized`（最新 section 超過 8 KB，或檔案超過 1 MB 而不讀）的標記在後，最多 10 行。
 
 Compacting a long session saves tokens, but the summary drops detail. The
@@ -13,6 +15,9 @@ Compacting a long session saves tokens, but the summary drops detail. The
 detail in one file per session, and a Claude Code hook, registered for two
 events, tells the agent when to update it and when to read it back. At startup
 or resume, the same hook lists the repository's task handoffs.
+
+The notes are one of several places an agent writes things down;
+[Where a note goes](#where-a-note-goes) says which one to use.
 
 ## Why compact at a boundary
 
@@ -59,6 +64,52 @@ only advises: on any error it says nothing, and the prompt goes through.
 
 Only the owner can run `/compact`. Auto-compact does not run the Skill; it fires
 near the auto-compact window, long after the hint.
+
+## Where a note goes
+
+Before writing something down for later, ask how long it stays true. The
+[personal instructions](../.agents/AGENTS.md) carry the short form of this
+table, so every runtime has it.
+
+| Stays true | Home |
+| --- | --- |
+| Always, as a rule | The personal instructions, or a repository's `AGENTS.md` or docs |
+| Long-term, about a project: a gotcha, a fact verified the hard way, why the code is the way it is | The repository's [`docs/lessons.md`](#project-lessons), tracked in Git and read by every runtime |
+| Long-term, about the owner: a preference, why a personal rule exists | Auto memory |
+| Until a task ends: task state, who is doing what, ids, pull request state | The task's [handoff](#notes-and-handoffs); its decisions and open items in its issue or pull request |
+| Only within this session, for after a compaction | Session notes |
+
+Each thing has one home as its source; elsewhere, link to it. The exception is
+a handoff, which copies what it needs from the session notes, because the notes
+do not outlive their session. Project lessons stay out of auto memory: agy
+cannot read Claude Code's.
+
+An instruction from the owner that holds only for this session goes to the
+session notes. One that outlasts the session is proposed at once for memory or
+a rule, and the notes link to it. When the same mistake happens a second time,
+propose a rule for its home (the personal instructions, a repository's
+`AGENTS.md`, or a Skill we own) rather than only writing a memory.
+
+### Project lessons
+
+A repository's `docs/lessons.md` holds what its work has taught:
+
+- One `## <short title>` entry per lesson: what happens, why, what to do
+  instead, its evidence (an issue, a pull request, or the command that showed
+  it) and the date.
+- It is created with the repository's first lesson, never empty in advance.
+- It changes through the repository's normal commits and pull requests.
+- Read it when stuck, or before changing what an entry names. It is never
+  imported into every turn.
+- A lesson hit a second time is proposed as a rule for the repository's
+  `AGENTS.md`, and its entry then links to the rule.
+
+### Promoting lessons
+
+When a task ends or a handoff is written, take each "Learned" item in the
+session notes to its home, or drop it: the repository's `docs/lessons.md`
+first; otherwise an issue, a proposed rule, or, if it concerns the owner, auto
+memory. The notes say which.
 
 ## Notes and handoffs
 
@@ -142,10 +193,9 @@ One file per task, with one dated section per day.
 The file is not in Git: a handoff for another clone or another machine is sent
 there, it does not travel with a push.
 
-Durable state, meaning decisions, open items and blockers, goes to GitHub
-issues and pull requests, where every session and agent can read it. The
-handoff summarises that state and points there; it does not become its only
-home.
+A task's decisions, open items and blockers go to its GitHub issue or pull
+request, where every session and agent can read them. The handoff summarises
+that state and points there; it does not become its only home.
 
 ## Codex
 

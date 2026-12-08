@@ -42,6 +42,18 @@ it recorded. When a memory disagrees with this file or with a repository's
 own rules, follow the files, and correct the memory or point out the
 disagreement.
 
+### Each note has one home
+
+Before writing something down for later, ask how long it stays true:
+always, as a rule: the personal instructions, or a repository's `AGENTS.md`
+or docs; long-term, about a project: its `docs/lessons.md`, each lesson with
+its evidence; long-term, about the owner: auto memory; until a task ends: the
+task's handoff, decisions in its issue or pull request; only this session:
+its session notes. Record each thing once; link to it elsewhere. Read a
+repository's `docs/lessons.md` when stuck or before changing what it names.
+Propose at once, for memory or a rule, an owner's instruction that outlasts
+the session; propose a rule when a mistake happens a second time.
+
 ### Name the repository a command runs in
 
 When a session works in more than one repository, or in one that is not its

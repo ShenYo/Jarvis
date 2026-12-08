@@ -53,7 +53,7 @@ Updated <date and time>, session `<session id>`.
 | Decisions | Each decision, why, and where it is recorded (issue, PR, document), or "only here". |
 | State | Branches and worktrees, open pull requests, running agents and background tasks, what is mid-flight, and the exact next step. |
 | Open | Pending work and questions waiting on the user, each with its owner. |
-| Learned | What would be expensive to find again: gotchas, approaches that failed and why, facts verified, with the command that verified them. |
+| Learned | What would be expensive to find again: gotchas, approaches that failed and why, facts verified, with the command that verified them. Promoted in step 4. |
 | Done | One line per finished item, with its link. |
 
 How to revise:
@@ -71,6 +71,10 @@ State or Open has finished.
 ## 4. Hand over
 
 Tell the user the path, and suggest they run `/compact` now: only they can.
+
+Before the session's task ends, or when you write a handoff, move each
+"Learned" item to its home or drop it, and note which:
+[`~/.Jarvis/docs/session-notes.md`](../../../docs/session-notes.md#promoting-lessons).
 
 After a compaction, when you need a detail the summary lacks, read this file
 before looking for it anywhere else.
