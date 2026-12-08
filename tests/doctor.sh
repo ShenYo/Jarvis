@@ -511,6 +511,36 @@ lock_run lock-both
 expect "with session-notes edited too, a patched vendored Skill is still a PROBLEM" grep -Eq '^PROBLEM +skill-lock ' "$log"
 git -C "$scratch" checkout -q -- .agents/skills
 
+# --- a Codex hook drift that only its own line shows -------------------------
+# Doctor runs from the scratch checkout, so a hook can be put inside it. The copy
+# there is current: only the installer's line about where it is says anything is wrong.
+scratch_home() { # <name>: a home with the scratch checkout's Codex guard, trusted
+  h="$root/$1"; cx="$h/.codex"; mkdir -p "$cx"; ln -s "$scratch" "$h/.Jarvis"
+  HOME="$h" CODEX_HOME="$cx" bash "$scratch/sync-personal-skills.sh" >"$h.setup" 2>&1 || echo "$1: bridge failed"
+  HOME="$h" CODEX_HOME="$cx" bash "$scratch/scripts/apply-codex-guard.sh" >>"$h.setup" 2>&1 || echo "$1: codex guard failed"
+  trust "$cx"
+}
+hook_into_checkout() {
+  mkdir -p "$scratch/in-$1"
+  mv "$cx/hooks/jarvis-guard.py" "$scratch/in-$1/" && rmdir "$cx/hooks" && ln -s "$scratch/in-$1" "$cx/hooks"
+}
+real_doctor=$doctor; doctor="$scratch/scripts/doctor.sh"
+scratch_home inco-nopy; hook_into_checkout inco-nopy
+runpath=$nopy; run inco-nopy; runpath=""
+expect "no tomllib and a Codex hook inside the checkout: a PROBLEM, not UNVERIFIED" bash -c "
+  grep -Eq '^PROBLEM +codex-guard ' '$log' && ! grep -Eq '^UNVERIFIED +codex-guard ' '$log' &&
+  grep -q 'resolves inside this checkout' '$log'"
+scratch_home inco-untrusted; hook_into_checkout inco-untrusted; rm "$cx/config.toml"
+run inco-untrusted
+expect "a Codex hook inside the checkout that is also untrusted: the fix is to apply it, then trust" bash -c "
+  grep -Eq 'fix: bash .*apply-codex-guard.sh   \(then open /hooks' '$log' && ! grep -q 'the installed guard itself is current' '$log'"
+scratch_home dir-nopy; rm "$cx/hooks/jarvis-guard.py"; mkdir "$cx/hooks/jarvis-guard.py"
+runpath=$nopy; run dir-nopy; runpath=""
+expect "no tomllib and a directory where the Codex hook goes: a PROBLEM, not UNVERIFIED" bash -c "
+  grep -Eq '^PROBLEM +codex-guard ' '$log' && ! grep -Eq '^UNVERIFIED +codex-guard ' '$log' &&
+  grep -q 'is a directory, or a link to one' '$log'"
+doctor=$real_doctor
+
 # --- terminal control characters in what is printed --------------------------
 fixture ctrl
 esc=$(printf '\033')

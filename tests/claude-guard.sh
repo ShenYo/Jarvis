@@ -221,6 +221,81 @@ for kind in link directory; do
   link_kept() { [ "$kind" != link ] || test "$(readlink "$dir/hooks/jarvis-shell-syntax.py")" = "$dir/somedir"; }
   both() { refused && link_kept; }
   check "hook destination is a directory ($kind): refused, nothing written" both
+  quiet() { ! grep -q '^cmp:' "$dir/out"; }
+  [ "$kind" != directory ] || check "hook destination is a directory: apply prints no cmp error" quiet
+  run --check; rc=$?
+  named() {
+    test "$rc" = 1 && grep -qF "$dir/hooks/jarvis-shell-syntax.py is a directory, or a link to one" "$dir/out" &&
+      ! grep -qF "$dir/hooks/jarvis-shell-syntax.py differs from" "$dir/out"
+  }
+  check "hook destination is a directory ($kind): --check says so" named
+  [ "$kind" != directory ] || check "hook destination is a directory: --check prints no cmp error" quiet
+done
+
+# A linked directory above a hook can put the copy inside the checkout, to go when
+# the checkout does. Each case runs a stand-in checkout, never this one.
+tree_of() { (cd "$1" && find . ! -name out | sort | while IFS= read -r f; do
+  if [ -L "$f" ]; then printf '%s -> %s\n' "$f" "$(readlink "$f")"
+  elif [ -f "$f" ]; then printf '%s %s\n' "$f" "$(cksum <"$f")"; else printf '%s\n' "$f"; fi; done); }
+fake_checkout() { fake=$(alt_guard .); co=${fake%/scripts/*}; mkdir -p "$co/inside"; }
+run_in() { CLAUDE_CONFIG_DIR="$cfg" bash "$fake" "$@" >"$dir/out" 2>&1; }
+says_inside() { grep -qF "$cfg/hooks/claude-guard.py resolves inside this checkout" "$dir/out"; }
+refuses_inside() { # what: apply refuses and writes nothing; --check reports it
+  co_before=$(tree_of "$co"); dir_before=$(tree_of "$dir")
+  run_in; rc=$?
+  inside_refused() {
+    test "$rc" != 0 && says_inside && grep -qF 'Nothing was written' "$dir/out" &&
+      test "$(tree_of "$co")" = "$co_before" && test "$(tree_of "$dir")" = "$dir_before"
+  }
+  check "$1: refused, nothing written" inside_refused
+  run_in --check; rc=$?
+  inside_reported() { test "$rc" = 1 && says_inside; }
+  check "$1: --check exit 1 and says so" inside_reported
+}
+
+sandbox; fake_checkout; cfg=$dir
+ln -s "$co/inside" "$dir/hooks"
+refuses_inside "hooks directory linked into the checkout"
+
+sandbox; fake_checkout; cfg=$dir
+ln -s "$co" "$dir/hooks"
+refuses_inside "hooks directory linked to the checkout itself"
+
+sandbox; fake_checkout; cfg="$dir/home"
+ln -s "$co/inside" "$cfg"
+refuses_inside "config directory linked into the checkout, no hooks directory yet"
+
+# Already installed: the copies are current, but they are in the checkout.
+sandbox; fake_checkout; cfg=$dir
+run_in
+mv "$dir/hooks" "$co/inside/hooks"; ln -s "$co/inside/hooks" "$dir/hooks"
+refuses_inside "current copies inside the checkout"
+
+# The checkout itself reached through a link, as ~/.Jarvis may be.
+sandbox; fake_checkout; cfg=$dir
+ln -s "$co" "$dir/colink"; fake="$dir/colink/scripts/apply-claude-guard.sh"
+ln -s "$co/inside" "$dir/hooks"
+refuses_inside "checkout run through a link"
+
+# A link written in another letter case reaches the same directory where the disk
+# ignores case; where it does not, the link dangles and there is nothing to test.
+sandbox; fake_checkout; cfg=$dir
+other_case="$root/$(basename "$co" | tr '[:lower:]' '[:upper:]')/inside"
+if [ -d "$other_case" ]; then
+  ln -s "$other_case" "$dir/hooks"
+  refuses_inside "hooks link spelled in another case"
+else
+  echo "skip hooks link spelled in another case: this file system tells the cases apart"
+fi
+
+for where in elsewhere sibling; do
+  sandbox; fake_checkout; cfg=$dir
+  if [ "$where" = sibling ]; then target="${co}2/hooks"; else target="$dir/elsewhere"; fi
+  mkdir -p "$target"; ln -s "$target" "$dir/hooks"
+  run_in; rc=$?
+  run_in --check; check_rc=$?
+  accepted() { test "$rc:$check_rc" = 0:0 -a -f "$target/claude-guard.py"; }
+  check "hooks directory linked outside the checkout ($where): accepted" accepted
 done
 
 # 4. A rule the previous guard added, and this one no longer has, is retired.
