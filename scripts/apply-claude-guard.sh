@@ -149,7 +149,9 @@ settings_same=0
 [ "$(jq -S . <<<"$current")" = "$(jq -S . <<<"$merged")" ] && settings_same=1
 stale_hooks=()
 for i in "${!hook_srcs[@]}"; do
-  cmp -s "${hook_srcs[$i]}" "${hook_dsts[$i]}" || stale_hooks+=("$i")
+  # A link is never current, even to an identical file: cmp follows it, and the
+  # hook would be gone when its target moves.
+  { [ ! -L "${hook_dsts[$i]}" ] && cmp -s "${hook_srcs[$i]}" "${hook_dsts[$i]}"; } || stale_hooks+=("$i")
 done
 
 if [ "$check" = 1 ]; then
@@ -162,7 +164,11 @@ if [ "$check" = 1 ]; then
     diff <(jq -S . <<<"$current") <(jq -S . <<<"$merged") || true
   fi
   for i in ${stale_hooks[@]+"${stale_hooks[@]}"}; do
-    echo "apply-claude-guard: ${hook_dsts[$i]} differs from ${hook_srcs[$i]}"
+    if [ -L "${hook_dsts[$i]}" ]; then
+      echo "apply-claude-guard: ${hook_dsts[$i]} is a link, not a copy of ${hook_srcs[$i]}"
+    else
+      echo "apply-claude-guard: ${hook_dsts[$i]} differs from ${hook_srcs[$i]}"
+    fi
   done
   exit 1
 fi

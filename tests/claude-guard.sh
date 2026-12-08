@@ -172,6 +172,27 @@ check "shell-syntax hook drift: --check exit 1" test "$rc" = 1
 run
 check "shell-syntax hook drift: run restores it" cmp -s "$repo/.agents/claude-guard/shell-syntax.py" "$dir/hooks/jarvis-shell-syntax.py"
 
+# 3c. A destination that is a link, even to an identical file, is not a copy.
+for pair in claude-guard.py:bash-guard.py jarvis-session-notes.py:session-notes.py jarvis-shell-syntax.py:shell-syntax.py; do
+  hook_file=${pair%%:*}; target="$repo/.agents/claude-guard/${pair#*:}"
+  sandbox
+  run
+  run --check; before_rc=$?
+  cp "$target" "$dir/target.before"
+  ln -sf "$target" "$dir/hooks/$hook_file"
+  run --check; rc=$?
+  link_reported() {
+    test "$before_rc:$rc" = 0:1 && grep -qF "$dir/hooks/$hook_file is a link, not a copy of $target" "$dir/out"
+  }
+  check "$hook_file linked to its source: --check exit 1 and says so" link_reported
+  run
+  link_replaced() {
+    test -f "$dir/hooks/$hook_file" -a ! -L "$dir/hooks/$hook_file" && cmp -s "$target" "$dir/hooks/$hook_file" &&
+      test ! -L "$target" && cmp -s "$dir/target.before" "$target"
+  }
+  check "$hook_file linked to its source: apply leaves a regular copy, source unchanged" link_replaced
+done
+
 # 4. A rule the previous guard added, and this one no longer has, is retired.
 #    A person's rule that happens to look similar is not.
 sandbox

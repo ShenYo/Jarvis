@@ -113,6 +113,26 @@ check "hook drift: --check exit 1" test "$rc" = 1
 run
 check "hook drift: run restores the hook" cmp -s "$src" "$dir/hooks/jarvis-guard.py"
 
+# 3c. A destination that is a link, even to an identical file, is not a copy. The
+# entry is trusted first, so exit 1 comes from the link and not from trust.
+sandbox
+run
+trust_hook
+run --check; before_rc=$?
+cp "$src" "$dir/target.before"
+ln -sf "$src" "$dir/hooks/jarvis-guard.py"
+run --check; rc=$?
+link_reported() {
+  test "$before_rc:$rc" = 0:1 && grep -qF "/hooks/jarvis-guard.py is a link, not a copy of $src" "$dir/out"
+}
+check "jarvis-guard.py linked to its source: --check exit 1 and says so" link_reported
+run
+link_replaced() {
+  test -f "$dir/hooks/jarvis-guard.py" -a ! -L "$dir/hooks/jarvis-guard.py" && cmp -s "$src" "$dir/hooks/jarvis-guard.py" &&
+    test ! -L "$src" && cmp -s "$dir/target.before" "$src"
+}
+check "jarvis-guard.py linked to its source: apply leaves a regular copy, source unchanged" link_replaced
+
 # 4. Other tools' entries stay exactly as they are, on every event.
 sandbox
 orca() { # an Orca-style catch-all group

@@ -193,7 +193,9 @@ merged=$(jq --argjson g "$group" '
 same=0
 [ "$(jq -S . <<<"$current")" = "$(jq -S . <<<"$merged")" ] && same=1
 hook_same=0
-cmp -s "$hook_src" "$hook_dst" && hook_same=1
+# A link is never current, even to an identical file: cmp follows it, and the
+# hook would be gone when its target moves.
+{ [ ! -L "$hook_dst" ] && cmp -s "$hook_src" "$hook_dst"; } && hook_same=1
 
 # Does Codex trust the Jarvis entry in the given hooks.json text? Sets trust_state to OK,
 # UNTRUSTED, DISABLED, NOT-INSTALLED or UNVERIFIABLE, trust_msg to one line saying why and
@@ -337,7 +339,10 @@ if [ "$check" = 1 ]; then
       echo "apply-codex-guard: $hooks_json differs from the guard:"
       diff <(jq -S . <<<"$current") <(jq -S . <<<"$merged") || true
     fi
-    [ "$hook_same" = 1 ] || echo "apply-codex-guard: $hook_dst differs from $hook_src"
+    if [ "$hook_same" = 1 ]; then :
+    elif [ -L "$hook_dst" ]; then echo "apply-codex-guard: $hook_dst is a link, not a copy of $hook_src"
+    else echo "apply-codex-guard: $hook_dst differs from $hook_src"
+    fi
   fi
   echo "apply-codex-guard: the agent-identity switch is $(switch_word) in the hook command"
   warn_codex_off
