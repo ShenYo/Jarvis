@@ -17,12 +17,14 @@ It is meant to be forked and adopted; the [fork checklist](./docs/fork-checklist
 says what to change. A fork is a one-time snapshot, and there is no promise that
 upstream merges cleanly into it.
 
-Support: macOS and Claude Code first. Codex is pending; agy (CLI 1.5.30,
-identity live-checked on 1.5.26 and 1.5.30; Antigravity IDE 2.36.0) has
-personal instructions, native Skills discovery (`~/.agents/skills/`), the
-guard (user hooks fail open on hook errors since 1.5.25), and CLI wrapper
-identity (Antigravity IDE stays on the owner's identity); Gemini CLI is out of
-scope. Linux and Windows are not supported.
+Support: macOS and Claude Code first. Codex is pending; agy (CLI last fully
+live-checked on 1.5.22, partial guard reruns on 1.5.26 and 1.5.30, identity
+observed on 1.5.21 and checked through the wrapper on 1.5.26 and 1.5.30;
+Antigravity IDE 2.36.0) has personal instructions, native Skills discovery
+(`~/.agents/skills/`), the guard (CLI user hooks fail open on hook errors from
+1.5.25 at the latest), and CLI wrapper identity (Antigravity IDE stays on the
+owner's identity); Gemini CLI is out of scope. Linux and Windows are not
+supported.
 
 ## What it solves
 
@@ -89,11 +91,14 @@ In place:
   where Claude Code would ask, because Codex cannot ask ([Codex](./docs/guard.md#codex)).
 - **agy guard.** The same guard runs as a user-level agy hook on `run_command`,
   refusing where Claude Code would ask; the owner live-checked it on 2026-11-30
-  in agy CLI 1.5.20 and Antigravity IDE 2.36.0, and CLI checks were rerun on
-  2026-12-03 (1.5.22), 2026-12-08 (1.5.26) and 2026-12-14 (1.5.30). Since agy
-  CLI 1.5.25, user and workspace hooks fail open on hook errors, so against a
-  session that breaks its own hook the agy guard is advisory and `doctor.sh` /
-  `--check` detect tampering only after the fact ([agy](./docs/guard.md#agy)).
+  in agy CLI 1.5.20 and Antigravity IDE 2.36.0, CLI rows were fully rerun on
+  2026-12-03 (1.5.22), and partial CLI reruns covered 2026-12-08 (1.5.26:
+  rows 16–23 refused live, allowed and broken-hook rows) and 2026-12-14
+  (1.5.30: row 15 refused live, row 1 declined by model). From agy CLI 1.5.25
+  at the latest (1.5.23–1.5.24 not checked), user and workspace hooks fail open
+  on hook errors, so against a session that breaks its own hook the agy guard
+  is advisory and `doctor.sh` / `--check` detect tampering only after the fact
+  ([agy](./docs/guard.md#agy)).
 - **Git hooks and CI.** The three [local hooks](./docs/git-hooks.md) run in this
   clone. The [`CI`](.github/workflows/ci.yml) workflow runs on every pull
   request, and its four checks (the tests on Linux and macOS, the Skills
