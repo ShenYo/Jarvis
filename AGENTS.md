@@ -17,6 +17,8 @@ loads; nothing here repeats them.
 
 Nothing in this repository is a dependency of any project. A consumer project
 must build, test, and pass CI on a machine that has no copy of it.
+Jarvis depends on no other repository either: it installs, tests and passes CI
+on a machine that has only Jarvis.
 
 ## Most of this repository is not ours to edit
 
