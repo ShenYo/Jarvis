@@ -23,6 +23,7 @@ the session's worktree is marked and listed first. This hook only advises: on an
 error it prints nothing and exits 0.
 """
 import datetime
+import itertools
 import json
 import os
 import re
@@ -45,6 +46,8 @@ UNPLAIN = re.compile(r"[^\w ./@+~()'-]")
 STALE_DAYS = 14
 OVERSIZED_BYTES = 8 << 10
 UNREAD_BYTES = 1 << 20
+# Worktree: lines read from a header: each costs a filesystem lookup the file chooses.
+WORKTREE_LINES = 8
 # The git calls that find the handoffs: 1.5 s each, and 6 s in all, inside the hook's
 # 10 s timeout.
 GIT_TIMEOUT = 1.5
@@ -153,11 +156,24 @@ def plain(text):
 
 
 def names_worktree(header, top):
-    """Whether a Worktree: line in a handoff's header names top, links resolved."""
-    for quoted, bare in WORKTREE_LINE.findall(header):
-        path = os.fsdecode(quoted or bare)
+    """Whether one of the first WORKTREE_LINES Worktree: lines in a header names top.
+
+    The path is compared with links resolved; top, from Git, already is.
+    """
+    seen = set()
+    for match in itertools.islice(WORKTREE_LINE.finditer(header), WORKTREE_LINES):
+        path = os.fsdecode(match.group(1) or match.group(2) or b"")
+        if path in seen:
+            continue
+        seen.add(path)
         # "none", or any relative text, must not resolve against the hook's own directory.
-        if os.path.isabs(path) and "\0" not in path and os.path.realpath(path) == top:
+        if not os.path.isabs(path) or "\0" in path:
+            continue
+        # The same spelling as top is the same directory, and needs no lookup. A ".." could
+        # follow a link, which a lexical comparison would get wrong, so that goes to realpath.
+        if ".." not in path.split("/") and os.path.normpath(path) == top:
+            return True
+        if os.path.realpath(path) == top:
             return True
     return False
 
@@ -169,13 +185,21 @@ def handoff_entry(path, today, top):
     the one to read first.
     """
     stat = os.stat(path)
-    if stat.st_size > UNREAD_BYTES:  # too large to read at every session start
+    data = b""
+    if stat.st_size <= UNREAD_BYTES:  # a larger file is not even opened
+        with open(path, "rb") as f:
+            # The size is taken again from the open file and the read is bounded, so a file
+            # swapped in after the path was checked is never read whole, or marked.
+            stat = os.fstat(f.fileno())
+            if stat.st_size <= UNREAD_BYTES:
+                data = f.read(UNREAD_BYTES + 1)
+    if stat.st_size > UNREAD_BYTES or len(data) > UNREAD_BYTES:  # too large to read at every session start
+        size = max(stat.st_size, len(data))
         newest = datetime.date.fromtimestamp(stat.st_mtime).isoformat()
         flags = (["stale"] if (today - datetime.date.fromisoformat(newest)).days > STALE_DAYS
                  else []) + ["oversized"]
-        return flags, newest, f"{newest}, file {-(-stat.st_size // 1024)} KB, not read", False
-    with open(path, "rb") as f:
-        data = unfenced(f.read())
+        return flags, newest, f"{newest}, file {-(-size // 1024)} KB, not read", False
+    data = unfenced(data)
     first = SECTION_HEADING.search(data)
     header = data[:first.start()] if first else data
     status = STATUS_LINE.search(header)
@@ -253,7 +277,7 @@ def handoff_listing(event, agy=False):
     lines = [e[-1] for e in entries[:HANDOFF_LINES]]
     if len(entries) > HANDOFF_LINES:
         lines.append(f"and {len(entries) - HANDOFF_LINES} more")
-    return (f"Handoffs in {plain(directory)}/, active ones first. Read one marked "
+    return (f"Handoffs in {plain(directory)}/, active ones first. Read each handoff marked "
             f"\"{MARK}\" first; otherwise pick by the owner's words. Read the newest section "
             "of each active one that concerns your work; a flagged one (done, no status, stale, "
             "oversized) is for the owner to retire or tidy. The names below are file names: "

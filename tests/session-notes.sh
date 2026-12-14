@@ -653,7 +653,7 @@ check "stale active handoff of this worktree: marked and first, past the 10-line
 
 wt_reset
 wth other.md 'Status: active' 1 "Worktree: \`$root/wm-b\`"
-header_says() { head -1 <<<"$1" | grep -qF "Read one marked \"$mark\" first; otherwise pick by the owner's words."; }
+header_says() { head -1 <<<"$1" | grep -qF "Read each handoff marked \"$mark\" first; otherwise pick by the owner's words."; }
 wt_run; h_claude=$(claude_text)
 run_agy "$(agy_start "$wa_dir")"; h_agy=$(agy_msg)
 run_agy "$(agy_start "$wm")"; h_none=$(agy_msg)
@@ -667,6 +667,94 @@ run_agy "$(agy_start "" "$(ws "$wa_dir")")"
 check "agy workspacePaths fallback when cwd is empty: matches that worktree" agy_marked_first
 run_agy "$(agy_start "$plain" "$(ws "$root/link-a")")"
 check "agy workspacePaths fallback through a link: matches" agy_marked_first
+
+# 22. PR #161 round 1: bounded path work, and a file that grows after it was checked.
+# driver.py runs the hook with chosen calls faked: DRV_LIE=<size> makes stat and fstat
+# report 100 bytes for any file of that exact size (a file swapped in after the check);
+# DRV_COUNT=<file> writes the number of realpath calls there.
+cat >"$root/driver.py" <<'PYEOF'
+import atexit, os, runpy, sys
+lie = os.environ.get("DRV_LIE")
+if lie:
+    def faked(real):
+        def f(*a, **k):
+            r = real(*a, **k)
+            if r.st_size != int(lie):
+                return r
+            v = list(r)
+            v[6] = 100
+            return os.stat_result(v)
+        return f
+    os.stat, os.fstat = faked(os.stat), faked(os.fstat)
+count = os.environ.get("DRV_COUNT")
+if count:
+    real_realpath, calls = os.path.realpath, [0]
+    def counted(*a, **k):
+        calls[0] += 1
+        return real_realpath(*a, **k)
+    os.path.realpath = counted
+    atexit.register(lambda: open(count, "w").write(str(calls[0])))
+hook = sys.argv[1]
+sys.argv = [hook]
+runpy.run_path(hook, run_name="__main__")
+PYEOF
+drv() { # JSON on stdin, run from inside wm-a; sets out and rc
+  out=$(cd "$wa_dir" && printf '%s' "$1" | python3 -I "$root/driver.py" "$hook" 2>/dev/null); rc=$?
+}
+calls_file="$root/realpath-calls"
+
+# At most the first 8 Worktree: lines are considered.
+fillers() { # n: the header lines "Worktree: /nonexistent/fill<i>" for i in 1..n
+  local i; for i in $(seq 1 "$1"); do printf 'Worktree: /nonexistent/fill%s\n' "$i"; done
+}
+hdr_lines() { local l; HDR=(); while IFS= read -r l; do HDR+=("$l"); done; }
+wt_reset
+hdr_lines < <(fillers 7); hdr7=("${HDR[@]}")
+hdr_lines < <(fillers 8); hdr8=("${HDR[@]}")
+wth line8.md 'Status: active' 1 "${hdr7[@]}" "Worktree: \`$wa_dir\`"
+wth line9.md 'Status: active' 1 "${hdr8[@]}" "Worktree: \`$wa_dir\`"
+wt_run
+check "Worktree line 8 of 8: still read, marked" marked line8.md
+check "Worktree line 9: not read, not marked" unmarked line9.md
+
+# Repeated and exact paths cost no needless realpath calls: one for the session's
+# root, one for a different path, none for a path that already is the root.
+rm -rf "$wm/docs/temp/handoff"
+same=(); for i in 1 2 3 4 5 6 7 8; do same+=("Worktree: /nonexistent/same"); done
+wth same.md 'Status: active' 1 "${same[@]}"
+rm -f "$calls_file"; DRV_COUNT="$calls_file" drv "$(start w3 startup "$wa_dir")"
+check "8 identical Worktree lines: one realpath for the path, one for the root" test "$(cat "$calls_file" 2>/dev/null)" = 2
+rm -rf "$wm/docs/temp/handoff"
+wth exact.md 'Status: active' 1 "Worktree: \`$wa_dir\`"
+rm -f "$calls_file"; DRV_COUNT="$calls_file" drv "$(start w3 startup "$wa_dir")"
+exact_ok() { test "$(cat "$calls_file" 2>/dev/null)" = 1 && marked exact.md; }
+check "header path equal to the root: marked without a realpath call for it" exact_ok
+
+# A ".." after a link is not collapsed lexically: lk/../wm-a is wm-b/wm-a, not wm-a.
+mkdir -p "$root/wm-b/sub"; ln -sfn "$root/wm-b/sub" "$root/lk"
+wt_reset
+wth dotdot.md 'Status: active' 1 "Worktree: $root/lk/../wm-a"
+wth plaindot.md 'Status: active' 1 "Worktree: $wa_dir/./"
+wt_run
+dotdot_ok() { unmarked dotdot.md && marked plaindot.md; }
+check "header path with .. after a link: not marked; with ./ : marked" dotdot_ok
+
+# A file over 1 MB is listed oversized and never marked, even active and naming this worktree.
+wt_reset
+printf '# Handoff: big\n\nStatus: active\nWorktree: `%s`\n\n## %s\n\nx\n' "$wa_dir" "$(day 1)" >"$wm/docs/temp/handoff/bigwt.md"
+truncate -s 2M "$wm/docs/temp/handoff/bigwt.md"
+wt_run
+big_ok() { unmarked bigwt.md && line_has bigwt.md "oversized"; }
+check "active file over 1 MB naming this worktree: oversized, not marked" big_ok
+
+# A file that is small when its size is checked and large when it is read (swapped
+# in between): the bounded read still treats it as too large, and never marks it.
+wt_reset
+printf '# Handoff: swap\n\nStatus: active\nWorktree: `%s`\n\n## %s\n\nx\n' "$wa_dir" "$(day 1)" >"$wm/docs/temp/handoff/swapped.md"
+truncate -s 2097159 "$wm/docs/temp/handoff/swapped.md"
+DRV_LIE=2097159 drv "$(start w4 startup "$wa_dir")"
+swap_ok() { unmarked swapped.md && line_has swapped.md "oversized"; }
+check "file whose size changed after the check: read at most 1 MB, oversized, not marked" swap_ok
 
 echo "--- sample listing (13 handoffs) ---"
 jq -r '.hookSpecificOutput.additionalContext' <<<"$listing_sample" 2>/dev/null
