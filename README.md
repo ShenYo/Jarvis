@@ -93,8 +93,9 @@ In place:
   refusing where Claude Code would ask; the owner live-checked it on 2026-11-30
   in agy CLI 1.5.20 and Antigravity IDE 2.36.0, CLI rows were fully rerun on
   2026-12-03 (1.5.22), and partial CLI reruns covered 2026-12-08 (1.5.26:
-  rows 16–23 refused live, allowed and broken-hook rows) and 2026-12-14
-  (1.5.30: row 15 refused live, row 1 declined by model). From agy CLI 1.5.25
+  rows 16–23 refused live; rows 24–27, the allowed and broken-hook rows)
+  and 2026-12-14 (1.5.30: row 15 refused live, row 1 declined by model).
+  From agy CLI 1.5.25
   at the latest (1.5.23–1.5.24 not checked), user and workspace hooks fail open
   on hook errors, so against a session that breaks its own hook the agy guard
   is advisory and `doctor.sh` / `--check` detect tampering only after the fact

@@ -79,7 +79,8 @@ runner 或別人的筆電上沒有這個 repository 的副本。因此專案所�
 - **agy guard。** 同一個 guard 以 user-level 的 agy hook 在 `run_command` 上執行，Claude Code
   會詢問的地方，它一律拒絕；owner 已於 2026-11-30 在 agy CLI 1.5.20 與 Antigravity IDE 2.36.0
   完成 live 驗證，CLI 已於 2026-12-03（1.5.22）完整重跑，並於 2026-12-08（1.5.26：第 16–23 列
-  由 hook 實測拒絕，以及允許列與壞 hook 列）與 2026-12-14（1.5.30：第 15 列由 hook 實測拒絕，
+  由 hook 實測拒絕；第 24–27 列，即允許列與壞 hook 列）與 2026-12-14
+  （1.5.30：第 15 列由 hook 實測拒絕，
   第 1 列由模型拒絕）完成部分重跑。最遲自 agy CLI 1.5.25 起（1.5.23–1.5.24 未測），user 與
   workspace hook 在出錯時會 fail open，因此面對會破壞自己 hook 的 session 時，agy guard 只具
   advisory 作用，`doctor.sh` 與 `--check` 只能在事後偵測到竄改（[agy](./docs/guard.md#agy)）。
