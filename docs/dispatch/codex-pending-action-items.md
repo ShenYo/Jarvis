@@ -50,7 +50,9 @@ Stop and report instead of working around anything the guard refuses.
   lands the guard denies the command, which is why this item is blocked. The
   Codex mode has its own `gh` login and its own deadline.
 - **Steps:**
-  1. Once the review loop has marked this run's pull request ready, run
+  1. Once the review loop has marked this run's pull request ready, every
+     required check has passed, and nothing needs the owner's decision (see
+     [`review-loop.md`](./review-loop.md#how-it-ends)), run
      `gh pr merge <n> --auto --squash -R ShenYo/Jarvis` as a single command.
   2. Confirm that the PR does not merge before the owner approves it, and that
      it merges by itself after the approval.
