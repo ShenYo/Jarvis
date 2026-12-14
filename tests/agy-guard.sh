@@ -12,7 +12,16 @@ repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 apply="${APPLY_AGY_GUARD:-$repo/scripts/apply-agy-guard.sh}"
 src="$repo/.agents/claude-guard/bash-guard.py"
 notes_src="$repo/.agents/claude-guard/session-notes.py"
-root=$(mktemp -d "${TMPDIR:-/tmp}/agy-guard-test.XXXXXX")
+root=$(mktemp -d "${TMPDIR:-/tmp}/agy-guard-test.XXXXXX") && [ -n "$root" ] || exit 1
+cleanup() {
+  local rc=$?
+  [ -n "${root:-}" ] && rm -rf -- "$root"
+  return "$rc"
+}
+trap cleanup EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 echo "sandboxes: $root"
 
 fails=0
