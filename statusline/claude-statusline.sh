@@ -21,11 +21,14 @@ input=$(cat)
 
 # Persist the rate limits for the Herdr usage bar (mods/usage-bar/usage.py reads
 # this file). Written only when Claude Code reports them; atomic via mv.
+usage_cache_file="${CLAUDE_USAGE_CACHE_FILE:-/tmp/claude/statusline-usage-cache.json}"
 if printf '%s' "$input" | jq -e '.rate_limits.five_hour or .rate_limits.seven_day' >/dev/null 2>&1; then
-  mkdir -p /tmp/claude 2>/dev/null
+  mkdir -p "$(dirname "$usage_cache_file")" 2>/dev/null
+  usage_cache_tmp="${usage_cache_file}.tmp.$$"
   printf '%s' "$input" | jq -c '{five_hour: {utilization: .rate_limits.five_hour.used_percentage, resets_at: .rate_limits.five_hour.resets_at}, seven_day: {utilization: .rate_limits.seven_day.used_percentage, resets_at: .rate_limits.seven_day.resets_at}}' \
-    > /tmp/claude/.statusline-usage-cache.tmp 2>/dev/null \
-    && mv /tmp/claude/.statusline-usage-cache.tmp /tmp/claude/statusline-usage-cache.json 2>/dev/null
+    > "$usage_cache_tmp" 2>/dev/null \
+    && mv "$usage_cache_tmp" "$usage_cache_file" 2>/dev/null \
+    || rm -f "$usage_cache_tmp" 2>/dev/null
 fi
 
 RESET="\033[0m"
@@ -89,14 +92,15 @@ to_epoch() {
 format_clock() {
   local e
   e=$(to_epoch "$1") || return 1
-  date -r "$e" "+%H:%M" 2>/dev/null
+  date -d "@$e" "+%H:%M" 2>/dev/null || date -r "$e" "+%H:%M" 2>/dev/null
 }
 
 # format a reset timestamp as local "Mon D HH:MM", e.g. "Sep 7 11:25"
 format_date_clock() {
-  local e
+  local e out
   e=$(to_epoch "$1") || return 1
-  date -r "$e" "+%b %e %H:%M" 2>/dev/null | tr -s ' '
+  out=$(date -d "@$e" "+%b %e %H:%M" 2>/dev/null || date -r "$e" "+%b %e %H:%M" 2>/dev/null) || return 1
+  printf '%s' "$out" | tr -s ' '
 }
 
 # join an array of segments with " · " (gray), skipping the leading/trailing
@@ -131,27 +135,45 @@ if [ -n "$model" ]; then
   fi
 fi
 
+now="${STATUSLINE_NOW:-$(date +%s)}"
+
 # --- 2. five-hour limit — remaining % (resets HH:MM) ---
 five_used=$(printf '%s' "$input" | jq -r '.rate_limits.five_hour.used_percentage // empty')
 if [ -n "$five_used" ]; then
-  five_remaining=$(awk -v u="$five_used" 'BEGIN{printf "%.0f", 100 - u}')
   five_resets=$(printf '%s' "$input" | jq -r '.rate_limits.five_hour.resets_at // empty')
-  if [ -n "$five_resets" ]; then
-    row1+=("${MAGENTA}5h ${five_remaining}% left (${REFRESH_ICON} $(format_clock "$five_resets"))${RESET}")
+  five_resets_epoch=""
+  [ -n "$five_resets" ] && five_resets_epoch=$(to_epoch "$five_resets" || true)
+  if [ -n "$five_resets_epoch" ] && [ "$five_resets_epoch" -gt 0 ] && [ "$five_resets_epoch" -le "$now" ]; then
+    row1+=("${MAGENTA}5h 100% left${RESET}")
   else
-    row1+=("${MAGENTA}5h ${five_remaining}% left${RESET}")
+    five_remaining=$(awk -v u="$five_used" 'BEGIN{printf "%.0f", 100 - u}')
+    five_clock=""
+    [ -n "$five_resets" ] && five_clock=$(format_clock "$five_resets" || true)
+    if [ -n "$five_clock" ]; then
+      row1+=("${MAGENTA}5h ${five_remaining}% left (${REFRESH_ICON} ${five_clock})${RESET}")
+    else
+      row1+=("${MAGENTA}5h ${five_remaining}% left${RESET}")
+    fi
   fi
 fi
 
 # --- 3. weekly limit — remaining % (resets Mon D HH:MM) ---
 week_used=$(printf '%s' "$input" | jq -r '.rate_limits.seven_day.used_percentage // empty')
 if [ -n "$week_used" ]; then
-  week_remaining=$(awk -v u="$week_used" 'BEGIN{printf "%.0f", 100 - u}')
   week_resets=$(printf '%s' "$input" | jq -r '.rate_limits.seven_day.resets_at // empty')
-  if [ -n "$week_resets" ]; then
-    row1+=("${BR_MAGENTA}7d ${week_remaining}% left (${REFRESH_ICON} $(format_date_clock "$week_resets"))${RESET}")
+  week_resets_epoch=""
+  [ -n "$week_resets" ] && week_resets_epoch=$(to_epoch "$week_resets" || true)
+  if [ -n "$week_resets_epoch" ] && [ "$week_resets_epoch" -gt 0 ] && [ "$week_resets_epoch" -le "$now" ]; then
+    row1+=("${BR_MAGENTA}7d 100% left${RESET}")
   else
-    row1+=("${BR_MAGENTA}7d ${week_remaining}% left${RESET}")
+    week_remaining=$(awk -v u="$week_used" 'BEGIN{printf "%.0f", 100 - u}')
+    week_clock=""
+    [ -n "$week_resets" ] && week_clock=$(format_date_clock "$week_resets" || true)
+    if [ -n "$week_clock" ]; then
+      row1+=("${BR_MAGENTA}7d ${week_remaining}% left (${REFRESH_ICON} ${week_clock})${RESET}")
+    else
+      row1+=("${BR_MAGENTA}7d ${week_remaining}% left${RESET}")
+    fi
   fi
 fi
 

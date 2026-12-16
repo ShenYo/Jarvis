@@ -290,6 +290,50 @@ check "claude statusline basic rendering" bash -c '
   grep -qF "feat/sl-demo" <<<"$1"
 ' _ "$claude_plain"
 
+# 14b. Claude Code rate-limit rollover, GNU/BSD date formatting, and isolated cache
+claude_cache_dir="$root/claude-cache"
+claude_cache="$claude_cache_dir/usage.json"
+refresh_glyph=$(printf '\xef\x80\xa1')
+
+claude_expired=$(TZ=UTC LC_TIME=C STATUSLINE_NOW=1700003600 CLAUDE_USAGE_CACHE_FILE="$claude_cache" HOME="$root/empty-home" bash "$claude_src" <<'JSON'
+{"model":{"display_name":"Sonnet 4.6"},"rate_limits":{"five_hour":{"used_percentage":82,"resets_at":"2023-11-14T23:13:20Z"},"seven_day":{"used_percentage":64,"resets_at":1700000000}}}
+JSON
+)
+claude_expired_plain=$(printf '%s' "$claude_expired" | python3 -c 'import re, sys; sys.stdout.write(re.sub(r"\x1b\[[0-9;]*m", "", sys.stdin.read()))')
+check "claude statusline expired rate limits roll over to 100% left" bash -c '
+  grep -qF "5h 100% left" <<<"$1" &&
+  grep -qF "7d 100% left" <<<"$1" &&
+  ! grep -qF "18%" <<<"$1" &&
+  ! grep -qF "36%" <<<"$1" &&
+  ! grep -qF "$2" <<<"$1"
+' _ "$claude_expired_plain" "$refresh_glyph"
+check "claude statusline writes raw rate limits to CLAUDE_USAGE_CACHE_FILE without stray tmp" test -f "$claude_cache" &&
+  jq -e '.five_hour.utilization == 82 and .seven_day.utilization == 64' "$claude_cache" >/dev/null &&
+  test -z "$(find "$claude_cache_dir" -name '*.tmp.*')"
+
+claude_future=$(TZ=UTC LC_TIME=C STATUSLINE_NOW=1700000000 CLAUDE_USAGE_CACHE_FILE="$claude_cache" HOME="$root/empty-home" bash "$claude_src" <<'JSON'
+{"model":{"display_name":"Sonnet 4.6"},"rate_limits":{"five_hour":{"used_percentage":25,"resets_at":"2023-11-14T23:13:20Z"},"seven_day":{"used_percentage":40,"resets_at":1700100000}}}
+JSON
+)
+claude_future_plain=$(printf '%s' "$claude_future" | python3 -c 'import re, sys; sys.stdout.write(re.sub(r"\x1b\[[0-9;]*m", "", sys.stdin.read()))')
+check "claude statusline future rate limits format % left and reset times" bash -c '
+  grep -qF "5h 75% left" <<<"$1" &&
+  grep -qF "23:13" <<<"$1" &&
+  grep -qF "7d 60% left" <<<"$1" &&
+  grep -qF "Nov 16 02:00" <<<"$1"
+' _ "$claude_future_plain"
+
+claude_bad_date=$(TZ=UTC LC_TIME=C STATUSLINE_NOW=1700000000 CLAUDE_USAGE_CACHE_FILE="$claude_cache" HOME="$root/empty-home" bash "$claude_src" <<'JSON'
+{"model":{"display_name":"Sonnet 4.6"},"rate_limits":{"five_hour":{"used_percentage":30,"resets_at":"not-a-date"}}}
+JSON
+)
+claude_bad_date_plain=$(printf '%s' "$claude_bad_date" | python3 -c 'import re, sys; sys.stdout.write(re.sub(r"\x1b\[[0-9;]*m", "", sys.stdin.read()))')
+check "claude statusline unparseable resets_at omits reset clock" bash -c '
+  grep -qF "5h 70% left" <<<"$1" &&
+  ! grep -qF "(" <<<"$1" &&
+  ! grep -qF "$2" <<<"$1"
+' _ "$claude_bad_date_plain" "$refresh_glyph"
+
 # 15. No temp-dir leaks across apply, --check, and error runs
 leak_tmp="$root/leak-tmp"; mkdir -p "$leak_tmp"
 sandbox
