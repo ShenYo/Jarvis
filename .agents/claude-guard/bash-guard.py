@@ -434,7 +434,7 @@ class Ctx:
         target = re.sub(r"^\$(HOME|\{HOME\})", "~", target)
         if self.cwd is None and not target.startswith(("/", "~")):
             return None
-        if "__SUBST__" in target or "$" in target or "`" in target:
+        if "__SUBST__" in target or PARAM_DEFAULT in target or "$" in target or "`" in target:
             return None
         return os.path.normpath(os.path.join(self.cwd or "/", os.path.expanduser(target)))
 
@@ -476,11 +476,215 @@ def cut_heredocs(text):
     return "\n".join(out), bodies
 
 
+def _scan_paren_sub(text, start):
+    """Scan a balanced $(...), <(...) or >(...) starting at `start` (right
+    after the two-char opener); return (inner_text, next_index)."""
+    depth, j, q, n = 1, start, None, len(text)
+    while j < n and depth:
+        ch = text[j]
+        if q:
+            if ch == q:
+                q = None
+            elif ch == "\\" and q == '"':
+                j += 1
+        elif ch in "'\"":
+            q = ch
+        elif ch == "\\":
+            j += 1
+        elif ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+        j += 1
+    return text[start:j - 1], j
+
+
+PARAM_DEFAULT_OPS = ("::=", ":-", ":=", ":+", ":?", "-", "=", "+", "?")
+
+
+def has_param_default_op(body):
+    """True when the body of a ${...} expansion has a default, alternative,
+    assign or error operator after its parameter target (and optional zsh
+    flags, prefixes or [...] subscripts). Ignores ${x}, ${#x}, ${x%-*},
+    ${x/-/_}, ${x:0:3}, ${x: -1} and ${x:t}."""
+    p, m = 0, len(body)
+    while p < m and body[p] == "(":
+        depth = 1
+        p += 1
+        while p < m and depth:
+            if body[p] == "\\" and p + 1 < m:
+                p += 2
+                continue
+            if body[p] == "(":
+                depth += 1
+            elif body[p] == ")":
+                depth -= 1
+            p += 1
+    if body.startswith(("::=", ":-", ":=", ":+", ":?"), p):
+        return True
+    while p < m:
+        if body[p] in "~=^+":
+            p += 1
+        elif body[p] in "#!" and p + 1 < m and body[p + 1] not in ":-+=?":
+            p += 1
+        else:
+            break
+    if p >= m:
+        return False
+    if body.startswith("${", p):
+        depth = 1
+        p += 2
+        q = None
+        while p < m and depth:
+            if q:
+                if body[p] == "\\" and p + 1 < m:
+                    p += 2
+                    continue
+                if body[p] == q:
+                    q = None
+            elif body[p] == "\\" and p + 1 < m:
+                p += 2
+                continue
+            elif body[p] == '"':
+                q = '"'
+            elif body[p] == "{":
+                depth += 1
+            elif body[p] == "}":
+                depth -= 1
+            p += 1
+    elif body[p] == '"':
+        p += 1
+        while p < m and body[p] != '"':
+            p += 2 if body[p] == "\\" and p + 1 < m else 1
+        if p < m:
+            p += 1
+    else:
+        ident = re.match(r"^(?:[A-Za-z_][A-Za-z0-9_]*|[0-9]+)", body[p:])
+        if ident:
+            p += ident.end()
+        elif body[p] in "@*#?-$!_":
+            p += 1
+        else:
+            return False
+    while p < m and body[p] == "[":
+        depth = 1
+        p += 1
+        q = None
+        while p < m and depth:
+            if q:
+                if body[p] == "\\" and p + 1 < m:
+                    p += 2
+                    continue
+                if body[p] == q:
+                    q = None
+            elif body[p] == "\\" and p + 1 < m:
+                p += 2
+                continue
+            elif body[p] in "'\"":
+                q = body[p]
+            elif body[p] == "[":
+                depth += 1
+            elif body[p] == "]":
+                depth -= 1
+            p += 1
+    return body.startswith(PARAM_DEFAULT_OPS, p)
+
+
+def scan_param_expansion(text, start, outer_quote, subs, problems):
+    """Scan a live ${...} starting at `start` (outside single quotes and not
+    backslash-escaped). Nested $(...) / `...` / $'...' are still extracted,
+    and `#` inside ${...} is not a comment. Returns (replacement, next_index,
+    has_default)."""
+    j, n = start + 2, len(text)
+    inner_quote = None
+    brace_depth = 1
+    parts = []
+    inner_has_default = False
+    while j < n:
+        ch = text[j]
+        if inner_quote == "'":
+            parts.append(ch)
+            if ch == "'":
+                inner_quote = None
+            j += 1
+            continue
+        if ch == "\\" and j + 1 < n:
+            if text[j + 1] == "\n":
+                j += 2
+                continue
+            parts.append(text[j:j + 2])
+            j += 2
+            continue
+        if outer_quote is None and inner_quote is None and text.startswith("$'", j):
+            k, raw = j + 2, []
+            while k < n and text[k] != "'":
+                step = 2 if text[k] == "\\" and k + 1 < n else 1
+                raw.append(text[k:k + step])
+                k += step
+            bad = [r for r in raw if r.startswith("\\") and r not in ANSI_C_READ]
+            if bad:
+                problems.append("$'...' holds the escape %s, which the guard does not read "
+                                "(it reads only \\n, \\t, \\' and \\\")"
+                                % bad[0].replace("\n", "<newline>"))
+            parts.append(shlex.quote("".join(ANSI_C_READ.get(r, r) for r in raw)))
+            j = k + 1
+            continue
+        if outer_quote is None and inner_quote is None and ch == "'":
+            inner_quote = "'"
+            parts.append(ch)
+            j += 1
+            continue
+        if ch == '"':
+            inner_quote = None if inner_quote == '"' else '"'
+            parts.append(ch)
+            j += 1
+            continue
+        if text.startswith("${", j):
+            rep, j, sub_default = scan_param_expansion(text, j, outer_quote or inner_quote, subs, problems)
+            if sub_default:
+                inner_has_default = True
+            parts.append(rep)
+            continue
+        if text.startswith("$(", j):
+            sub_text, j = _scan_paren_sub(text, j + 2)
+            subs.append(sub_text)
+            parts.append("__SUBST__")
+            continue
+        if ch == "`":
+            k = text.find("`", j + 1)
+            k = n if k < 0 else k
+            subs.append(text[j + 1:k])
+            parts.append("__SUBST__")
+            j = k + 1
+            continue
+        if inner_quote is None and ch == "{":
+            brace_depth += 1
+            parts.append(ch)
+            j += 1
+            continue
+        if inner_quote is None and ch == "}":
+            brace_depth -= 1
+            if brace_depth == 0:
+                j += 1
+                break
+            parts.append(ch)
+            j += 1
+            continue
+        parts.append(ch)
+        j += 1
+    body = "".join(parts)
+    is_default = inner_has_default or has_param_default_op(body)
+    if is_default:
+        return PARAM_DEFAULT, j, True
+    return "${" + body + ("}" if brace_depth == 0 else ""), j, False
+
+
 def cut_substitutions(text, subs, problems):
     """Pull out $(...), `...`, <(...) and >(...); turn unquoted newlines
     into `;`. Each substitution becomes a placeholder word, and its text is
-    appended to `subs` to be analysed as a command of its own. A $'...' the
-    guard cannot read as zsh does adds a reason to `problems`."""
+    appended to `subs` to be analysed as a command of its own. Live ${...}
+    with a default/alternative/assign/error operator becomes PARAM_DEFAULT. A
+    $'...' the guard cannot read as zsh does adds a reason to `problems`."""
     out = []
     i, n = 0, len(text)
     quote = None
@@ -526,28 +730,15 @@ def cut_substitutions(text, subs, problems):
             out.append(c)
             i += 1
             continue
+        if text.startswith("${", i):
+            rep, i, _ = scan_param_expansion(text, i, quote, subs, problems)
+            out.append(rep)
+            continue
         opener = text[i:i + 2]
         if opener == "$(" or (quote is None and opener in ("<(", ">(")):
-            depth, j, q = 1, i + 2, None
-            while j < n and depth:
-                ch = text[j]
-                if q:
-                    if ch == q:
-                        q = None
-                    elif ch == "\\" and q == '"':
-                        j += 1
-                elif ch in "'\"":
-                    q = ch
-                elif ch == "\\":
-                    j += 1
-                elif ch == "(":
-                    depth += 1
-                elif ch == ")":
-                    depth -= 1
-                j += 1
-            subs.append(text[i + 2:j - 1])
+            sub_text, i = _scan_paren_sub(text, i + 2)
+            subs.append(sub_text)
             out.append("__SUBST__")
-            i = j
             continue
         if c == "`":
             j = text.find("`", i + 1)
@@ -567,6 +758,17 @@ def cut_substitutions(text, subs, problems):
         out.append(c)
         i += 1
     return "".join(out)
+
+
+PARAM_DEFAULT = "\x1f__PARAM_DEFAULT__\x1f"
+PARAM_DEFAULT_REASON = (
+    "parameter expansion with a default/alternative/assign/error operator "
+    "hides the command or its options, so the command cannot be judged; "
+    "write it without the expansion"
+)
+# Commands whose arguments the guard inspects; a live parameter-expansion default
+# in any argument of these commands fails closed.
+INSPECTED_CMDS = {"git", "gh", "rm", "find", "eval", "trap", "unset"}
 
 
 # The only $'...' escapes the guard reads. zsh reads the rest in ways that
@@ -743,12 +945,21 @@ def check_assignment(name, value, res):
     up = name.upper()
     if is_identity_var(name):
         res.override("sets %s" % name)
-    if up == "GIT_CONFIG_PARAMETERS" and "hookspath" in value.lower():
-        res.no("GIT_CONFIG_PARAMETERS sets core.hooksPath, which skips Git hooks")
-    if up.startswith("GIT_CONFIG_KEY_") and value.lower() == "core.hookspath":
-        res.no("GIT_CONFIG_KEY_* sets core.hooksPath, which skips Git hooks")
-    if up == "HUSKY" and value == "0":
-        res.no("HUSKY=0 skips Git hooks")
+    if up == "GIT_CONFIG_PARAMETERS":
+        if PARAM_DEFAULT in value:
+            res.unsure(PARAM_DEFAULT_REASON)
+        elif "hookspath" in value.lower():
+            res.no("GIT_CONFIG_PARAMETERS sets core.hooksPath, which skips Git hooks")
+    if up.startswith("GIT_CONFIG_KEY_"):
+        if PARAM_DEFAULT in value:
+            res.unsure(PARAM_DEFAULT_REASON)
+        elif value.lower() == "core.hookspath":
+            res.no("GIT_CONFIG_KEY_* sets core.hooksPath, which skips Git hooks")
+    if up == "HUSKY":
+        if PARAM_DEFAULT in value:
+            res.unsure(PARAM_DEFAULT_REASON)
+        elif value == "0":
+            res.no("HUSKY=0 skips Git hooks")
 
 
 def heredoc_bodies(argv, bodies):
@@ -804,6 +1015,9 @@ def strip_options(name, argv, res):
     split = None
     while argv:
         a = argv[0]
+        if PARAM_DEFAULT in a:
+            res.unsure(PARAM_DEFAULT_REASON)
+            return argv, split
         if a == "--":
             return argv[1:], split
         if name == "env" and a == "-":
@@ -822,6 +1036,8 @@ def strip_options(name, argv, res):
             opt, eq, val = a.partition("=")
             if opt in long_vals and not eq:
                 val, argv = (argv[1] if len(argv) > 1 else ""), argv[1:]
+            if PARAM_DEFAULT in val:
+                res.unsure(PARAM_DEFAULT_REASON)
             if opt == "--split-string":
                 split = val
             if name == "env" and opt == "--unset" and is_identity_var(val):
@@ -842,6 +1058,8 @@ def strip_options(name, argv, res):
                     if ch in short_vals:
                         val = a[j + 1:] if len(a) > j + 1 else (argv[1] if len(argv) > 1 else "")
                         nxt_val = len(a) == j + 1
+                        if PARAM_DEFAULT in val:
+                            res.unsure(PARAM_DEFAULT_REASON)
                         if ch == "S":
                             split = val
                         if ch == "u" and is_identity_var(val):
@@ -851,6 +1069,8 @@ def strip_options(name, argv, res):
                 continue
             if letter in short_vals:
                 val = a[2:] if len(a) > 2 else (argv[1] if len(argv) > 1 else "")
+                if PARAM_DEFAULT in val:
+                    res.unsure(PARAM_DEFAULT_REASON)
                 argv = argv[1:] if len(a) > 2 else argv[2:]
             else:
                 argv = argv[1:]
@@ -883,8 +1103,12 @@ def unwrap(argv, res, seen=None):
             seen.append(name)
         argv, split = strip_options(name, argv[1:], res)
         if split is not None:
+            if PARAM_DEFAULT in split:
+                res.unsure(PARAM_DEFAULT_REASON)
             argv = shlex.split(split) + argv  # and unwrap what it split, too
         if name == "timeout" and argv:
+            if PARAM_DEFAULT in argv[0]:
+                res.unsure(PARAM_DEFAULT_REASON)
             argv = argv[1:]  # the duration
         if argv and argv[0].startswith("-"):
             raise ValueError("unrecognised %s option %s" % (name, argv[0]))
@@ -925,6 +1149,9 @@ def analyze_argv(argv, ctx, res, depth, bodies, piped=(), forked=False):
         res.not_rm = True  # anything else in the line could change an rm target first
     if not argv:
         return
+    if PARAM_DEFAULT in argv[0]:
+        res.unsure(PARAM_DEFAULT_REASON)
+        return
     args = argv[1:]
 
     if name in ("cd", "pushd", "popd"):
@@ -939,6 +1166,9 @@ def analyze_argv(argv, ctx, res, depth, bodies, piped=(), forked=False):
                        % name)
             return
         follow_cd(name, [a for a in args if a not in ("-P", "-L", "-e", "-@")], ctx)
+        return
+    if (name in SHELLS or name in INSPECTED_CMDS or INTERPRETERS.match(name)) and any(PARAM_DEFAULT in a for a in args):
+        res.unsure(PARAM_DEFAULT_REASON)
         return
     if name in SHELLS:
         mode, code = shell_mode(args)
@@ -964,6 +1194,8 @@ def analyze_argv(argv, ctx, res, depth, bodies, piped=(), forked=False):
             m = ASSIGN.match(a)
             if m:
                 check_assignment(m.group(1), m.group(2), res)
+            elif PARAM_DEFAULT in a:
+                res.unsure(PARAM_DEFAULT_REASON)
         return
     if INTERPRETERS.match(name):
         inline = interpreter_code(args)
@@ -2168,7 +2400,7 @@ def temporary_path(target):
     resolved, lies strictly under a temporary root. A variable, a
     substitution, a glob, a brace, a ~ or a zsh glob character (^ # ( ) !)
     is not literal."""
-    if not os.path.isabs(target) or "__SUBST__" in target or re.search(r"[$`*?\[\]{}~^#()!]", target):
+    if not os.path.isabs(target) or "__SUBST__" in target or PARAM_DEFAULT in target or re.search(r"[$`*?\[\]{}~^#()!]", target):
         return False
     path = os.path.realpath(target)
     return any(path.startswith(r + os.sep) for r in temporary_roots())

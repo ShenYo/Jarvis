@@ -1677,6 +1677,69 @@ else echo "FAIL reason for an unreadable \$'...': $why"; fails=$((fails + 1)); f
 probe deny 'coproc cd /; git yolo'
 TMPDIR="$tmpd" probe deny "if [[ -d $tmpd/keep ]] rm -r $tmpd/keep"
 TMPDIR="$tmpd" probe deny "coproc rm -r $tmpd/keep"
+# Parameter-expansion defaults/alternatives/assigns/errors hide commands or options (#142).
+probe deny 'rm ${x:--rf} ~/x'
+probe deny '${x:-git} push --force'
+probe deny 'git push ${x:---force}' "$feat"
+probe deny 'git push ${x:---force}' "$onmain"
+probe deny '${x-git} push --force'
+probe deny '${x:=git} push --force'
+probe deny '${x=git} push --force'
+probe deny 'rm ${x::=-rf} ~/x'
+probe deny 'rm ${x:+-rf} ~/x'
+probe deny 'rm ${x+-rf} ~/x'
+probe deny 'rm ${x:?-rf} ~/x'
+probe deny 'rm ${x?-rf} ~/x'
+probe deny 'rm "${x:--rf}" ~/x'
+probe deny 'rm --${x:-recursive} ~/x'
+probe deny '${:-git} push --force'
+probe deny '${(L)x:-GIT} push --force'
+probe deny '${${x:-git}} push --force'
+probe deny '${${x}:-git} push --force'
+probe deny '${"":-git} push --force'
+probe deny 'rm ${a[1]:--rf} ~/x'
+probe deny 'echo ${x:-a # $(git push --force)}'
+probe deny 'echo ${x:-git push --force} | sh'
+probe deny 'env ${x:-rm} -rf ~/x'
+probe deny 'env -S "${x:-rm -rf ~/x}"'
+probe deny 'env -u "${x:-GH_CONFIG_DIR}" gh pr create'
+probe deny 'env FOO=${=x:-a} ls'
+probe deny 'env FOO=${x:-bar} ls'
+probe deny 'sudo ${x:-rm} -rf ~/x'
+probe deny 'command ${x:-rm} -rf ~/x'
+probe deny 'builtin ${x:-cd} /'
+probe deny 'nocorrect ${x:-rm} -rf ~/x'
+probe deny 'time ${x:-rm} -rf ~/x'
+probe deny 'timeout ${x:-5} ls'
+probe deny 'gh ${x:-pr} merge 1'
+probe deny 'find . ${x:--delete}'
+probe deny 'bash ${x:--c} "rm -rf ~/x"'
+probe deny 'HUSKY=${x:-0} git commit -m x'
+probe deny 'export ${x:-HUSKY=0}'
+probe deny 'unset ${x:-GH_CONFIG_DIR}'
+jq -n --arg c 'rm ${x:--rf} ~/x' --arg d "$feat" '{tool_name: "Bash", tool_input: {command: $c}, cwd: $d}' >"$root/in.json"
+why=$("$py" -I "$hook" $hook_args <"$root/in.json" | jq -r '.hookSpecificOutput.permissionDecisionReason // empty')
+total=$((total + 1))
+case $why in
+  *"cannot be judged"*"write it without the expansion"*"cannot be sure what zsh will run"*)
+    case $why in *"permanently prohibited"*) ok=no ;; *) ok=yes ;; esac ;;
+  *) ok=no ;;
+esac
+if [ "$ok" = yes ]; then echo "ok   reason a parameter-expansion default is unreadable, not prohibited"
+else echo "FAIL reason for parameter-expansion default: $why"; fails=$((fails + 1)); fi
+probe allow 'ls ${HOME:-/tmp}'
+probe allow 'cd "${TMPDIR:-/tmp}"'
+probe allow 'echo ${x:-default}'
+probe allow 'mkdir -p "${d:=out}"'
+probe allow 'd="${TMPDIR:-/tmp}"'
+probe allow 'export FOO="${BAR:-default}"'
+probe allow "git commit -m 'docs: \${x:-default}'"
+probe allow 'git commit -m "docs: \${x:-default}"'
+probe allow "rm '\${x:--rf}' ~/x"
+probe allow 'echo "${x%-*}"'
+probe allow 'git status -- "${x}"'
+probe allow 'time ls ${HOME:-/tmp}'
+probe ask 'cd "${TMPDIR:-/tmp}" && git push' "$onmain"
 # The scratchpad root is fixed in the guard, so the suite loads the guard as a
 # module and points SCRATCH_ROOT_FMT at directories of its own.
 sp="$root/scratch"; mkdir -p "$sp"

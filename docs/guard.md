@@ -92,7 +92,25 @@ prohibited:
 - a `[[ … ]]` holding a quote or a backslash, which could hide where the test
   ends;
 - a `repeat` count that is not plain digits, since zsh evaluates it as
-  arithmetic.
+  arithmetic;
+- a live (unquoted or double-quoted) parameter expansion with a default,
+  alternative, assign or error operator (`:-`, `-`, `:=`, `=`, `::=`, `:+`,
+  `+`, `:?`, `?`, including empty-name forms such as `${:-git}`, zsh parameter
+  flags, subscripts and nested expansions) in command-name position, in a
+  wrapper's arguments (`env`, `sudo`, `command`, `builtin`, `nocorrect`,
+  `timeout`, etc.), in a guard-sensitive variable assignment (`HUSKY`,
+  `GIT_CONFIG_PARAMETERS`, `GIT_CONFIG_KEY_*`, or non-assignment
+  `export`/`declare`/`typeset`/`local`/`readonly` words), or in any word of an
+  inspected command (`git`, `gh`, `rm`, `find`, shells, interpreters, `eval`,
+  `trap`, `unset`). Because any argument to an inspected command or wrapper
+  is refused, everyday commands such as `git -C "${repo:-.}" status`,
+  `env FOO=${x:-bar} ls` and `python3 -c "print('${x:-hi}')"` are refused as
+  unreadable (not prohibited), while uninspected or safe forms — such as
+  `ls ${HOME:-/tmp}`, `cd "${TMPDIR:-/tmp}"` (which still marks the directory
+  unknown so a following bare `git push` asks), `echo ${x:-default}`,
+  `mkdir -p "${d:=out}"`, `d="${TMPDIR:-/tmp}"`, `export FOO="${BAR:-default}"`,
+  `time ls ${HOME:-/tmp}`, plain `${x}`, `${x%-*}`, and single-quoted or
+  `\$`-escaped forms — stay allowed.
 
 zsh's `repeat <n> cmd`, `coproc cmd` and the short form `if [[ … ]] cmd` (also
 `while`, `until`) are read as `cmd`. An
