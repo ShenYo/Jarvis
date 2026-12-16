@@ -131,6 +131,15 @@ cleanup() {
   while IFS= read -r f; do [ -z "$f" ] || rm -rf "$f"; done <<<"$tmpdirs"
   return 0
 }
+drop_tmpfile() { # remove one path from tmpfiles once this process no longer owns it
+  local p=${1-} kept="" f
+  while IFS= read -r f; do
+    [ -z "$f" ] || [ "$f" = "$p" ] || kept="$kept
+$f"
+  done <<<"$tmpfiles"
+  tmpfiles=$kept
+  return 0
+}
 
 # --- output --------------------------------------------------------------------
 
@@ -1169,7 +1178,7 @@ do_apply() {
     write_json "$settings" "$merged"; set_tmp=$WROTE_TMP
     # Someone may have saved the file since it was read; writing now would drop their change.
     if changed_since_read; then
-      rm -f "$set_tmp"
+      rm -f "$set_tmp" && drop_tmpfile "$set_tmp"
       die "$settings changed while this ran; nothing was written, run it again"
     fi
   fi
@@ -1178,10 +1187,10 @@ do_apply() {
   fi
   # The record goes in first: if the run stops between the two, the next one still
   # knows which keys were meant to be this script's.
-  if [ -n "$rec_tmp" ]; then mv "$rec_tmp" "$record"; fi
+  if [ -n "$rec_tmp" ]; then mv "$rec_tmp" "$record" && drop_tmpfile "$rec_tmp"; fi
   if [ -n "$set_tmp" ]; then
     if [ -e "$settings" ]; then cp -p "$settings" "$settings.agent-identity-backup"; fi
-    mv "$set_tmp" "$settings"
+    mv "$set_tmp" "$settings" && drop_tmpfile "$set_tmp"
     echo "apply-agent-identity: wrote $settings (previous copy: $settings.agent-identity-backup) and $record"
   else
     echo "apply-agent-identity: $settings already carried the keys; wrote $record"
@@ -1238,11 +1247,11 @@ do_unapply() {
   if [ "$removed" -gt 0 ] || [ "$(jq -S . <<<"$out")" != "$(jq -S . <<<"$settings_text")" ]; then
     write_json "$settings" "$out"; set_tmp=$WROTE_TMP
     if changed_since_read; then
-      rm -f "$set_tmp"
+      rm -f "$set_tmp" && drop_tmpfile "$set_tmp"
       die "$settings changed while this ran; nothing was written, run it again"
     fi
     if [ -e "$settings" ]; then cp -p "$settings" "$settings.agent-identity-backup"; fi
-    mv "$set_tmp" "$settings"
+    mv "$set_tmp" "$settings" && drop_tmpfile "$set_tmp"
     echo "apply-agent-identity: removed $removed key(s) from the env of $settings (previous copy: $settings.agent-identity-backup)"
   else
     echo "apply-agent-identity: none of the recorded keys is in $settings"
@@ -1866,11 +1875,11 @@ $tmp_git"
   fi
   # The record goes in first, then the gitconfig, and config.toml last: it is what makes
   # Codex use them, and a run that stops earlier leaves nothing half-applied.
-  if [ -n "$tmp_rec" ]; then mv "$tmp_rec" "$cg_record"; fi
-  if [ -n "$tmp_git" ]; then mv "$tmp_git" "$cg_file"; fi
+  if [ -n "$tmp_rec" ]; then mv "$tmp_rec" "$cg_record" && drop_tmpfile "$tmp_rec"; fi
+  if [ -n "$tmp_git" ]; then mv "$tmp_git" "$cg_file" && drop_tmpfile "$tmp_git"; fi
   if [ -n "$tmp_cfg" ]; then
     cp -p "$codex_cfg" "$codex_cfg.agent-identity-backup"
-    mv "$tmp_cfg" "$codex_cfg"
+    mv "$tmp_cfg" "$codex_cfg" && drop_tmpfile "$tmp_cfg"
     echo "apply-agent-identity: wrote the block to $codex_cfg (previous copy: $codex_cfg.agent-identity-backup), $cg_file and $cg_record"
   else
     echo "apply-agent-identity: $codex_cfg already carried the block; wrote $cg_file and $cg_record as needed"
@@ -1929,7 +1938,7 @@ $tmp_cfg"
       die "$codex_cfg changed while this ran; nothing was written, run it again"
     fi
     cp -p "$codex_cfg" "$codex_cfg.agent-identity-backup"
-    mv "$tmp_cfg" "$codex_cfg"
+    mv "$tmp_cfg" "$codex_cfg" && drop_tmpfile "$tmp_cfg"
     echo "apply-agent-identity: removed the block from $codex_cfg (previous copy: $codex_cfg.agent-identity-backup)"
   else
     echo "apply-agent-identity: the block is not in $codex_cfg"
@@ -2237,6 +2246,7 @@ $tmp_wrap"
       restore_agy_traps
       die "failed to move record to $agy_record; nothing was changed and a rerun is safe"
     fi
+    drop_tmpfile "$tmp_rec"
     wrote_rec=1
   fi
   if [ -n "$tmp_wrap" ]; then
@@ -2244,15 +2254,11 @@ $tmp_wrap"
       if [ "$wrote_rec" = 1 ]; then
         if [ "$had_prev_rec" = 1 ]; then
           if mv "$prev_rec" "$agy_record" 2>/dev/null; then
+            drop_tmpfile "$prev_rec"
             restore_agy_traps
             die "failed to move wrapper to $agy_wrapper; restored previous $agy_record, so nothing was changed and a rerun is safe"
           else
-            local kept="" f
-            while IFS= read -r f; do
-              [ "$f" = "$prev_rec" ] || kept="$kept
-$f"
-            done <<<"$tmpfiles"
-            tmpfiles="$kept"
+            drop_tmpfile "$prev_rec"
             restore_agy_traps
             die "failed to move wrapper to $agy_wrapper and could not restore previous $agy_record; backup kept at $prev_rec — restore it with: mv $(q "$prev_rec") $(q "$agy_record")"
           fi
@@ -2270,6 +2276,7 @@ $f"
         die "failed to move wrapper to $agy_wrapper; nothing was changed and a rerun is safe"
       fi
     fi
+    drop_tmpfile "$tmp_wrap"
   fi
   restore_agy_traps
   echo "apply-agent-identity: wrote $agy_wrapper (mode 700) and $agy_record (mode 600)"
@@ -2435,8 +2442,8 @@ sw_write_json() { # like write_json, but a failure is returned, with the reason,
   tmp=$(mktemp "$f.XXXXXX" 2>/dev/null) || { echo "apply-agent-identity: cannot create a temporary file beside $f"; return 1; }
   tmpfiles="$tmpfiles
 $tmp"
-  if [ -e "$f" ]; then cp -p "$f" "$tmp" 2>/dev/null || { rm -f "$tmp"; echo "apply-agent-identity: cannot copy $f"; return 1; }; fi
-  jq . <<<"$content" >"$tmp" 2>/dev/null || { rm -f "$tmp"; echo "apply-agent-identity: cannot write $tmp"; return 1; }
+  if [ -e "$f" ]; then cp -p "$f" "$tmp" 2>/dev/null || { rm -f "$tmp" && drop_tmpfile "$tmp"; echo "apply-agent-identity: cannot copy $f"; return 1; }; fi
+  jq . <<<"$content" >"$tmp" 2>/dev/null || { rm -f "$tmp" && drop_tmpfile "$tmp"; echo "apply-agent-identity: cannot write $tmp"; return 1; }
   WROTE_TMP=$tmp
 }
 
@@ -2478,15 +2485,16 @@ claude_switch_set() {
     new_rec=$(jq -n --arg k "$SWITCH_KEY" '{version: 1, env: {($k): "1"}, env_created: false, owned: false}')
     sw_write_json "$sw_record" "$new_rec" || return 1; rec_tmp=$WROTE_TMP
     if changed_since_read || record_changed_since_read; then
-      rm -f "$rec_tmp"
+      rm -f "$rec_tmp" && drop_tmpfile "$rec_tmp"
       echo "apply-agent-identity: $settings or $sw_record changed while this ran; nothing was written, run it again"
       return 1
     fi
     if ! mv "$rec_tmp" "$sw_record" 2>/dev/null; then
-      rm -f "$rec_tmp"
+      rm -f "$rec_tmp" && drop_tmpfile "$rec_tmp"
       echo "apply-agent-identity: cannot write $sw_record; nothing was changed"
       return 1
     fi
+    drop_tmpfile "$rec_tmp"
     sw_changed=1
     echo "apply-agent-identity: Claude Code: the switch is already on in $settings (not written by this script); wrote $sw_record with owned false, so the guard keeps it on even if a project blanks the variable. --unrequire removes the record and leaves the value"
     return 0
@@ -2499,28 +2507,30 @@ claude_switch_set() {
   merged_s=$(jq --arg k "$SWITCH_KEY" '.env = ((.env // {}) + {($k): "1"})' <<<"$settings_text")
   new_rec=$(jq -n --arg k "$SWITCH_KEY" --argjson created "$created" '{version: 1, env: {($k): "1"}, env_created: $created, owned: true}')
   sw_write_json "$sw_record" "$new_rec" || return 1; rec_tmp=$WROTE_TMP
-  sw_write_json "$settings" "$merged_s" || { rm -f "$rec_tmp"; return 1; }; set_tmp=$WROTE_TMP
+  sw_write_json "$settings" "$merged_s" || { rm -f "$rec_tmp" && drop_tmpfile "$rec_tmp"; return 1; }; set_tmp=$WROTE_TMP
   if changed_since_read || record_changed_since_read; then
-    rm -f "$rec_tmp" "$set_tmp"
+    rm -f "$rec_tmp" && drop_tmpfile "$rec_tmp"; rm -f "$set_tmp" && drop_tmpfile "$set_tmp"
     echo "apply-agent-identity: $settings or $sw_record changed while this ran; nothing was written, run it again"
     return 1
   fi
   if ! mv "$rec_tmp" "$sw_record" 2>/dev/null; then
-    rm -f "$rec_tmp" "$set_tmp"
+    rm -f "$rec_tmp" && drop_tmpfile "$rec_tmp"; rm -f "$set_tmp" && drop_tmpfile "$set_tmp"
     echo "apply-agent-identity: cannot write $sw_record; nothing was changed"
     return 1
   fi
+  drop_tmpfile "$rec_tmp"
   sw_changed=1
   if [ -e "$settings" ] && ! cp -p "$settings" "$settings.agent-identity-backup" 2>/dev/null; then
-    rm -f "$set_tmp"
+    rm -f "$set_tmp" && drop_tmpfile "$set_tmp"
     echo "apply-agent-identity: cannot write $settings.agent-identity-backup, so $settings was not replaced"
     return 1
   fi
   if ! mv "$set_tmp" "$settings" 2>/dev/null; then
-    rm -f "$set_tmp"
+    rm -f "$set_tmp" && drop_tmpfile "$set_tmp"
     echo "apply-agent-identity: cannot replace $settings"
     return 1
   fi
+  drop_tmpfile "$set_tmp"
   echo "apply-agent-identity: Claude Code: wrote env.$SWITCH_KEY=\"1\" to $settings (previous copy: $settings.agent-identity-backup) and $sw_record"
   return 0
 }
@@ -2562,20 +2572,21 @@ claude_switch_clear() {
       del(.env[$k]) | if $created and ((.env // null) == {}) then del(.env) else . end' <<<"$settings_text")
     sw_write_json "$settings" "$out" || return 1; set_tmp=$WROTE_TMP
     if changed_since_read || record_changed_since_read; then
-      rm -f "$set_tmp"
+      rm -f "$set_tmp" && drop_tmpfile "$set_tmp"
       echo "apply-agent-identity: $settings or $sw_record changed while this ran; nothing was written, run it again"
       return 1
     fi
     if [ -e "$settings" ] && ! cp -p "$settings" "$settings.agent-identity-backup" 2>/dev/null; then
-      rm -f "$set_tmp"
+      rm -f "$set_tmp" && drop_tmpfile "$set_tmp"
       echo "apply-agent-identity: cannot write $settings.agent-identity-backup, so $settings was not replaced; $sw_record stays"
       return 1
     fi
     if ! mv "$set_tmp" "$settings" 2>/dev/null; then
-      rm -f "$set_tmp"
+      rm -f "$set_tmp" && drop_tmpfile "$set_tmp"
       echo "apply-agent-identity: cannot replace $settings, so the switch is still on there; $sw_record stays and nothing else was changed"
       return 1
     fi
+    drop_tmpfile "$set_tmp"
     sw_changed=1
     echo "apply-agent-identity: Claude Code: removed env.$SWITCH_KEY from $settings (previous copy: $settings.agent-identity-backup)"
   elif [ "$cur" = '"1"' ]; then
@@ -2647,7 +2658,7 @@ sw_restore_record() {
   tmp=$(mktemp "$sw_record.XXXXXX" 2>/dev/null) || return 1
   tmpfiles="$tmpfiles
 $tmp"
-  printf '%s\n' "$sw_before_rec_text" >"$tmp" 2>/dev/null && mv "$tmp" "$sw_record" 2>/dev/null
+  printf '%s\n' "$sw_before_rec_text" >"$tmp" 2>/dev/null && mv "$tmp" "$sw_record" 2>/dev/null && drop_tmpfile "$tmp"
 }
 
 # put the switch in settings.json back to its value at the start (only the one key; the rest of the file is not touched)
@@ -2664,8 +2675,13 @@ sw_restore_setting() {
     return 0
   fi
   sw_write_json "$settings" "$out" >/dev/null || return 1; tmp=$WROTE_TMP
-  if changed_since_read; then rm -f "$tmp"; return 1; fi
-  mv "$tmp" "$settings" 2>/dev/null || { rm -f "$tmp"; return 1; }
+  if changed_since_read; then rm -f "$tmp" && drop_tmpfile "$tmp"; return 1; fi
+  if mv "$tmp" "$settings" 2>/dev/null; then
+    drop_tmpfile "$tmp"
+  else
+    rm -f "$tmp" && drop_tmpfile "$tmp"
+    return 1
+  fi
 }
 
 sw_restore_before() { # 0 when Claude Code's switch is as it was at the start
@@ -2998,7 +3014,7 @@ $tmp"
   { if [ -s "$cfg_file" ] && [ "$(tail -c 1 "$cfg_file" | od -An -tx1 | tr -d ' \n')" != 0a ]; then printf '\n'; fi
     printf '%s\n' "$add"; } >>"$tmp"
   [ "$(cksum <"$cfg_file")" = "$setup_cfg_sum" ] || die "$cfg_file changed while this ran; nothing was written, run --setup --agy again"
-  mv "$tmp" "$cfg_file"
+  mv "$tmp" "$cfg_file" && drop_tmpfile "$tmp"
   echo "  appended to $cfg_file"
   return 0
 }
@@ -3041,7 +3057,7 @@ $tmp"
   { if [ -s "$cfg_file" ] && [ "$(tail -c 1 "$cfg_file" | od -An -tx1 | tr -d ' \n')" != 0a ]; then printf '\n'; fi
     printf '%s\n' "$add"; } >>"$tmp"
   [ "$(cksum <"$cfg_file")" = "$setup_cfg_sum" ] || die "$cfg_file changed while this ran; nothing was written, run --setup --codex again"
-  mv "$tmp" "$cfg_file"
+  mv "$tmp" "$cfg_file" && drop_tmpfile "$tmp"
   echo "  appended to $cfg_file"
   return 0
 }

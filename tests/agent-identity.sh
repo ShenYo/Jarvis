@@ -3175,6 +3175,117 @@ printf '\n\n\n' >"$dir/input"
 csetup_run "$dir/input"; rc=$?
 check "setup --codex: refuses copied private key when Claude .pub is missing (M4)" bash -c "test '$rc' = 1 && grep -q 'The config file has problems that need editing by hand' '$dir/out' && grep -q 'is the same key as ssh_key=' '$dir/out'"
 
+echo "== moved temporary files are dropped from cleanup (#137)"
+# A file moved into place leaves tmpfiles: if another run's mktemp reuses that path before exit, cleanup must leave it alone.
+reuse_n=0; reuse_fail_dst=""
+real_mktemp=$(PATH="$orig_path" command -v mktemp)
+real_mv=$(PATH="$orig_path" command -v mv)
+reuse_run() { # label, min reused files, then command... -> sets reuse_rc
+  local label=$1 min=$2 shdir st others gone f rc
+  shift 2
+  reuse_n=$((reuse_n + 1))
+  shdir="$dir/rshim$reuse_n"; st="$dir/rstate$reuse_n"
+  mkdir -p "$shdir" "$st"
+  if [ -n "$reuse_fail_dst" ]; then
+    printf '%s' "$reuse_fail_dst" >"$st/fail_dst"
+  fi
+  reuse_fail_dst=""
+  cat >"$shdir/mktemp" <<EOF
+#!/bin/sh
+st="$st"
+if [ "\$#" = 1 ]; then
+  case "\$1" in
+    */settings.json.XXXXXX|*/agent-identity.applied.json.XXXXXX|*/agent-identity.applied.json.prev.XXXXXX|*/agent-identity.require.json.XXXXXX|*/config.toml.XXXXXX|*/agent-identity.gitconfig.XXXXXX|*/bin/agy.XXXXXX|*/agent-identity.XXXXXX)
+      if [ -f "\$st/names" ]; then n=\$(wc -l <"\$st/names" | tr -d ' '); else n=0; fi
+      p="\${1%XXXXXX}r${reuse_n}_\$((n + 1))"
+      : >"\$p" && chmod 600 "\$p" || exit 1
+      printf '%s\n' "\$p" >>"\$st/names"
+      printf '%s\n' "\$p"
+      exit 0 ;;
+  esac
+fi
+exec "$real_mktemp" "\$@"
+EOF
+  cat >"$shdir/mv" <<EOF
+#!/bin/sh
+st="$st"
+if [ -f "\$st/fail_dst" ] && [ "\$#" -ge 2 ]; then
+  fdst=\$(cat "\$st/fail_dst")
+  if [ "\$2" = "\$fdst" ]; then exit 1; fi
+fi
+"$real_mv" "\$@"; rc=\$?
+if [ "\$rc" = 0 ] && [ "\$#" -ge 2 ] && [ -f "\$st/names" ] && grep -qxF -- "\$1" "\$st/names" && [ ! -e "\$1" ]; then
+  echo other >"\$1"
+  printf '%s\n' "\$1" >>"\$st/other"
+fi
+exit "\$rc"
+EOF
+  chmod +x "$shdir/mktemp" "$shdir/mv"
+  TEST_PATH="$shdir:$root/bin:$PATH" "$@"; reuse_rc=$?
+  others=$(cat "$st/other" 2>/dev/null || true)
+  local n_other=0
+  if [ -n "$others" ]; then n_other=$(printf '%s\n' "$others" | wc -l | tr -d ' '); fi
+  check "moved tmpfiles ($label): reused $n_other >= $min file(s)" test "$n_other" -ge "$min"
+  gone=""
+  for f in $others; do
+    [ "$(cat "$f" 2>/dev/null)" = other ] || gone="$gone $f"
+  done
+  check "moved tmpfiles ($label): other run's reused file(s) survive cleanup${gone:+ (removed:$gone)}" test -z "$gone"
+}
+
+sandbox
+reuse_run "claude apply" 2 run
+check "moved tmpfiles (claude apply): exits 0" test "$reuse_rc" = 0
+reuse_run "claude unapply" 1 run --unapply
+check "moved tmpfiles (claude unapply): exits 0" test "$reuse_rc" = 0
+
+csandbox
+reuse_run "codex apply" 3 crun
+check "moved tmpfiles (codex apply): exits 0" test "$reuse_rc" = 0
+reuse_run "codex unapply" 1 crun --unapply
+check "moved tmpfiles (codex unapply): exits 0" test "$reuse_rc" = 0
+
+asandbox
+reuse_run "agy apply" 2 arun
+check "moved tmpfiles (agy apply): exits 0" test "$reuse_rc" = 0
+cfg_append 'agy_author_name=agy-two'
+reuse_fail_dst="$awrap"
+reuse_run "agy rollback" 2 arun
+check "moved tmpfiles (agy rollback): exits 2" test "$reuse_rc" = 2
+check "moved tmpfiles (agy rollback): unmoved wrapper temp file is still cleaned up" test -z "$(find "$agy_dir/bin" -name "agy.r${reuse_n}_*" -print)"
+
+rsandbox
+reuse_run "require" 2 run --require
+check "moved tmpfiles (require): exits 0" test "$reuse_rc" = 0
+trust_codex
+reuse_run "unrequire" 1 run --unrequire
+check "moved tmpfiles (unrequire): exits 0" test "$reuse_rc" = 0
+
+rsandbox
+jq '.env.JARVIS_REQUIRE_AGENT_IDENTITY = "1"' "$settings" >"$dir/s.new" && mv "$dir/s.new" "$settings"
+reuse_run "require owned=false" 1 run --require
+check "moved tmpfiles (require owned=false): exits 0" test "$reuse_rc" = 0
+
+sw_restore_run() {
+  (cd "$dir" && base_env ${DET[@]+"${DET[@]}"} bash -c 'source "$1"; trap cleanup EXIT; init; sw_capture_before; claude_switch_clear >/dev/null && sw_restore_before' _ "$apply" </dev/null) >"$dir/out" 2>&1
+}
+rsandbox
+run --require >/dev/null 2>&1
+trust_codex
+reuse_run "switch restore" 3 sw_restore_run
+check "moved tmpfiles (switch restore): exits 0" test "$reuse_rc" = 0
+
+sandbox
+put "$toml" "$toml_orig"
+rm -f "$key.pub"; put "$key.pub" "ssh-ed25519 AAAAFAKE bot-agent"
+printf 'y\nn\n' >"$dir/input"
+reuse_run "setup --codex" 1 csetup_run "$dir/input"
+
+sandbox
+agy_dir="$home/.gemini/config"; awrap="$agy_dir/bin/agy"; arec="$agy_dir/agent-identity.applied.json"
+printf '\n\ny\nn\n' >"$dir/input"
+reuse_run "setup --agy" 1 asetup_run "$dir/input"
+
 echo "== no account is named in the script"
 check "the script names no account of its own" bash -c "! grep -n -i 'shenyo' '$repo/scripts/apply-agent-identity.sh' | grep -q ."
 
