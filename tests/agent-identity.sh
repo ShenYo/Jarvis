@@ -5,9 +5,10 @@
 # sets. The real ~/.claude, ~/.codex, ~/.ssh, ~/.config/gh and keychain are never
 # read or written, and nothing reaches GitHub.
 #
-# Sandboxes are left under the printed directory rather than removed: the guard
-# this repository installs refuses recursive deletion, and a test that has to
-# step around its own subject is not testing it.
+# Sandboxes are left under the printed directory rather than removed. That is
+# the older convention of these suites, not a rule: the guard checks the
+# commands an agent runs, not what a test script does inside itself, so a
+# cleanup trap would not step around it. #167 tracks adding one here.
 #
 # APPLY_AGENT_IDENTITY (test-only, read by this file, not by the script) points
 # the suite at another copy of the script, e.g. an absent one to show the cases

@@ -2,9 +2,11 @@
 # Tests for scripts/apply-claude-guard.sh, each in its own sandbox
 # CLAUDE_CONFIG_DIR, so the real ~/.claude is never read or written.
 #
-# Sandboxes are left under the printed directory rather than removed: the
-# guard this script installs refuses recursive deletion, and a test that has
-# to step around its own subject is not testing it.
+# Sandboxes are left under the printed directory rather than removed. That is
+# the older convention of these suites, not a rule: the guard checks the
+# commands an agent runs, not what a test script does inside itself, so a
+# cleanup trap would not step around it. tests/agy-guard.sh cleans up; #167
+# tracks the rest.
 set -uo pipefail
 
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
