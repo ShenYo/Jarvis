@@ -332,9 +332,10 @@ Run this single linear flow in order:
    (`CHECK=''` when none; for multiple, wait for each or add another `env` var).
    Before re-triggering a check that already ran on this head (including before
    `gh pr ready` in step 3), record its prior `startedAt` so an older run cannot
-   satisfy the wait (otherwise leave `PREV=''`):
+   satisfy the wait (otherwise leave `PREV=''`). If the lookup fails, stop and
+   retry it: an empty `PREV` turns the freshness test off.
 
-   `PREV=$(CHECK='Sourcery review' gh pr checks <n> -R <owner/repo> --json name,startedAt -q '[.[] | select(.name == env.CHECK) | .startedAt] | max // ""')`
+   `PREV=$(CHECK='Sourcery review' gh pr checks <n> -R <owner/repo> --json name,startedAt -q '[.[] | select(.name == env.CHECK) | .startedAt] | max // ""') || echo 'lookup failed: retry before waiting'`
 
    ```sh
    CHECK='Sourcery review'   # empty when no extra check is expected
@@ -355,11 +356,12 @@ Run this single linear flow in order:
 2. **List review threads again (still a draft):**
 
    ```sh
-   gh api graphql -f query='query{repository(owner:"<owner>",name:"<repo>"){pullRequest(number:<pr>){reviewThreads(first:100){pageInfo{hasNextPage endCursor} nodes{isResolved path comments(first:1){nodes{author{login} url body}}}}}}}'
+   gh api graphql -f query='query{repository(owner:"<owner>",name:"<repo>"){pullRequest(number:<pr>){reviewThreads(first:100){pageInfo{hasNextPage endCursor} nodes{isResolved path comments(first:100){nodes{author{login} url body}}}}}}}'
    ```
 
-   Paginate with `after:"<endCursor>"` while `hasNextPage` is true. Answer new
-   findings ([How the coding agent responds](#how-the-coding-agent-responds))
+   Paginate with `after:"<endCursor>"` while `hasNextPage` is true. Read every
+   comment in an unresolved thread, not only its first: a reply may come later.
+   Answer new findings ([How the coding agent responds](#how-the-coding-agent-responds))
    and resolve every thread except the owner's own and those left open for the
    owner (conversation-resolution rulesets block merge until resolved). **Any
    push in step 1 or 2 restarts at step 1.**
