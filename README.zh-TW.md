@@ -19,7 +19,8 @@ upstream 日後能乾淨地 merge 進來。
 支援範圍：優先支援 macOS 與 Claude Code。Codex 尚待支援；agy（CLI 1.5.22，身分觀察於
 1.5.21；Antigravity IDE 2.36.0）已具備個人指示、原生 Skills 探索（`~/.agents/skills/`）、guard
 與 CLI wrapper identity（Antigravity IDE 維持 owner 身分）；Gemini CLI 不在支援範圍內。
-不支援 Linux 與 Windows。
+不支援 Linux 與 Windows，CI 只在 macOS 上測試
+（[#168](https://github.com/ShenYo/Jarvis/issues/168)）。
 
 ## 它解決的問題
 
@@ -78,8 +79,8 @@ runner 或別人的筆電上沒有這個 repository 的副本。因此專案所�
   會詢問的地方，它一律拒絕；owner 已於 2026-11-30 在 agy CLI 1.5.20 與 Antigravity IDE 2.36.0
   完成 live 驗證，2026-12-03 又在 agy CLI 1.5.22 重跑了 CLI 的部分（[agy](./docs/guard.md#agy)）。
 - **Git hooks 與 CI。** 三道[本機 hook](./docs/git-hooks.md) 在這個 clone 裡執行。
-  [`CI`](.github/workflows/ci.yml) workflow 在每個 pull request 上執行，它的四項檢查
-  （Linux 與 macOS 上的測試、Skills 檢查、secret 掃描）在 `main` 上是必要的。
+  [`CI`](.github/workflows/ci.yml) workflow 在每個 pull request 上執行，它的三項檢查
+  （macOS 上的測試、Skills 檢查、secret 掃描）在 `main` 上是必要的。
 - **發佈版本。** Jarvis 從 v1.0.0（第一個 tag）開始有版本；每個 release 的說明在
   [`CHANGELOG.md`](./CHANGELOG.md)（見[發佈版本](./docs/releases.md)）。
 - **Agent 身分。** Claude Code 與 Codex 以各自設定在每台機器上的 machine account 在
