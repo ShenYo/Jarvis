@@ -414,7 +414,7 @@ Run this single linear flow in order:
   the owner (step 3); otherwise, once pushed or when `headRefOid` changed
   (including a closing comment predating `$head`), restart from step 1.
 - **A late bot blocker you decline:** disarm if armed, keep the PR ready without
-  auto-merge, update the closing comment (keeping "Ready" unless the loop had
+  auto-merge, post or update the closing comment ("Ready" unless the loop had
   stopped) with the blocker under "Remaining blockers", "The owner must decide",
   "Open disagreements" and "Threads left open for the owner", and tell the owner.
 
