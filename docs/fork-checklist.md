@@ -44,8 +44,7 @@ ruleset on `main` upstream has four rules:
 - `pull_request`: one approval, code-owner review, approval of the most recent
   push, stale approvals dismissed on push, required review-thread resolution,
   and an extra approval for unattributed changes;
-- `required_status_checks`: `tests (ubuntu-latest)`, `tests (macos-latest)`,
-  `skills` and `gitleaks`;
+- `required_status_checks`: `tests (macos-latest)`, `skills` and `gitleaks`;
 - `deletion` and `non_fast_forward`.
 
 The ruleset is the file [`.github/rulesets/main.json`](../.github/rulesets/main.json).

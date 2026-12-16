@@ -12,7 +12,25 @@ repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 apply="${APPLY_AGY_GUARD:-$repo/scripts/apply-agy-guard.sh}"
 src="$repo/.agents/claude-guard/bash-guard.py"
 notes_src="$repo/.agents/claude-guard/session-notes.py"
-root=$(mktemp -d "${TMPDIR:-/tmp}/agy-guard-test.XXXXXX")
+# Unlike the older suites, this one removes its sandbox when it exits: the
+# guard checks the commands an agent runs, not what a test script does inside
+# itself, so the cleanup trap does not step around it (#165, #167). Setting the
+# traps before mktemp narrows the startup window but does not close it: a
+# signal that lands inside mktemp can still leave the directory behind. A
+# trapped signal clears its own trap and re-raises itself; bash then runs
+# cleanup as the EXIT trap, and the run still dies by that signal.
+root=
+cleanup() {
+  local rc=$?
+  if [ -n "${root:-}" ] && ! rm -rf -- "$root"; then
+    echo "FAIL could not remove the sandbox $root" >&2
+    [ "$rc" -eq 0 ] && rc=1
+  fi
+  return "$rc"
+}
+trap cleanup EXIT
+for s in HUP INT TERM; do trap "trap - $s; kill -$s \$\$" "$s"; done
+root=$(mktemp -d "${TMPDIR:-/tmp}/agy-guard-test.XXXXXX") && [ -n "$root" ] || exit 1
 echo "sandboxes: $root"
 
 fails=0
