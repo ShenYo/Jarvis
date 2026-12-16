@@ -123,6 +123,9 @@ In place:
   resume, the same hook lists the repository's active and flagged task handoffs,
   and a new agy session (not a resumed one) gets the same list
   ([Session notes](./docs/session-notes.md)).
+- **Statusline.** Claude Code's and agy CLI's statusline scripts and Codex's
+  `[tui]` statusline settings are kept under `statusline/` and installed or
+  checked with `scripts/apply-statusline.sh` ([Statusline](./docs/statusline.md)).
 
 Pending:
 
@@ -198,6 +201,7 @@ step in order, with a check after each.
 | [Dispatch policy](./docs/dispatch/policy.md) | You are handing work to another model. |
 | [Model routing](./docs/dispatch/model-routing.md) | You are choosing a subagent's model, or a vendor shipped or retired one. |
 | [Session notes](./docs/session-notes.md) | You want to know when to compact a session, what the session-notes Skill and its hooks do, or where a note for later belongs (including the personal lesson vault). |
+| [Statusline](./docs/statusline.md) | You want to know how Claude Code, Codex, and agy CLI statusline scripts and settings are managed and applied. |
 | [Changelog](./CHANGELOG.md) | You want to know what changed in a release and what to do on this machine. |
 
 The setup guide comes in English and in [Traditional Chinese](./docs/setup-new-machine.zh-TW.md);
@@ -210,5 +214,6 @@ every other document is in English, with a Chinese summary at the top.
   `~/.codex/skills/*`) — generated bridge entries; the script creates or
   replaces canonical-name entries only when they are missing or dangling, and
   prunes dangling links into `.agents/skills/` left by a removed Skill.
-- `~/.claude/settings.json`, `~/.codex/config.toml` — machine settings that may
-  contain tokens or paths; deliberately left out for now, worth revisiting.
+- `~/.claude/settings.json`, `~/.codex/config.toml`, `~/.gemini/antigravity-cli/settings.json` — machine settings that may
+  contain tokens or paths are not tracked whole; Jarvis merges only the
+  specific keys it manages (guard, agent identity, statusline).

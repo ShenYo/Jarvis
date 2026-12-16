@@ -70,6 +70,7 @@ fixture() {
     HOME="$h" CODEX_HOME="$cx" bash "$repo/scripts/apply-codex-guard.sh" >>"$root/$1.setup" 2>&1 || echo "fixture $1: codex guard failed"
     trust "$cx"
   fi
+  HOME="$h" CODEX_HOME="$cx" bash "$repo/scripts/apply-statusline.sh" >>"$root/$1.setup" 2>&1 || echo "fixture $1: statusline failed"
 }
 
 # run <name>: doctor in that sandbox; sets $code and $log.
@@ -471,9 +472,11 @@ expect "a check that exits 2: the other checks still ran" bash -c "grep -Eq '^ok
 # The lock check reads HEAD; this checks the working tree. The checkout is the real one, so the change is made in a
 # copy of the checkout's .agents/skills tree view: a scratch repository with the same layout.
 scratch="$root/lockrepo"
-mkdir -p "$scratch/scripts" "$scratch/.agents/skills"
+mkdir -p "$scratch/scripts" "$scratch/.agents/skills" "$scratch/statusline"
 cp "$repo/scripts/doctor.sh" "$repo/scripts/check-skill-lock.sh" "$repo/scripts/apply-claude-guard.sh" \
-   "$repo/scripts/apply-codex-guard.sh" "$repo/scripts/apply-agy-guard.sh" "$repo/scripts/apply-agent-identity.sh" "$scratch/scripts/"
+   "$repo/scripts/apply-codex-guard.sh" "$repo/scripts/apply-agy-guard.sh" "$repo/scripts/apply-statusline.sh" \
+   "$repo/scripts/apply-agent-identity.sh" "$scratch/scripts/"
+cp "$repo"/statusline/* "$scratch/statusline/"
 cp "$repo/sync-personal-skills.sh" "$scratch/"
 mkdir -p "$scratch/.agents/claude-guard"; cp "$repo"/.agents/claude-guard/* "$scratch/.agents/claude-guard/"
 printf 'name: demo\n' >"$scratch/.agents/skills/SKILL.md" 2>/dev/null; rm -f "$scratch/.agents/skills/SKILL.md"
@@ -818,6 +821,36 @@ run agy-id-bad
 expect "identity-agy tampered wrapper: exit 1, PROBLEM identity-agy, fix names --check --agy" bash -c "
   [ $code = 1 ] && grep -Eq '^PROBLEM +identity-agy ' '$log' && grep -Eq 'fix: bash .*apply-agent-identity.sh --check --agy' '$log'"
 clear_ident
+
+# --- statusline ---------------------------------------------------------------
+fixture statusline-ok; run statusline-ok
+expect "statusline ok: doctor reports ok statusline and exits 0" bash -c "
+  [ $code = 0 ] && grep -Eq '^ok +statusline ' '$log' && ! grep -q '^PROBLEM' '$log'"
+
+echo "# drift" >>"$h/.claude/statusline-command.sh"
+run statusline-claude-drift
+expect "statusline Claude drift: PROBLEM statusline, exit 1, fix names apply-statusline.sh" bash -c "
+  [ $code = 1 ] && grep -Eq '^PROBLEM +statusline ' '$log' && grep -Eq 'fix: bash .*apply-statusline.sh' '$log'"
+HOME="$h" CODEX_HOME="$cx" bash "$repo/scripts/apply-statusline.sh" >>"$root/statusline-fix.setup" 2>&1
+
+python3 - "$cx/config.toml" <<'PY'
+import sys
+t = open(sys.argv[1]).read().replace("status_line_use_colors = true", "status_line_use_colors = false")
+open(sys.argv[1], "w").write(t)
+PY
+run statusline-codex-drift
+expect "statusline Codex drift: PROBLEM statusline, exit 1" bash -c "
+  [ $code = 1 ] && grep -Eq '^PROBLEM +statusline ' '$log'"
+HOME="$h" CODEX_HOME="$cx" bash "$repo/scripts/apply-statusline.sh" >>"$root/statusline-fix.setup" 2>&1
+
+mkdir -p "$h/.gemini/antigravity-cli"
+run statusline-agy-missing
+expect "statusline agy missing when ~/.gemini/antigravity-cli exists: PROBLEM statusline, exit 1" bash -c "
+  [ $code = 1 ] && grep -Eq '^PROBLEM +statusline ' '$log'"
+HOME="$h" CODEX_HOME="$cx" bash "$repo/scripts/apply-statusline.sh" >>"$root/statusline-fix.setup" 2>&1
+run statusline-agy-ok
+expect "statusline agy applied: ok statusline, exit 0" bash -c "
+  [ $code = 0 ] && grep -Eq '^ok +statusline ' '$log'"
 
 echo
 if [ "$fails" -gt 0 ]; then echo "$fails of $total failed"; exit 1; fi

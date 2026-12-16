@@ -16,7 +16,7 @@ set -uo pipefail
 for v in $(compgen -e | grep -E '^(GIT_CONFIG_|GIT_AUTHOR_|GIT_COMMITTER_)'); do unset "$v"; done
 unset GIT_SSH_COMMAND GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GH_CONFIG_DIR GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN \
   GITHUB_ENTERPRISE_TOKEN GH_HOST JARVIS_AGENT_IDENTITY JARVIS_REQUIRE_AGENT_IDENTITY CODEX_HOME CLAUDE_CONFIG_DIR \
-  XDG_CONFIG_HOME JARVIS_AGENT_IDENTITY_FILE
+  XDG_CONFIG_HOME JARVIS_AGENT_IDENTITY_FILE AGY_CLI_DIR
 
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 script="${BOOTSTRAP:-$repo/scripts/bootstrap.sh}"
@@ -126,6 +126,9 @@ run resume
 expect "exit 0" test "$code" = 0
 expect "it says stages 1 and 2 are done" has '^bootstrap: stages 1 and 2 are done'
 expect "Codex's trust is reported" has '^ok    Codex guard is installed and Codex trusts it'
+expect "statusline was applied" has '^done  statusline: applied'
+expect "Claude statusline script was copied" test -f "$h/.claude/statusline-command.sh"
+expect "Codex config.toml has statusline settings" python3 -c "import tomllib; assert tomllib.load(open('$cx/config.toml','rb'))['tui']['status_line_use_colors'] is True"
 expect "stage 3 is named optional and not demanded" has 'stage 3, the agent identity'
 
 echo "== a second run changes nothing"
@@ -134,6 +137,7 @@ run second
 after=$(state "$h")
 expect "exit 0" test "$code" = 0
 expect "the HOME and the clone are byte-identical" test "$before" = "$after"
+expect "statusline is reported ok on second run" has '^ok    statusline is installed'
 expect "every step is reported already done" hasnot '^done  '
 
 echo "== --check is doctor's report and changes nothing"
@@ -182,6 +186,21 @@ after=$(state "$h")
 expect "with ~/.gemini/config second run: exit 0" test "$code" = 0
 expect "with ~/.gemini/config second run: reports agy guard installed" has '^ok    agy guard is installed'
 expect "with ~/.gemini/config second run: HOME and clone are byte-identical" test "$before" = "$after"
+
+echo "== with ~/.gemini/antigravity-cli present, bootstrap installs agy statusline and a second run reports it ok"
+sandbox withagycli
+mkdir -p "$h/.claude" "$h/.gemini/antigravity-cli"
+run withagycli
+expect "with ~/.gemini/antigravity-cli: exit 0" test "$code" = 0
+expect "with ~/.gemini/antigravity-cli: agy statusline script copied" test -f "$h/.gemini/antigravity-cli/statusline-command.sh"
+expect "with ~/.gemini/antigravity-cli: settings.json has statusLine" jq -e '.statusLine.enabled == true' "$h/.gemini/antigravity-cli/settings.json" >/dev/null
+expect "with ~/.gemini/antigravity-cli: reports done statusline" has '^done  statusline: applied'
+before=$(state "$h")
+run withagycli2
+after=$(state "$h")
+expect "with ~/.gemini/antigravity-cli second run: exit 0" test "$code" = 0
+expect "with ~/.gemini/antigravity-cli second run: reports statusline installed" has '^ok    statusline is installed'
+expect "with ~/.gemini/antigravity-cli second run: HOME and clone are byte-identical" test "$before" = "$after"
 
 echo "== with both untrusted Codex and ~/.gemini/config, agy guard is applied before the Codex trust stop"
 sandbox agybeforecodex
