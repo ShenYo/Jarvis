@@ -17,6 +17,10 @@ loads; nothing here repeats them.
 
 Nothing in this repository is a dependency of any project. A consumer project
 must build, test, and pass CI on a machine that has no copy of it.
+Jarvis depends on no other project or personal repository either: it
+installs, tests and passes CI on a machine that has none of them. What it
+fetches is third-party: the actions and tools its CI workflow names, and a
+vendored Skill's upstream when that Skill is installed or updated.
 
 ## Most of this repository is not ours to edit
 
