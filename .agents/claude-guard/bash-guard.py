@@ -434,7 +434,7 @@ class Ctx:
         target = re.sub(r"^\$(HOME|\{HOME\})", "~", target)
         if self.cwd is None and not target.startswith(("/", "~")):
             return None
-        if "__SUBST__" in target or PARAM_DEFAULT in target or "$" in target or "`" in target:
+        if "__SUBST__" in target or PARAM_UNSAFE in target or "$" in target or "`" in target:
             return None
         return os.path.normpath(os.path.join(self.cwd or "/", os.path.expanduser(target)))
 
@@ -499,107 +499,36 @@ def _scan_paren_sub(text, start):
     return text[start:j - 1], j
 
 
-PARAM_DEFAULT_OPS = ("::=", ":-", ":=", ":+", ":?", "-", "=", "+", "?")
+SAFE_PARAM_RE = re.compile(
+    r"^(?:"
+    r"#?(?:[A-Za-z_][A-Za-z0-9_]*|[0-9]+)"
+    r"|(?:[A-Za-z_][A-Za-z0-9_]*|[0-9]+)(?:##?|%%?).*"
+    r"|(?:[A-Za-z_][A-Za-z0-9_]*|[0-9]+):(?:[0-9]+|[ \t]+-[0-9]+)(?::[ \t]*-?[0-9]+)?"
+    r")$",
+    re.S,
+)
 
 
-def has_param_default_op(body):
-    """True when the body of a ${...} expansion has a default, alternative,
-    assign or error operator after its parameter target (and optional zsh
-    flags, prefixes or [...] subscripts). Ignores ${x}, ${#x}, ${x%-*},
-    ${x/-/_}, ${x:0:3}, ${x: -1} and ${x:t}."""
-    p, m = 0, len(body)
-    while p < m and body[p] == "(":
-        depth = 1
-        p += 1
-        while p < m and depth:
-            if body[p] == "\\" and p + 1 < m:
-                p += 2
-                continue
-            if body[p] == "(":
-                depth += 1
-            elif body[p] == ")":
-                depth -= 1
-            p += 1
-    if body.startswith(("::=", ":-", ":=", ":+", ":?"), p):
-        return True
-    while p < m:
-        if body[p] in "~=^+":
-            p += 1
-        elif body[p] in "#!" and p + 1 < m and body[p + 1] not in ":-+=?":
-            p += 1
-        else:
-            break
-    if p >= m:
+def is_safe_param_expansion(body):
+    """True only for read-only ${...} forms that cannot synthesize literal text:
+    plain name/positional (${x}, ${1}), length (${#x}), prefix/suffix strips
+    (${x#...}, ${x##...}, ${x%...}, ${x%%...}), or numeric substrings
+    (${x:1}, ${x:1:2}, ${x: -1}, ${x:0:-1}). Everything else (defaults,
+    / substitution, zsh (...) flags, ${!x...}, ^/=/~ modifiers, subscripts,
+    history modifiers, nested unsafe expansions, etc.) is treated as unreadable."""
+    if PARAM_UNSAFE in body:
         return False
-    if body.startswith("${", p):
-        depth = 1
-        p += 2
-        q = None
-        while p < m and depth:
-            if q:
-                if body[p] == "\\" and p + 1 < m:
-                    p += 2
-                    continue
-                if body[p] == q:
-                    q = None
-            elif body[p] == "\\" and p + 1 < m:
-                p += 2
-                continue
-            elif body[p] == '"':
-                q = '"'
-            elif body[p] == "{":
-                depth += 1
-            elif body[p] == "}":
-                depth -= 1
-            p += 1
-    elif body[p] == '"':
-        p += 1
-        while p < m and body[p] != '"':
-            p += 2 if body[p] == "\\" and p + 1 < m else 1
-        if p < m:
-            p += 1
-    else:
-        ident = re.match(r"^(?:[A-Za-z_][A-Za-z0-9_]*|[0-9]+)", body[p:])
-        if ident:
-            p += ident.end()
-        elif body[p] in "@*#?-$!_":
-            p += 1
-        else:
-            return False
-    while p < m and body[p] == "[":
-        depth = 1
-        p += 1
-        q = None
-        while p < m and depth:
-            if q:
-                if body[p] == "\\" and p + 1 < m:
-                    p += 2
-                    continue
-                if body[p] == q:
-                    q = None
-            elif body[p] == "\\" and p + 1 < m:
-                p += 2
-                continue
-            elif body[p] in "'\"":
-                q = body[p]
-            elif body[p] == "[":
-                depth += 1
-            elif body[p] == "]":
-                depth -= 1
-            p += 1
-    return body.startswith(PARAM_DEFAULT_OPS, p)
+    return bool(SAFE_PARAM_RE.match(body))
 
 
 def scan_param_expansion(text, start, outer_quote, subs, problems):
     """Scan a live ${...} starting at `start` (outside single quotes and not
     backslash-escaped). Nested $(...) / `...` / $'...' are still extracted,
-    and `#` inside ${...} is not a comment. Returns (replacement, next_index,
-    has_default)."""
+    and `#` inside ${...} is not a comment. Returns (replacement, next_index)."""
     j, n = start + 2, len(text)
     inner_quote = None
     brace_depth = 1
     parts = []
-    inner_has_default = False
     while j < n:
         ch = text[j]
         if inner_quote == "'":
@@ -640,9 +569,7 @@ def scan_param_expansion(text, start, outer_quote, subs, problems):
             j += 1
             continue
         if text.startswith("${", j):
-            rep, j, sub_default = scan_param_expansion(text, j, outer_quote or inner_quote, subs, problems)
-            if sub_default:
-                inner_has_default = True
+            rep, j = scan_param_expansion(text, j, outer_quote or inner_quote, subs, problems)
             parts.append(rep)
             continue
         if text.startswith("$(", j):
@@ -657,7 +584,7 @@ def scan_param_expansion(text, start, outer_quote, subs, problems):
             parts.append("__SUBST__")
             j = k + 1
             continue
-        if inner_quote is None and ch == "{":
+        if outer_quote is None and inner_quote is None and ch == "{":
             brace_depth += 1
             parts.append(ch)
             j += 1
@@ -672,19 +599,20 @@ def scan_param_expansion(text, start, outer_quote, subs, problems):
             continue
         parts.append(ch)
         j += 1
+    if brace_depth != 0 or inner_quote is not None:
+        problems.append("unclosed parameter expansion ${...} cannot be parsed safely")
     body = "".join(parts)
-    is_default = inner_has_default or has_param_default_op(body)
-    if is_default:
-        return PARAM_DEFAULT, j, True
-    return "${" + body + ("}" if brace_depth == 0 else ""), j, False
+    if not is_safe_param_expansion(body):
+        return PARAM_UNSAFE, j
+    return "${" + body + ("}" if brace_depth == 0 else ""), j
 
 
 def cut_substitutions(text, subs, problems):
     """Pull out $(...), `...`, <(...) and >(...); turn unquoted newlines
     into `;`. Each substitution becomes a placeholder word, and its text is
     appended to `subs` to be analysed as a command of its own. Live ${...}
-    with a default/alternative/assign/error operator becomes PARAM_DEFAULT. A
-    $'...' the guard cannot read as zsh does adds a reason to `problems`."""
+    not in the safe allowlist becomes PARAM_UNSAFE. A $'...' or unclosed
+    ${...} the guard cannot read as zsh does adds a reason to `problems`."""
     out = []
     i, n = 0, len(text)
     quote = None
@@ -731,7 +659,7 @@ def cut_substitutions(text, subs, problems):
             i += 1
             continue
         if text.startswith("${", i):
-            rep, i, _ = scan_param_expansion(text, i, quote, subs, problems)
+            rep, i = scan_param_expansion(text, i, quote, subs, problems)
             out.append(rep)
             continue
         opener = text[i:i + 2]
@@ -760,14 +688,13 @@ def cut_substitutions(text, subs, problems):
     return "".join(out)
 
 
-PARAM_DEFAULT = "\x1f__PARAM_DEFAULT__\x1f"
-PARAM_DEFAULT_REASON = (
-    "parameter expansion with a default/alternative/assign/error operator "
-    "hides the command or its options, so the command cannot be judged; "
-    "write it without the expansion"
+PARAM_UNSAFE = "\x1f__PARAM_UNSAFE__\x1f"
+PARAM_UNSAFE_REASON = (
+    "parameter expansion in this position can hide the command or its options, "
+    "so the command cannot be judged; write it without the expansion"
 )
-# Commands whose arguments the guard inspects; a live parameter-expansion default
-# in any argument of these commands fails closed.
+# Commands whose arguments the guard inspects; a live non-allowlisted
+# parameter expansion in any argument of these commands fails closed.
 INSPECTED_CMDS = {"git", "gh", "rm", "find", "eval", "trap", "unset"}
 
 
@@ -946,18 +873,18 @@ def check_assignment(name, value, res):
     if is_identity_var(name):
         res.override("sets %s" % name)
     if up == "GIT_CONFIG_PARAMETERS":
-        if PARAM_DEFAULT in value:
-            res.unsure(PARAM_DEFAULT_REASON)
+        if PARAM_UNSAFE in value:
+            res.unsure(PARAM_UNSAFE_REASON)
         elif "hookspath" in value.lower():
             res.no("GIT_CONFIG_PARAMETERS sets core.hooksPath, which skips Git hooks")
     if up.startswith("GIT_CONFIG_KEY_"):
-        if PARAM_DEFAULT in value:
-            res.unsure(PARAM_DEFAULT_REASON)
+        if PARAM_UNSAFE in value:
+            res.unsure(PARAM_UNSAFE_REASON)
         elif value.lower() == "core.hookspath":
             res.no("GIT_CONFIG_KEY_* sets core.hooksPath, which skips Git hooks")
     if up == "HUSKY":
-        if PARAM_DEFAULT in value:
-            res.unsure(PARAM_DEFAULT_REASON)
+        if PARAM_UNSAFE in value:
+            res.unsure(PARAM_UNSAFE_REASON)
         elif value == "0":
             res.no("HUSKY=0 skips Git hooks")
 
@@ -1015,8 +942,8 @@ def strip_options(name, argv, res):
     split = None
     while argv:
         a = argv[0]
-        if PARAM_DEFAULT in a:
-            res.unsure(PARAM_DEFAULT_REASON)
+        if PARAM_UNSAFE in a:
+            res.unsure(PARAM_UNSAFE_REASON)
             return argv, split
         if a == "--":
             return argv[1:], split
@@ -1036,8 +963,8 @@ def strip_options(name, argv, res):
             opt, eq, val = a.partition("=")
             if opt in long_vals and not eq:
                 val, argv = (argv[1] if len(argv) > 1 else ""), argv[1:]
-            if PARAM_DEFAULT in val:
-                res.unsure(PARAM_DEFAULT_REASON)
+            if PARAM_UNSAFE in val:
+                res.unsure(PARAM_UNSAFE_REASON)
             if opt == "--split-string":
                 split = val
             if name == "env" and opt == "--unset" and is_identity_var(val):
@@ -1058,8 +985,8 @@ def strip_options(name, argv, res):
                     if ch in short_vals:
                         val = a[j + 1:] if len(a) > j + 1 else (argv[1] if len(argv) > 1 else "")
                         nxt_val = len(a) == j + 1
-                        if PARAM_DEFAULT in val:
-                            res.unsure(PARAM_DEFAULT_REASON)
+                        if PARAM_UNSAFE in val:
+                            res.unsure(PARAM_UNSAFE_REASON)
                         if ch == "S":
                             split = val
                         if ch == "u" and is_identity_var(val):
@@ -1069,8 +996,8 @@ def strip_options(name, argv, res):
                 continue
             if letter in short_vals:
                 val = a[2:] if len(a) > 2 else (argv[1] if len(argv) > 1 else "")
-                if PARAM_DEFAULT in val:
-                    res.unsure(PARAM_DEFAULT_REASON)
+                if PARAM_UNSAFE in val:
+                    res.unsure(PARAM_UNSAFE_REASON)
                 argv = argv[1:] if len(a) > 2 else argv[2:]
             else:
                 argv = argv[1:]
@@ -1103,12 +1030,10 @@ def unwrap(argv, res, seen=None):
             seen.append(name)
         argv, split = strip_options(name, argv[1:], res)
         if split is not None:
-            if PARAM_DEFAULT in split:
-                res.unsure(PARAM_DEFAULT_REASON)
             argv = shlex.split(split) + argv  # and unwrap what it split, too
         if name == "timeout" and argv:
-            if PARAM_DEFAULT in argv[0]:
-                res.unsure(PARAM_DEFAULT_REASON)
+            if PARAM_UNSAFE in argv[0]:
+                res.unsure(PARAM_UNSAFE_REASON)
             argv = argv[1:]  # the duration
         if argv and argv[0].startswith("-"):
             raise ValueError("unrecognised %s option %s" % (name, argv[0]))
@@ -1149,8 +1074,8 @@ def analyze_argv(argv, ctx, res, depth, bodies, piped=(), forked=False):
         res.not_rm = True  # anything else in the line could change an rm target first
     if not argv:
         return
-    if PARAM_DEFAULT in argv[0]:
-        res.unsure(PARAM_DEFAULT_REASON)
+    if PARAM_UNSAFE in argv[0]:
+        res.unsure(PARAM_UNSAFE_REASON)
         return
     args = argv[1:]
 
@@ -1167,8 +1092,8 @@ def analyze_argv(argv, ctx, res, depth, bodies, piped=(), forked=False):
             return
         follow_cd(name, [a for a in args if a not in ("-P", "-L", "-e", "-@")], ctx)
         return
-    if (name in SHELLS or name in INSPECTED_CMDS or INTERPRETERS.match(name)) and any(PARAM_DEFAULT in a for a in args):
-        res.unsure(PARAM_DEFAULT_REASON)
+    if (name in SHELLS or name in INSPECTED_CMDS or INTERPRETERS.match(name)) and any(PARAM_UNSAFE in a for a in args):
+        res.unsure(PARAM_UNSAFE_REASON)
         return
     if name in SHELLS:
         mode, code = shell_mode(args)
@@ -1194,8 +1119,8 @@ def analyze_argv(argv, ctx, res, depth, bodies, piped=(), forked=False):
             m = ASSIGN.match(a)
             if m:
                 check_assignment(m.group(1), m.group(2), res)
-            elif PARAM_DEFAULT in a:
-                res.unsure(PARAM_DEFAULT_REASON)
+            elif PARAM_UNSAFE in a:
+                res.unsure(PARAM_UNSAFE_REASON)
         return
     if INTERPRETERS.match(name):
         inline = interpreter_code(args)
@@ -2400,7 +2325,7 @@ def temporary_path(target):
     resolved, lies strictly under a temporary root. A variable, a
     substitution, a glob, a brace, a ~ or a zsh glob character (^ # ( ) !)
     is not literal."""
-    if not os.path.isabs(target) or "__SUBST__" in target or PARAM_DEFAULT in target or re.search(r"[$`*?\[\]{}~^#()!]", target):
+    if not os.path.isabs(target) or "__SUBST__" in target or re.search(r"[$`*?\[\]{}~^#()!]", target):
         return False
     path = os.path.realpath(target)
     return any(path.startswith(r + os.sep) for r in temporary_roots())

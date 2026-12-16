@@ -1677,7 +1677,7 @@ else echo "FAIL reason for an unreadable \$'...': $why"; fails=$((fails + 1)); f
 probe deny 'coproc cd /; git yolo'
 TMPDIR="$tmpd" probe deny "if [[ -d $tmpd/keep ]] rm -r $tmpd/keep"
 TMPDIR="$tmpd" probe deny "coproc rm -r $tmpd/keep"
-# Parameter-expansion defaults/alternatives/assigns/errors hide commands or options (#142).
+# Live non-allowlisted parameter expansions hide commands or options (#142).
 probe deny 'rm ${x:--rf} ~/x'
 probe deny '${x:-git} push --force'
 probe deny 'git push ${x:---force}' "$feat"
@@ -1703,20 +1703,53 @@ probe deny 'echo ${x:-git push --force} | sh'
 probe deny 'env ${x:-rm} -rf ~/x'
 probe deny 'env -S "${x:-rm -rf ~/x}"'
 probe deny 'env -u "${x:-GH_CONFIG_DIR}" gh pr create'
+probe deny 'env --unset "${x:-GH_CONFIG_DIR}" ls'
+probe deny 'env --unset "${x:-GH_CONFIG_DIR}" gh pr create'
 probe deny 'env FOO=${=x:-a} ls'
 probe deny 'env FOO=${x:-bar} ls'
+probe deny 'env FOO="${(s:,:)x:-a,rm,-rf,~/x}" ls'
 probe deny 'sudo ${x:-rm} -rf ~/x'
+probe deny 'sudo -u ${x:-root} ls'
 probe deny 'command ${x:-rm} -rf ~/x'
 probe deny 'builtin ${x:-cd} /'
 probe deny 'nocorrect ${x:-rm} -rf ~/x'
 probe deny 'time ${x:-rm} -rf ~/x'
 probe deny 'timeout ${x:-5} ls'
+probe deny 'timeout -- ${x:-5} ls'
 probe deny 'gh ${x:-pr} merge 1'
 probe deny 'find . ${x:--delete}'
 probe deny 'bash ${x:--c} "rm -rf ~/x"'
+probe deny "eval echo \${x:-';rm -rf ~/x'}"
+probe deny 'trap "echo ${x:-;rm -rf ~/x}" EXIT'
+probe deny "python3 -c \"\${x:-import os; os.system('rm -rf ~/x')}\""
 probe deny 'HUSKY=${x:-0} git commit -m x'
+probe deny 'GIT_CONFIG_PARAMETERS=${x:-core.hooksPath=/tmp} git commit -m x'
+probe deny 'GIT_CONFIG_KEY_0=${x:-core.hooksPath} GIT_CONFIG_VALUE_0=/tmp GIT_CONFIG_COUNT=1 git commit -m x'
 probe deny 'export ${x:-HUSKY=0}'
 probe deny 'unset ${x:-GH_CONFIG_DIR}'
+# Blocker 1 regression: unbalanced { inside double-quoted ${...} must not swallow following commands.
+probe deny 'echo "${x:-{}"; rm -rf ~/x; echo "}"'
+probe deny 'echo "${x:-{}"; git push --force; echo "}"'
+probe deny 'echo "${x:-{}"; git commit --no-verify -m x; echo "}"'
+probe deny 'echo "${x:-{}"; git reset --hard HEAD; echo "}"'
+probe deny 'echo "${(j:{:)x}"; rm -rf ~/x; echo "}"'
+probe deny 'echo "${x:-unclosed'
+# Blocker 2 allowlist: non-default operators that insert/transform text also fail closed.
+probe deny 'rm ${x/#/-rf} ~/x'
+probe deny 'rm ${x:/#/-rf} ~/x'
+probe deny 'rm ${(l:1::-:)}rf ~/x'
+probe deny 'git push ${(l:2::-:)}force'
+probe deny 'git reset ${x/#/--hard}'
+probe deny '${x/#/git} push --force'
+probe deny 'git reset ${x:s//--hard/}'
+probe deny 'rm ${~x} ~/x'
+probe deny 'rm ${=x} ~/x'
+probe deny 'rm ${^x} ~/x'
+probe deny 'rm ${x:-1} ~/x'
+probe deny 'rm ${x:1+1} ~/x'
+probe deny 'rm "${#x:--rf}" ~/x'
+probe deny '${!x} push --force'
+probe deny '${!x:-git} push --force'
 jq -n --arg c 'rm ${x:--rf} ~/x' --arg d "$feat" '{tool_name: "Bash", tool_input: {command: $c}, cwd: $d}' >"$root/in.json"
 why=$("$py" -I "$hook" $hook_args <"$root/in.json" | jq -r '.hookSpecificOutput.permissionDecisionReason // empty')
 total=$((total + 1))
@@ -1736,10 +1769,25 @@ probe allow 'export FOO="${BAR:-default}"'
 probe allow "git commit -m 'docs: \${x:-default}'"
 probe allow 'git commit -m "docs: \${x:-default}"'
 probe allow "rm '\${x:--rf}' ~/x"
+probe allow "echo \${x:-'}'} ; git status"
+probe allow "echo \${x:-\$'}'} ; git status"
+probe deny 'echo ${x:-$'\''\0'\''} ; git status'
 probe allow 'echo "${x%-*}"'
 probe allow 'git status -- "${x}"'
+probe allow 'git status -- "${1}"'
+probe allow 'git log -n "${#x}"'
+probe allow 'git status -- "${x#prefix}"'
+probe allow 'git status -- "${x##*/}"'
+probe allow 'git status -- "${x%-*}"'
+probe allow 'git status -- "${x%%.*}"'
+probe allow 'git status -- "${x:1}"'
+probe allow 'git status -- "${x:1:2}"'
+probe allow 'git status -- "${x: -1}"'
+probe allow 'git status -- "${x:0:-1}"'
+probe allow 'n=${n:-0}; echo $(( n + 1 ))'
 probe allow 'time ls ${HOME:-/tmp}'
 probe ask 'cd "${TMPDIR:-/tmp}" && git push' "$onmain"
+probe ask 'cd "${x:-/}" && cd .. && git push' "$feat"
 # The scratchpad root is fixed in the guard, so the suite loads the guard as a
 # module and points SCRATCH_ROOT_FMT at directories of its own.
 sp="$root/scratch"; mkdir -p "$sp"
