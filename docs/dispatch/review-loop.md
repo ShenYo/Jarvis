@@ -305,10 +305,10 @@ On a draft (`isDraft: true`, or WIP mark in `title`), start at step 1. When
 already ready (`isDraft: false` and no WIP mark), skip `gh pr ready`: set
 `head` to `headRefOid`, run step 1's wait and step 2's thread listing, then
 confirm `headRefOid == $head`. If a check failed by step 1's rules, a push is
-needed, `headRefOid` changed, or an existing closing comment predates `$head`,
-follow **After ready** (for a declined bot blocker, its declined-blocker
-rule). Otherwise post or update the closing comment if missing or stale (step
-5), then run step 6.
+needed, `headRefOid` changed, or an existing closing comment's `Head` differs
+from `headRefOid`, follow **After ready** (for a declined bot blocker, its
+declined-blocker rule). Otherwise post or update the closing comment if
+missing or stale (step 5), then run step 6.
 
 Run this single linear flow in order:
 
@@ -328,12 +328,16 @@ Run this single linear flow in order:
    Poll in a background task where the CLI has one (`run_in_background` in
    Claude Code), never foreground `--watch` (time limits cut it off; macOS has
    no `timeout`). Bound each wait to 90 minutes from its start (unless repo docs
-   set another). Pass any expected check name via `CHECK`, never into `-q`
-   (`CHECK=''` when none; for multiple, wait for each or add another `env` var).
-   Before re-triggering a check that already ran on this head (including before
-   `gh pr ready` in step 3), record its prior `startedAt` so an older run cannot
-   satisfy the wait (otherwise leave `PREV=''`). If the lookup fails, stop and
-   retry it: an empty `PREV` turns the freshness test off.
+   set another). Before waiting, if `gh pr checks` reports no checks and no
+   workflow or ruleset expects one, skip the wait. Pass any expected check name
+   via `CHECK`, never into `-q` (`CHECK=''` when none; for multiple, wait for
+   each or add another `env` var). Before re-triggering a check that already ran
+   on this head (including before `gh pr ready` in step 3), record its prior
+   `startedAt` so an older run cannot satisfy the wait (otherwise leave
+   `PREV=''`). If the lookup fails, stop and retry it: an empty `PREV` turns the
+   freshness test off. `PREV` freshness works only for check runs; if a
+   re-triggered check has no `startedAt` (a commit status), fail closed — wait
+   until it first shows `pending` and finishes, or count it failed at the bound.
 
    `PREV=$(CHECK='Sourcery review' gh pr checks <n> -R <owner/repo> --json name,startedAt -q '[.[] | select(.name == env.CHECK) | .startedAt] | max // ""') || echo 'lookup failed: retry before waiting'`
 
@@ -349,7 +353,8 @@ Run this single linear flow in order:
 
    **Counting checks:** `fail`, `cancel`, still `pending` at the bound, and an
    expected or required check that never appears all count as failed. `skipping`
-   counts as passed unless it is a required check skipped because of the draft.
+   counts as passed unless it is a required check skipped because of the draft;
+   list any skipped required check under "Not verified" in the closing comment.
    Known-flaky checks named in the repo's docs count as passed and are listed. A
    repo with no checks has nothing to wait for.
 
@@ -379,7 +384,9 @@ Run this single linear flow in order:
    - **Otherwise,** confirm `headRefOid == $head` (if changed, restart at step
      1), record `PREV` (step 1) for any check that already ran on this head and
      will re-run on ready, then run `gh pr ready <n> -R <owner/repo>`. If that
-     fails, post "Stopped" with the error, arm nothing, and tell the owner.
+     fails, read `isDraft` back and run `gh pr ready <n> --undo -R <owner/repo>`
+     if it is already ready, then post "Stopped" with the error, arm nothing,
+     and tell the owner.
 
 4. **Wait for ready-triggered checks and re-list threads.** If marking ready
    starts any check, run step 1's wait loop (fresh 90-minute bound, check in
@@ -398,23 +405,25 @@ Run this single linear flow in order:
    substantive, add "another review round?" under "The owner must decide"), and
    "run it again or merge" there if a known-flaky required check failed.
 
-6. **Arm auto-merge last — only if** nothing needs the owner, every required
-   check passed (a failed known-flaky required check still blocks merge), and
-   `headRefOid` still equals `$head` (if changed, follow **After ready**).
-   Auto-merge is never armed before step 4 finishes. Then tell the owner in the
-   session that the PR is ready, or what they must decide.
+6. **Arm auto-merge last — only if** nothing needs the owner and every required
+   check passed (a failed known-flaky required check still blocks merge).
+   Immediately before `gh pr merge --auto`, re-list threads (step 2's query) and
+   re-confirm `headRefOid == $head`; do not arm if a new unresolved finding
+   appeared or `headRefOid` changed (follow **After ready**). Auto-merge is
+   never armed before step 4 finishes. Then tell the owner in the session that
+   the PR is ready, or what they must decide.
 
 **After ready:**
 
 - **Push needed, failed check, or head change** (late fix, failed check by step
-  1's rules, concurrent push changing `headRefOid`, closing comment predating
-  `$head`, or owner-requested push): disarm if armed
+  1's rules, concurrent push changing `headRefOid`, closing comment `Head`
+  differing from `headRefOid`, or owner-requested push): disarm if armed
   (`gh pr merge <n> --disable-auto -R <owner/repo>`), return to draft
   (`gh pr ready <n> --undo -R <owner/repo>`, or restore WIP), post or update the
   closing comment to "Stopped" with the reason, and push the fix (if any). If a
   check failed on the current head with no fix to push, stay in draft and tell
   the owner (step 3); otherwise, once pushed or when `headRefOid` changed
-  (including a closing comment predating `$head`), restart from step 1.
+  (including a closing comment `Head` mismatch), restart from step 1.
 - **A late bot blocker you decline:** disarm if armed, keep the PR ready without
   auto-merge, post or update the closing comment ("Ready" unless the loop had
   stopped) with the blocker under "Remaining blockers", "The owner must decide",
@@ -425,6 +434,7 @@ The closing comment:
 ```markdown
 **Ready for the owner's final check** | **Stopped after round <n>: needs the owner**
 
+- Head: <sha>.
 - Remaining blockers, a declined bot blocker included: none | <list>.
 - The owner must decide: nothing | <list>.
 - Known-flaky checks that failed: none | <list>.
@@ -450,9 +460,10 @@ does not block arming (the merge waits until the owner resolves it).
 **If round 3, or a round the owner asked for, still reports a blocker,** stop
 the loop, fix or answer it, run the ending above with the "Stopped" heading and
 remaining blockers listed, ask whether to run another round, and do not arm
-auto-merge. An owner-asked round is reviewed like round 2 (or whole-PR after a
-`default`-only loop; [Who reviews](#who-reviews)) and ends the loop once it has
-no blocker.
+auto-merge. If the loop stops or a resumed PR needs the owner while auto-merge
+is armed, disarm it (`gh pr merge <n> --disable-auto -R <owner/repo>`). An
+owner-asked round is reviewed like round 2 (or whole-PR after a `default`-only
+loop; [Who reviews](#who-reviews)) and ends the loop once it has no blocker.
 
 ## What the owner does
 
