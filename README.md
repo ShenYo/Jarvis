@@ -21,7 +21,8 @@ Support: macOS and Claude Code first. Codex is pending; agy (CLI 1.5.22,
 identity observed on 1.5.21; Antigravity IDE 2.36.0) has personal instructions,
 native Skills discovery (`~/.agents/skills/`), the guard, and CLI wrapper
 identity (Antigravity IDE stays on the owner's identity); Gemini CLI is out of
-scope. Linux and Windows are not supported.
+scope. Linux and Windows are not supported, and CI tests on macOS only
+([#168](https://github.com/ShenYo/Jarvis/issues/168)).
 
 ## What it solves
 
@@ -92,8 +93,8 @@ In place:
   agy CLI 1.5.22 on 2026-12-03 ([agy](./docs/guard.md#agy)).
 - **Git hooks and CI.** The three [local hooks](./docs/git-hooks.md) run in this
   clone. The [`CI`](.github/workflows/ci.yml) workflow runs on every pull
-  request, and its four checks (the tests on Linux and macOS, the Skills
-  check, and the secret scan) are required on `main`.
+  request, and its three checks (the tests on macOS, the Skills check,
+  and the secret scan) are required on `main`.
 - **Releases.** Jarvis is versioned from v1.0.0, the first tag; each release's
   notes are in [`CHANGELOG.md`](./CHANGELOG.md) (see [Releases](./docs/releases.md)).
 - **Agent identity.** Claude Code and Codex act on GitHub as a machine account
