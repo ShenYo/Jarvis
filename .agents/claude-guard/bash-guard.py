@@ -515,9 +515,7 @@ def is_safe_param_expansion(body):
     (${x#...}, ${x##...}, ${x%...}, ${x%%...}), or numeric substrings
     (${x:1}, ${x:1:2}, ${x: -1}, ${x:0:-1}). Everything else (defaults,
     / substitution, zsh (...) flags, ${!x...}, ^/=/~ modifiers, subscripts,
-    history modifiers, nested unsafe expansions, etc.) is treated as unreadable."""
-    if PARAM_UNSAFE in body:
-        return False
+    history modifiers, etc.) is treated as unreadable."""
     return bool(SAFE_PARAM_RE.match(body))
 
 
@@ -542,6 +540,10 @@ def scan_param_expansion(text, start, outer_quote, subs, problems):
                 j += 2
                 continue
             parts.append(text[j:j + 2])
+            j += 2
+            continue
+        if text.startswith("$$", j):
+            parts.append("$$")
             j += 2
             continue
         if outer_quote is None and inner_quote is None and text.startswith("$'", j):
@@ -629,6 +631,10 @@ def cut_substitutions(text, subs, problems):
                 i += 2
                 continue
             out.append(text[i:i + 2])
+            i += 2
+            continue
+        if text.startswith("$$", i):
+            out.append("$$")
             i += 2
             continue
         if quote is None and text.startswith("$'", i):

@@ -1734,6 +1734,20 @@ probe deny 'echo "${x:-{}"; git commit --no-verify -m x; echo "}"'
 probe deny 'echo "${x:-{}"; git reset --hard HEAD; echo "}"'
 probe deny 'echo "${(j:{:)x}"; rm -rf ~/x; echo "}"'
 probe deny 'echo "${x:-unclosed'
+# Round 2 blocker regression: $$ is PID before ${ / $(, so "$${..." closes at the quote.
+probe deny 'echo "$${y"; rm -rf ~/x; echo "}"'
+probe deny 'echo "${x:-$${y}"; rm -rf ~/x; echo "}"'
+probe deny 'echo "$${y"; git push --force origin main; echo "}"'
+probe deny 'echo "$${y"; git reset --hard HEAD; echo "}"'
+probe deny 'echo "$${y"; git commit --no-verify -m x; echo "}"'
+probe deny 'echo "$$$${y"; rm -rf ~/x; echo "}"'
+probe deny 'echo "${x:-$$$${y}"; rm -rf ~/x; echo "}"'
+probe deny 'echo "\$$${y"; rm -rf ~/x; echo "}"'
+probe deny 'echo "${x:-\$$${y}"; rm -rf ~/x; echo "}"'
+probe deny 'rm "$$${x:--rf}" ~/x'
+probe deny 'rm "\$${x:--rf}" ~/x'
+probe deny 'echo "$$(echo hi"; rm -rf ~/x; echo ")"'
+probe deny 'echo "$$$(rm -rf ~/x)"'
 # Blocker 2 allowlist: non-default operators that insert/transform text also fail closed.
 probe deny 'rm ${x/#/-rf} ~/x'
 probe deny 'rm ${x:/#/-rf} ~/x'
@@ -1750,6 +1764,9 @@ probe deny 'rm ${x:1+1} ~/x'
 probe deny 'rm "${#x:--rf}" ~/x'
 probe deny '${!x} push --force'
 probe deny '${!x:-git} push --force'
+probe deny 'rm -f "${f:t}"'
+probe deny 'rm "${x[1]}" ~/x'
+probe deny 'rm ${x#${y:--rf}} ~/x'
 jq -n --arg c 'rm ${x:--rf} ~/x' --arg d "$feat" '{tool_name: "Bash", tool_input: {command: $c}, cwd: $d}' >"$root/in.json"
 why=$("$py" -I "$hook" $hook_args <"$root/in.json" | jq -r '.hookSpecificOutput.permissionDecisionReason // empty')
 total=$((total + 1))
@@ -1786,6 +1803,8 @@ probe allow 'git status -- "${x: -1}"'
 probe allow 'git status -- "${x:0:-1}"'
 probe allow 'n=${n:-0}; echo $(( n + 1 ))'
 probe allow 'time ls ${HOME:-/tmp}'
+probe allow 'echo "$$${x:-a}"'
+probe allow 'echo "\$${x:-a}"'
 probe ask 'cd "${TMPDIR:-/tmp}" && git push' "$onmain"
 probe ask 'cd "${x:-/}" && cd .. && git push' "$feat"
 # The scratchpad root is fixed in the guard, so the suite loads the guard as a
