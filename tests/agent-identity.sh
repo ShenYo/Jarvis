@@ -2303,6 +2303,49 @@ if [ "$(id -u)" != 0 ]; then
   check "interrupt during --unrequire, after settings.json was written: exit 143" test "$rc" = 143
   check "interrupt during --unrequire: the Claude Code side is put back" bash -c "grep -q 'interrupted (TERM)' '$dir/out' && jq -e '$sw_claude' '$settings' >/dev/null && test -e '$swrec'"
   check "interrupt during --unrequire: the Codex hook is unchanged" cmp -s "$hooks" "$dir/hooks.on"
+
+  # held-HUP: HUP during --require / --unrequire triggers abort_switch and leaves a consistent end state
+  rsandbox
+  echo switch >"$dir/hold"
+  XENV="HOLD_FILE=$dir/hold REAL_JQ=$real_jq"
+  (cd "$dir" && TEST_PATH="$root/shim:$root/bin:$orig_path" base_env bash "$apply" --require </dev/null >"$dir/out" 2>&1) &
+  pid=$!
+  for _ in $(seq 1 240); do [ -s "$dir/hold.held" ] && break; sleep 0.5; done
+  kill -HUP "$(script_pid "$dir/hold.held")" 2>/dev/null; kill -HUP "$(cat "$dir/hold.held" 2>/dev/null)" 2>/dev/null
+  wait "$pid"; rc=$?
+  check "HUP during --require, after settings.json was written: exit 129" test "$rc" = 129
+  check "HUP during --require: says it was interrupted (HUP)" has "interrupted (HUP)"
+  check "HUP during --require: settings.json is as it was, no record" bash -c "jq -S . '$settings' | cmp -s - <(jq -S . '$dir/settings.orig') && test ! -e '$swrec'"
+  check "HUP during --require: the Codex hook is unchanged" cmp -s "$hooks" "$dir/hooks.orig"
+
+  rsandbox
+  echo after-codex >"$dir/hold"
+  XENV="HOLD_FILE=$dir/hold REAL_JQ=$real_jq HOOKS_FILE=$hooks"
+  (cd "$dir" && TEST_PATH="$root/shim:$root/bin:$orig_path" base_env bash "$apply" --require </dev/null >"$dir/out" 2>&1) &
+  pid=$!
+  for _ in $(seq 1 240); do [ -s "$dir/hold.held" ] && break; sleep 0.5; done
+  check "HUP after apply-codex-guard.sh wrote hooks.json: the hook carries the switch while held" hook_on
+  kill -HUP "$(script_pid "$dir/hold.held")" 2>/dev/null; kill -HUP "$(cat "$dir/hold.held" 2>/dev/null)" 2>/dev/null
+  wait "$pid"; rc=$?
+  check "HUP after the Codex write: exit 129" test "$rc" = 129
+  check "HUP after the Codex write: settings.json is as it was, no record" bash -c "jq -S . '$settings' | cmp -s - <(jq -S . '$dir/settings.orig') && test ! -e '$swrec'"
+  check "HUP after the Codex write: the Codex hook is back to the earlier command" bash -c "jq -S . '$hooks' | cmp -s - <(jq -S . '$dir/hooks.orig')"
+  check "HUP after the Codex write: and says it put things back" has "interrupted (HUP)"
+
+  rsandbox
+  run --require >/dev/null 2>&1
+  trust_codex
+  cp "$settings" "$dir/settings.on"; cp "$hooks" "$dir/hooks.on"
+  echo always >"$dir/hold"
+  XENV="HOLD_FILE=$dir/hold REAL_JQ=$real_jq"
+  (cd "$dir" && TEST_PATH="$root/shim:$root/bin:$orig_path" base_env bash "$apply" --unrequire </dev/null >"$dir/out" 2>&1) &
+  pid=$!
+  for _ in $(seq 1 240); do [ -s "$dir/hold.held" ] && break; sleep 0.5; done
+  kill -HUP "$(script_pid "$dir/hold.held")" 2>/dev/null; kill -HUP "$(cat "$dir/hold.held" 2>/dev/null)" 2>/dev/null
+  wait "$pid"; rc=$?
+  check "HUP during --unrequire, after settings.json was written: exit 129" test "$rc" = 129
+  check "HUP during --unrequire: the Claude Code side is put back" bash -c "grep -q 'interrupted (HUP)' '$dir/out' && jq -e '$sw_claude' '$settings' >/dev/null && test -e '$swrec'"
+  check "HUP during --unrequire: the Codex hook is unchanged" cmp -s "$hooks" "$dir/hooks.on"
   XENV=""
 fi
 
@@ -2321,6 +2364,65 @@ trust_codex
   sw_op=unrequire
   abort_switch TERM' _ "$apply") >"$dir/out" 2>&1; rc=$?
 check "abort_switch decides from state: a switch removed but not flagged is put back, exit 143" bash -c "test $rc = 143 && jq -e '$sw_claude' '$settings' >/dev/null && test -e '$swrec'"
+
+# abort_switch and each switch failure/exit path must ignore HUP while rolling back and restore HUP/QUIT traps cleanly
+rsandbox
+run --require >/dev/null 2>&1
+trust_codex
+(cd "$dir" && base_env bash -c 'source "$1"; trap cleanup EXIT; init
+  sw_op=require sw_claude_done=0 sw_codex_before=off sw_rec_before=0 sw_set_before=off sw_before_val= sw_before_envexists=true sw_before_rec_text=
+  eval "orig_$(declare -f sw_restore_before)"
+  sw_restore_before() { [ "${_hup_sent:-0}" = 1 ] || { _hup_sent=1; kill -HUP $$; }; orig_sw_restore_before "$@"; }
+  abort_switch TERM' _ "$apply") >"$dir/out" 2>&1; rc=$?
+check "abort_switch ignores HUP during rollback: both sides rolled back, exit 143" bash -c "test '$rc' = 143 && ! grep -q JARVIS_REQUIRE_AGENT_IDENTITY '$settings' && test ! -e '$swrec' && jq -e '.hooks.PreToolUse[0].hooks[0].command | endswith(\" --codex\")' '$hooks' >/dev/null"
+
+rsandbox
+(cd "$dir" && base_env bash -c 'source "$1"; trap cleanup EXIT; init
+  claude_switch_set() { printf "{}\n" >"$sw_record"; return 1; }
+  eval "orig_$(declare -f sw_restore_before)"
+  sw_restore_before() { [ "${_hup_sent:-0}" = 1 ] || { _hup_sent=1; kill -HUP $$; }; orig_sw_restore_before "$@"; }
+  do_require; echo "rc=$?"; echo "hup=$(trap -p HUP)"; echo "quit=$(trap -p QUIT)"' _ "$apply") >"$dir/out" 2>&1
+check "do_require claude_switch_set failure: ignores HUP during rollback and restores HUP/QUIT traps" bash -c "grep -qx 'rc=1' '$dir/out' && grep -q -- '--require stopped at Claude Code' '$dir/out' && test ! -e '$swrec' && grep -qx 'hup=' '$dir/out' && grep -qx 'quit=' '$dir/out'"
+
+rsandbox
+(cd "$dir" && base_env bash -c 'source "$1"; trap cleanup EXIT; init
+  run_codex_guard() { return 1; }
+  eval "orig_$(declare -f sw_restore_before)"
+  sw_restore_before() { [ "${_hup_sent:-0}" = 1 ] || { _hup_sent=1; kill -HUP $$; }; orig_sw_restore_before "$@"; }
+  do_require; echo "rc=$?"; echo "hup=$(trap -p HUP)"; echo "quit=$(trap -p QUIT)"' _ "$apply") >"$dir/out" 2>&1
+check "do_require run_codex_guard failure: ignores HUP during rollback and restores HUP/QUIT traps" bash -c "grep -qx 'rc=1' '$dir/out' && grep -q -- '--require rolled back; the switch is off for both' '$dir/out' && jq -S . '$settings' | cmp -s - <(jq -S . '$dir/settings.orig') && test ! -e '$swrec' && grep -qx 'hup=' '$dir/out' && grep -qx 'quit=' '$dir/out'"
+
+rsandbox
+(cd "$dir" && base_env bash -c 'source "$1"; trap cleanup EXIT; init
+  do_require; echo "rc=$?"; echo "hup=$(trap -p HUP)"; echo "quit=$(trap -p QUIT)"' _ "$apply") >"$dir/out" 2>&1
+check "do_require normal exit: restores HUP/QUIT traps" bash -c "grep -qx 'rc=0' '$dir/out' && grep -qx 'hup=' '$dir/out' && grep -qx 'quit=' '$dir/out'"
+
+rsandbox
+run --require >/dev/null 2>&1
+trust_codex
+(cd "$dir" && base_env bash -c 'source "$1"; trap cleanup EXIT; init
+  claude_switch_clear() { rm -f "$sw_record"; return 1; }
+  eval "orig_$(declare -f sw_restore_before)"
+  sw_restore_before() { [ "${_hup_sent:-0}" = 1 ] || { _hup_sent=1; kill -HUP $$; }; orig_sw_restore_before "$@"; }
+  do_unrequire; echo "rc=$?"; echo "hup=$(trap -p HUP)"; echo "quit=$(trap -p QUIT)"' _ "$apply") >"$dir/out" 2>&1
+check "do_unrequire claude_switch_clear failure: ignores HUP during rollback and restores HUP/QUIT traps" bash -c "grep -qx 'rc=1' '$dir/out' && grep -q -- '--unrequire stopped at Claude Code' '$dir/out' && test -e '$swrec' && grep -qx 'hup=' '$dir/out' && grep -qx 'quit=' '$dir/out'"
+
+rsandbox
+run --require >/dev/null 2>&1
+trust_codex
+(cd "$dir" && base_env bash -c 'source "$1"; trap cleanup EXIT; init
+  run_codex_guard() { return 1; }
+  eval "orig_$(declare -f sw_restore_before)"
+  sw_restore_before() { [ "${_hup_sent:-0}" = 1 ] || { _hup_sent=1; kill -HUP $$; }; orig_sw_restore_before "$@"; }
+  do_unrequire; echo "rc=$?"; echo "hup=$(trap -p HUP)"; echo "quit=$(trap -p QUIT)"' _ "$apply") >"$dir/out" 2>&1
+check "do_unrequire run_codex_guard failure: ignores HUP during rollback and restores HUP/QUIT traps" bash -c "grep -qx 'rc=1' '$dir/out' && grep -q -- '--unrequire rolled back; the switch is on for both' '$dir/out' && jq -e '$sw_claude' '$settings' >/dev/null && test -e '$swrec' && grep -qx 'hup=' '$dir/out' && grep -qx 'quit=' '$dir/out'"
+
+rsandbox
+run --require >/dev/null 2>&1
+trust_codex
+(cd "$dir" && base_env bash -c 'source "$1"; trap cleanup EXIT; init
+  do_unrequire; echo "rc=$?"; echo "hup=$(trap -p HUP)"; echo "quit=$(trap -p QUIT)"' _ "$apply") >"$dir/out" 2>&1
+check "do_unrequire normal exit: restores HUP/QUIT traps" bash -c "grep -qx 'rc=0' '$dir/out' && grep -qx 'hup=' '$dir/out' && grep -qx 'quit=' '$dir/out'"
 
 # a stale require record: the guard obeys it, so --check must say the switch is on
 rsandbox

@@ -2685,7 +2685,7 @@ sw_restore_before() { # 0 when Claude Code's switch is as it was at the start
 }
 
 abort_switch() { # signal name
-  trap '' INT TERM
+  trap '' INT TERM HUP QUIT
   echo
   echo "apply-agent-identity: interrupted ($1); putting back what this run changed"
   local codex_now
@@ -2701,7 +2701,7 @@ abort_switch() { # signal name
       run_codex_guard --require-identity || echo "apply-agent-identity: the Codex side was not put back; run bash $self --require"
     fi
   fi
-  case $1 in INT) exit 130 ;; *) exit 143 ;; esac
+  case $1 in INT) exit 130 ;; HUP) exit 129 ;; QUIT) exit 131 ;; *) exit 143 ;; esac
 }
 
 do_require() {
@@ -2747,16 +2747,16 @@ do_require() {
   echo "== Turning the switch on"
   sw_op=require sw_claude_done=0
   sw_capture_before
-  trap 'abort_switch INT' INT; trap 'abort_switch TERM' TERM
+  trap 'abort_switch INT' INT; trap 'abort_switch TERM' TERM; trap 'abort_switch HUP' HUP; trap 'abort_switch QUIT' QUIT
   if ! claude_switch_set; then
-    trap '' INT TERM
+    trap '' INT TERM HUP QUIT
     sw_restore_before || echo "apply-agent-identity: putting Claude Code back did not finish; run bash $self --unrequire"
-    trap - INT TERM
+    trap - INT TERM HUP QUIT
     echo "apply-agent-identity: --require stopped at Claude Code; Codex was not touched"
     return 1
   fi
   if ! run_codex_guard --require-identity; then
-    trap '' INT TERM
+    trap '' INT TERM HUP QUIT
     echo "apply-agent-identity: apply-codex-guard.sh --require-identity failed, so the switch is not on for Codex"
     echo "apply-agent-identity: rolling back the Claude Code side"
     if sw_restore_before; then
@@ -2768,10 +2768,10 @@ do_require() {
     else
       echo "apply-agent-identity: the rollback of the Claude Code side did not finish; run bash $self --unrequire"
     fi
-    trap - INT TERM
+    trap - INT TERM HUP QUIT
     return 1
   fi
-  trap - INT TERM
+  trap - INT TERM HUP QUIT
   echo "apply-agent-identity: the agent-identity switch is ON for Claude Code (env.$SWITCH_KEY in $settings) and for Codex (--require-identity in the hook command)"
   say_retrust
   echo "apply-agent-identity: a running Claude Code session may pick the switch up immediately (its settings env is read again); a new session certainly does."
@@ -2791,18 +2791,18 @@ do_unrequire() {
   echo "== Turning the switch off"
   sw_op=unrequire sw_claude_done=0
   sw_capture_before
-  trap 'abort_switch INT' INT; trap 'abort_switch TERM' TERM
+  trap 'abort_switch INT' INT; trap 'abort_switch TERM' TERM; trap 'abort_switch HUP' HUP; trap 'abort_switch QUIT' QUIT
   if ! claude_switch_clear; then
-    trap '' INT TERM
+    trap '' INT TERM HUP QUIT
     sw_restore_before || echo "apply-agent-identity: putting Claude Code back did not finish; run bash $self --require"
-    trap - INT TERM
+    trap - INT TERM HUP QUIT
     echo "apply-agent-identity: --unrequire stopped at Claude Code; Codex was not touched"
     return 1
   fi
   case $cs in
     on)
       if ! run_codex_guard --no-require-identity; then
-        trap '' INT TERM
+        trap '' INT TERM HUP QUIT
         echo "apply-agent-identity: apply-codex-guard.sh --no-require-identity failed, so the switch is still on for Codex"
         echo "apply-agent-identity: putting the Claude Code side back"
         if sw_restore_before; then
@@ -2814,14 +2814,14 @@ do_unrequire() {
         else
           echo "apply-agent-identity: putting it back did not finish; run bash $self --require"
         fi
-        trap - INT TERM
+        trap - INT TERM HUP QUIT
         return 1
       fi
       codex_changed=1 ;;
     none) echo "apply-agent-identity: Codex: no Jarvis guard hook is installed, so there is no switch to turn off" ;;
     *) echo "apply-agent-identity: Codex: the switch is already off in the hook command" ;;
   esac
-  trap - INT TERM
+  trap - INT TERM HUP QUIT
   if [ "$sw_unclaimed" = 1 ]; then
     echo "apply-agent-identity: the agent-identity switch is OFF for Codex; for Claude Code it is still on (set by hand, see above)"
   else
