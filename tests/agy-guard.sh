@@ -22,7 +22,10 @@ notes_src="$repo/.agents/claude-guard/session-notes.py"
 root=
 cleanup() {
   local rc=$?
-  [ -n "${root:-}" ] && rm -rf -- "$root"
+  if [ -n "${root:-}" ] && ! rm -rf -- "$root"; then
+    echo "FAIL could not remove the sandbox $root" >&2
+    [ "$rc" -eq 0 ] && rc=1
+  fi
   return "$rc"
 }
 trap cleanup EXIT
