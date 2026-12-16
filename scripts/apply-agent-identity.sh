@@ -2752,6 +2752,9 @@ do_require() {
   echo "== Turning the switch on"
   sw_op=require sw_claude_done=0
   sw_capture_before
+  # PIPE stays ignored until the traps are reset, so a dead stdout cannot kill a
+  # rollback. While it is ignored, write to stdout only through sw_say: on bash 3.2
+  # a plain echo into a dead pipe leaves its bytes for the next $(...) to read.
   trap 'abort_switch INT' INT; trap 'abort_switch TERM' TERM; trap 'abort_switch HUP' HUP; trap 'abort_switch QUIT' QUIT; trap '' PIPE
   if ! claude_switch_set; then
     trap '' INT TERM HUP QUIT PIPE
@@ -2796,6 +2799,9 @@ do_unrequire() {
   echo "== Turning the switch off"
   sw_op=unrequire sw_claude_done=0
   sw_capture_before
+  # PIPE stays ignored until the traps are reset, so a dead stdout cannot kill a
+  # rollback. While it is ignored, write to stdout only through sw_say: on bash 3.2
+  # a plain echo into a dead pipe leaves its bytes for the next $(...) to read.
   trap 'abort_switch INT' INT; trap 'abort_switch TERM' TERM; trap 'abort_switch HUP' HUP; trap 'abort_switch QUIT' QUIT; trap '' PIPE
   if ! claude_switch_clear; then
     trap '' INT TERM HUP QUIT PIPE
