@@ -8,8 +8,8 @@
 # shell command, and read the answer the way Codex does: only a "deny" stops
 # the command, and a hook that exits non-zero or overruns lets it run.
 #
-# Sandboxes are left under the printed directory rather than removed; see
-# tests/claude-guard.sh for why.
+# The sandbox is removed on exit (pass, fail or interrupt); set
+# JARVIS_TEST_KEEP=1 to keep it for debugging (its path is printed).
 set -uo pipefail
 
 # Hermetic: this suite may run inside an agent session whose environment carries the applied
@@ -21,7 +21,32 @@ unset GIT_SSH_COMMAND GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GH_CONFIG_DIR GH_TOKE
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 apply="$repo/scripts/apply-codex-guard.sh"
 src="$repo/.agents/claude-guard/bash-guard.py"
-root=$(mktemp -d "${TMPDIR:-/tmp}/codex-guard-test.XXXXXX")
+# Remove the sandbox on exit unless JARVIS_TEST_KEEP=1: the guard checks the
+# commands an agent runs, not what a test script does inside itself, so the
+# cleanup trap does not step around it (#165, #167). Setting the traps before
+# mktemp narrows the startup window but does not close it: a signal that lands
+# inside mktemp can still leave the directory behind. A trapped signal clears
+# its own trap and re-raises itself; bash then runs cleanup as the EXIT trap,
+# and the run still dies by that signal.
+root=
+cleanup() {
+  local rc=$?
+  if [ -n "${root:-}" ]; then
+    if [ "${JARVIS_TEST_KEEP:-0}" = 1 ]; then
+      echo "kept sandbox: $root" >&2
+    else
+      chmod -R -- u+rwx "$root" 2>/dev/null || true
+      if ! rm -rf -- "$root"; then
+        echo "FAIL could not remove the sandbox $root" >&2
+        [ "$rc" -eq 0 ] && exit 1
+      fi
+    fi
+  fi
+  return "$rc"
+}
+trap cleanup EXIT
+for sig in HUP INT TERM; do trap "trap - $sig; kill -$sig \$\$" "$sig"; done
+root=$(mktemp -d "${TMPDIR:-/tmp}/codex-guard-test.XXXXXX") && [ -n "$root" ] || exit 1
 echo "sandboxes: $root"
 # the require record of Claude Code, which apply-codex-guard.sh reads, comes from an empty directory unless a case says otherwise
 mkdir -p "$root/no-claude"; export CLAUDE_CONFIG_DIR="$root/no-claude"

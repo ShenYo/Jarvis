@@ -61,8 +61,12 @@ done
 
 # The file is read once, into a copy, and everything below (the parse, and the
 # checksum the concurrent-change check compares against) is of those bytes.
+# Setting the traps before mktemp narrows the startup window for the snapshot
+# file (a signal inside mktemp can still leave it behind).
+snapshot=
+trap '[ -z "${snapshot:-}" ] || rm -f -- "$snapshot"' EXIT
+for sig in HUP INT TERM; do trap "trap - $sig; kill -$sig \$\$" "$sig"; done
 snapshot=$(mktemp "${TMPDIR:-/tmp}/apply-agy-guard.XXXXXX")
-trap 'rm -f "$snapshot"' EXIT
 if [ -e "$hooks_json" ]; then
   cp "$hooks_json" "$snapshot"
   jq -s -e 'length == 1 and (.[0] | type) == "object"' "$snapshot" >/dev/null 2>&1 ||

@@ -2,12 +2,41 @@
 # Tests for .agents/claude-guard/session-notes.py, run in a throwaway sandbox
 # with a small git repo and synthetic transcripts. Set HOOK=<path> to point the
 # test at another copy of the hook (how a mutant is checked).
+#
+# The sandbox is removed on exit (pass, fail or interrupt); set
+# JARVIS_TEST_KEEP=1 to keep it for debugging (its path is printed).
 set -uo pipefail
 
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 hook=${HOOK:-$repo/.agents/claude-guard/session-notes.py}
-root=$(mktemp -d "${TMPDIR:-/tmp}/session-notes-test.XXXXXX")
-root=$(cd "$root" && pwd -P)
+# Remove the sandbox on exit unless JARVIS_TEST_KEEP=1: the guard checks the
+# commands an agent runs, not what a test script does inside itself, so the
+# cleanup trap does not step around it (#165, #167). Setting the traps before
+# mktemp narrows the startup window but does not close it: a signal that lands
+# inside mktemp can still leave the directory behind. A trapped signal clears
+# its own trap and re-raises itself; bash then runs cleanup as the EXIT trap,
+# and the run still dies by that signal.
+root=
+cleanup() {
+  local rc=$?
+  if [ -n "${root:-}" ]; then
+    if [ "${JARVIS_TEST_KEEP:-0}" = 1 ]; then
+      echo "kept sandbox: $root" >&2
+    else
+      chmod -R -- u+rwx "$root" 2>/dev/null || true
+      if ! rm -rf -- "$root"; then
+        echo "FAIL could not remove the sandbox $root" >&2
+        [ "$rc" -eq 0 ] && exit 1
+      fi
+    fi
+  fi
+  return "$rc"
+}
+trap cleanup EXIT
+for sig in HUP INT TERM; do trap "trap - $sig; kill -$sig \$\$" "$sig"; done
+root=$(mktemp -d "${TMPDIR:-/tmp}/session-notes-test.XXXXXX") && [ -n "$root" ] || exit 1
+real_root=$(cd -P "$root" && pwd -P) && [ -n "$real_root" ] || exit 1
+root=$real_root
 echo "sandbox: $root"
 
 unset CLAUDE_PROJECT_DIR
