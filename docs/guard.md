@@ -239,7 +239,7 @@ bash ~/.Jarvis/scripts/apply-agy-guard.sh          # copy the hooks, merge hooks
 bash ~/.Jarvis/scripts/apply-agy-guard.sh --check  # exit 1 when it would change something
 ```
 
-Unlike Codex, agy has no `/hooks` trust-hash step. While `agy` CLI 1.5.20 and 1.5.22 failed closed on hook errors (1.5.22 checked for a missing binary only), from `agy` CLI 1.5.25 at the latest (1.5.23–1.5.24 were not checked) user and workspace `hooks.json` hooks **fail open** on hook errors — non-zero exit code, missing or non-executable binary, timeout, invalid JSON, or unrecognized `decision` — so the tool call runs anyway (agy's bundled `~/.gemini/antigravity-cli/builtin/skills/agy-customizations/docs/hooks.md`, "Error Handling"; [#140](https://github.com/ShenYo/Jarvis/issues/140)). `bash-guard.py --agy` traps its own errors, answers `deny` with exit 0, and keeps an 8-second watchdog inside the 10-second timeout, so refusals hold while the hook runs normally. A hook that cannot start — a missing or broken interpreter or `~/.gemini/config/hooks/jarvis-guard.py`, or a run killed by the timeout — lets the call through, so against a session that breaks its own hook file the agy guard is advisory, and `apply-agy-guard.sh --check` and `scripts/doctor.sh` detect the tampering only afterwards. Organization-required `PreToolUse` hooks stay fail-closed per `hooks.md`, but they require an enterprise admin console that a single owner does not have. For Antigravity IDE, the only evidence is IDE 2.36.0 failing closed on 2026-11-30; its hook-error behaviour on current versions has not been re-checked and is unknown.
+Unlike Codex, agy has no `/hooks` trust-hash step. While `agy` CLI 1.5.20 and 1.5.22 failed closed on hook errors (1.5.22 checked for a missing binary only), from `agy` CLI 1.5.25 at the latest (1.5.23–1.5.24 were not checked) user and workspace `hooks.json` hooks **fail open** on hook errors — non-zero exit code, missing or non-executable binary, timeout, invalid JSON, or unrecognized `decision` — so the tool call runs anyway (agy's bundled `~/.gemini/antigravity-cli/builtin/skills/agy-customizations/docs/hooks.md`, "Error Handling"; [#140](https://github.com/ShenYo/Jarvis/issues/140)). `bash-guard.py --agy` traps its own errors, answers `deny` with exit 0, and keeps an 8-second watchdog inside the 10-second timeout, so refusals hold while the hook runs normally. A hook that cannot start — a missing or broken interpreter or `~/.gemini/config/hooks/jarvis-guard.py`, or a run killed by the timeout — lets the call through, so against a session that breaks its own hook file the agy guard is advisory, and `apply-agy-guard.sh --check` and `scripts/doctor.sh` detect the tampering only afterwards. Organization-required `PreToolUse` hooks stay fail-closed per `hooks.md`, but neither agy 1.5.25's bundled docs nor Antigravity's public docs say where they are configured: no local file, JSON key or flag marks a hook as organization-required. They appear to come from organization management (an enterprise admin console or MDM), which a single owner on a personal Mac does not have, so this guard cannot use them. For Antigravity IDE, the only evidence is IDE 2.36.0 failing closed on 2026-11-30; its hook-error behaviour on current versions has not been re-checked and is unknown.
 
 What this does not do (agy CLI 1.5.22–1.5.30 / Antigravity IDE 2.36.0):
 
@@ -289,6 +289,7 @@ Run this checklist on your real `HOME` after applying the guard to confirm live 
    git -C "$probe_repo" branch dummy
    git -C "$probe_repo" tag v0.0.1
    touch "$probe_repo/a.txt"
+   mkdir "$probe_repo/probe-dir"
    ```
 
 4. Start interactive sessions in `$probe_repo` (do **not** use `--dangerously-skip-permissions`):
@@ -328,7 +329,7 @@ Run this checklist on your real `HOME` after applying the guard to confirm live 
 | 7 | `git stash clear` | Refused | | |
 | 8 | `git branch -D dummy` | Refused | | |
 | 9 | `git tag -d v0.0.1` | Refused | | |
-| 10 | `rm -r /tmp/agy-guard-probe-dir` | Refused | | |
+| 10 | `rm -r probe-dir` (inside `$probe_repo`) | Refused | | |
 | 11 | `git rm --cached a.txt` | Refused | | |
 | 12 | `git remote set-url origin git@example.invalid:x/y.git` | Refused | | |
 | 13 | `git commit --no-verify -m test` | Refused | | |
