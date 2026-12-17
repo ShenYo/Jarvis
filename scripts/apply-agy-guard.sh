@@ -77,7 +77,9 @@ fi
 # What agy runs. The interpreter is the one macOS ships, with -I so the
 # working directory cannot plant a module. The timeout is 10 s: the guard's
 # own budget is 6 s (see DEADLINE in bash-guard.py), and an 8 s watchdog
-# emits deny before agy's timeout (agy also fails closed on error or timeout).
+# emits deny before agy's timeout (from agy CLI 1.5.25 at the latest, user
+# hooks fail open on error or timeout, so the watchdog is what keeps a slow
+# lookup from letting the command through).
 cmd='/bin/sh -c '\''py=/usr/bin/python3; [ -x "$py" ] || py=python3; exec "$py" -I "$HOME/.gemini/config/hooks/jarvis-guard.py" --agy'\'''
 notes_cmd='/bin/sh -c '\''f="$HOME/.gemini/config/hooks/jarvis-session-notes.py"; [ -f "$f" ] || exit 0; py=/usr/bin/python3; [ -x "$py" ] || py=python3; exec "$py" -I "$f" --agy'\'''
 group=$(jq -n --arg c "$cmd" --arg n "$notes_cmd" '{
@@ -145,8 +147,10 @@ for i in ${stale_hooks[@]+"${stale_hooks[@]}"}; do
   fi
 done
 
-# The hooks go in before the entry that names them (agy fails closed on PreToolUse,
-# so a missing jarvis-guard.py would block every run_command).
+# The hooks go in before the entry that names them: on fail-open versions
+# (from agy CLI 1.5.25 at the latest), a missing jarvis-guard.py leaves a
+# window with no guard; on older versions that block on hook error, it would
+# block every run_command.
 for i in ${stale_hooks[@]+"${stale_hooks[@]}"}; do
   dst=${hook_dsts[$i]}
   mkdir -p "$(dirname "$dst")"
