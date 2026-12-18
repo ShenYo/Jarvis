@@ -20,7 +20,7 @@
 #            inside-checkout, 2 on usage or runtime error.
 set -euo pipefail
 
-usage() { sed -n '/^# Usage:/,/2 on error\./s/^# \{0,1\}//p' "$0"; }
+usage() { sed -n '/^# Usage:/,/2 on usage or runtime error\./s/^# \{0,1\}//p' "$0"; }
 
 check=0
 for a in "$@"; do
@@ -75,7 +75,7 @@ in_checkout() {
   case "$d/" in "$top"/*) printf '%s\n' "$d" ;; *) return 1 ;; esac
 }
 
-script_state() { # <src> <dst>: prints ok | dir | checkout | link | drift
+script_state() { # <src> <dst>: prints ok | dir | checkout | link | mode | drift
   local src=$1 dst=$2
   if [ -d "$dst" ]; then
     echo dir
@@ -84,7 +84,7 @@ script_state() { # <src> <dst>: prints ok | dir | checkout | link | drift
   elif [ -L "$dst" ]; then
     echo link
   elif cmp -s "$src" "$dst" 2>/dev/null; then
-    echo ok
+    if [ -x "$dst" ]; then echo ok; else echo mode; fi
   else
     echo drift
   fi
@@ -97,6 +97,14 @@ prepare_json_merge() {
   prep_same=0
   prep_invalid=0
   if [ -e "$real_file" ]; then
+    if [ -d "$real_file" ]; then
+      if [ "$check" = 1 ]; then
+        prep_invalid=1
+        prep_read_sum=invalid
+        return 0
+      fi
+      die "$real_file is a directory; fix it by hand first, nothing was changed"
+    fi
     cp "$real_file" "$snap"
     if ! jq -s -e 'length == 1 and (.[0] | type) == "object"' "$snap" >/dev/null 2>&1; then
       if [ "$check" = 1 ]; then
@@ -119,7 +127,7 @@ prepare_json_merge() {
 }
 
 codex_toml_tool() { # <mode: check|patch> <spec_json> <toml_path_or_empty> <out_toml_if_patch>
-  "$py" - "$1" "$2" "$3" "${4:-}" <<'PY'
+  "$py" -I - "$1" "$2" "$3" "${4:-}" <<'PY'
 import json
 import re
 import sys
@@ -205,7 +213,7 @@ def array_end_index(lines, start_idx):
 
 
 lines = text.splitlines(keepends=True)
-header_re = re.compile(r"^\s*\[([^\]]+)\]\s*(?:#.*)?$")
+header_re = re.compile(r"^\s*(?:\[\[([^\[\]]+)\]\]|\[([^\[\]]+)\])\s*(?:#.*)?$")
 key_re = re.compile(r"^\s*([A-Za-z0-9_-]+)\s*=")
 
 tui_start = None
@@ -214,15 +222,17 @@ for i, line in enumerate(lines):
     m = header_re.match(line)
     if not m:
         continue
-    name = m.group(1).strip()
     if tui_start is None:
-        if name == "tui":
+        if m.group(2) is not None and m.group(2).strip() == "tui":
             tui_start = i
     else:
         tui_end = i
         break
 
 if tui_start is None:
+    if "tui" in parsed:
+        sys.stderr.write("config.toml defines tui without a [tui] table header; move tui keys under [tui] first\n")
+        sys.exit(2)
     new_lines = list(lines)
     if new_lines:
         if not new_lines[-1].endswith("\n"):
@@ -333,8 +343,11 @@ codex_real_cfg="" codex_toml_same=1 codex_toml_invalid=0 codex_read_sum="absent"
 py=""
 
 if [ "$has_codex" = 1 ]; then
-  py=$(command -v python3 2>/dev/null || true)
-  if [ -z "$py" ] || ! "$py" -c 'import tomllib' >/dev/null 2>&1; then
+  py=""
+  while IFS= read -r p; do
+    if "$p" -I -c 'import tomllib' 2>/dev/null; then py=$p; break; fi
+  done < <(type -ap python3 python3.14 python3.13 python3.12 python3.11 2>/dev/null)
+  if [ -z "$py" ]; then
     if [ "$check" = 1 ]; then
       codex_unchecked=1
       echo "WARN  codex statusline unchecked: needs a python3 with tomllib"
@@ -344,36 +357,44 @@ if [ "$has_codex" = 1 ]; then
   else
     codex_real_cfg=$(follow "$codex_cfg")
     codex_snap="$tmpdir/codex.snap"
-    if [ -e "$codex_real_cfg" ]; then
-      cp "$codex_real_cfg" "$codex_snap"
-      codex_read_sum=$(cksum <"$codex_snap")
-      toml_input="$codex_snap"
-    else
-      codex_read_sum="absent"
-      toml_input=""
-    fi
-    if [ "$check" = 1 ]; then
-      if codex_toml_tool check "$codex_spec" "$toml_input" >/dev/null 2>&1; then
-        codex_toml_same=1
+    if [ -d "$codex_real_cfg" ]; then
+      if [ "$check" = 1 ]; then
+        codex_toml_invalid=1
       else
-        rc=$?
-        if [ "$rc" = 1 ]; then
-          codex_toml_same=0
-        else
-          codex_toml_invalid=1
-        fi
+        die "$codex_real_cfg is a directory; fix it by hand first, nothing was changed"
       fi
     else
-      codex_patched="$tmpdir/codex.patched"
-      set +e
-      codex_toml_tool patch "$codex_spec" "$toml_input" "$codex_patched"
-      rc=$?
-      set -e
-      case "$rc" in
-        0) codex_toml_same=0 ;;
-        10) codex_toml_same=1 ;;
-        *) die "failed to patch $codex_real_cfg; nothing was changed" ;;
-      esac
+      if [ -e "$codex_real_cfg" ]; then
+        cp "$codex_real_cfg" "$codex_snap"
+        codex_read_sum=$(cksum <"$codex_snap")
+        toml_input="$codex_snap"
+      else
+        codex_read_sum="absent"
+        toml_input=""
+      fi
+      if [ "$check" = 1 ]; then
+        if codex_toml_tool check "$codex_spec" "$toml_input" >/dev/null 2>&1; then
+          codex_toml_same=1
+        else
+          rc=$?
+          if [ "$rc" = 1 ]; then
+            codex_toml_same=0
+          else
+            codex_toml_invalid=1
+          fi
+        fi
+      else
+        codex_patched="$tmpdir/codex.patched"
+        set +e
+        codex_toml_tool patch "$codex_spec" "$toml_input" "$codex_patched"
+        rc=$?
+        set -e
+        case "$rc" in
+          0) codex_toml_same=0 ;;
+          10) codex_toml_same=1 ;;
+          *) die "failed to patch $codex_real_cfg; nothing was changed" ;;
+        esac
+      fi
     fi
   fi
 fi
@@ -384,6 +405,7 @@ report_script_check() { # <dst> <src> <state>
     dir)      echo "apply-statusline: $1 is a directory, or a link to one, not a copy of $2" ;;
     checkout) echo "apply-statusline: $1 resolves inside this checkout ($(in_checkout "$1"))" ;;
     link)     echo "apply-statusline: $1 is a link, not a copy of $2" ;;
+    mode)     echo "apply-statusline: $1 is not executable (expected mode 0755)" ;;
     drift)    echo "apply-statusline: $1 differs from $2" ;;
   esac
 }

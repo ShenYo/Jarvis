@@ -852,6 +852,22 @@ run statusline-agy-ok
 expect "statusline agy applied: ok statusline, exit 0" bash -c "
   [ $code = 0 ] && grep -Eq '^ok +statusline ' '$log'"
 
+printf '{bad json\n' >"$h/.gemini/antigravity-cli/settings.json"
+run statusline-bad-json
+expect "statusline invalid agy settings.json: PROBLEM statusline, exit 1" bash -c "
+  [ $code = 1 ] && grep -Eq '^PROBLEM +statusline ' '$log'"
+
+fixture statusline-bad-toml
+printf 'this is = not [valid\n' >"$cx/config.toml"
+run statusline-bad-toml
+expect "statusline invalid Codex config.toml: PROBLEM statusline, not UNVERIFIED, exit 1" bash -c "
+  [ $code = 1 ] && grep -Eq '^PROBLEM +statusline ' '$log' && ! grep -Eq '^UNVERIFIED +statusline ' '$log'"
+
+fixture statusline-no-tomllib
+runpath=$nopy; run statusline-no-tomllib; runpath=""
+expect "statusline no tomllib: UNVERIFIED statusline, no PROBLEM, exit 0" bash -c "
+  [ $code = 0 ] && grep -Eq '^UNVERIFIED +statusline ' '$log' && grep -q 'tomllib' '$log' && ! grep -q '^PROBLEM' '$log'"
+
 echo
 if [ "$fails" -gt 0 ]; then echo "$fails of $total failed"; exit 1; fi
 echo "all $total passed"

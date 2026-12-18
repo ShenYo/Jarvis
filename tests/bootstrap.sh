@@ -193,7 +193,7 @@ mkdir -p "$h/.claude" "$h/.gemini/antigravity-cli"
 run withagycli
 expect "with ~/.gemini/antigravity-cli: exit 0" test "$code" = 0
 expect "with ~/.gemini/antigravity-cli: agy statusline script copied" test -f "$h/.gemini/antigravity-cli/statusline-command.sh"
-expect "with ~/.gemini/antigravity-cli: settings.json has statusLine" jq -e '.statusLine.enabled == true' "$h/.gemini/antigravity-cli/settings.json" >/dev/null
+expect "with ~/.gemini/antigravity-cli: settings.json has statusLine" bash -c 'jq -e ".statusLine.enabled == true" "$1" >/dev/null' _ "$h/.gemini/antigravity-cli/settings.json"
 expect "with ~/.gemini/antigravity-cli: reports done statusline" has '^done  statusline: applied'
 before=$(state "$h")
 run withagycli2

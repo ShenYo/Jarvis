@@ -80,10 +80,17 @@ to_epoch() {
     *[!0-9]*) ;;
     *) printf '%s' "$v"; return 0 ;;
   esac
-  local stripped=${v%Z}
-  stripped=${stripped%%.*}
-  stripped=${stripped%%+*}
-  date -j -u -f "%Y-%m-%dT%H:%M:%S" "$stripped" "+%s" 2>/dev/null && return 0
+  local re='^([0-9]{4}-[0-9]{2}-[0-9]{2})[Tt]([0-9]{2}:[0-9]{2}:[0-9]{2})(\.[0-9]+)?([Zz]|([+-])([0-9]{2}):?([0-9]{2}))?$'
+  if [[ "$v" =~ $re ]]; then
+    local base="${BASH_REMATCH[1]}T${BASH_REMATCH[2]}"
+    local tz="${BASH_REMATCH[4]}"
+    if [ -z "$tz" ] || [ "$tz" = "Z" ] || [ "$tz" = "z" ]; then
+      date -j -u -f "%Y-%m-%dT%H:%M:%S" "$base" "+%s" 2>/dev/null && return 0
+    else
+      local tz_compact="${BASH_REMATCH[5]}${BASH_REMATCH[6]}${BASH_REMATCH[7]}"
+      date -j -f "%Y-%m-%dT%H:%M:%S%z" "${base}${tz_compact}" "+%s" 2>/dev/null && return 0
+    fi
+  fi
   date -d "$v" "+%s" 2>/dev/null && return 0
   return 1
 }
@@ -92,6 +99,7 @@ to_epoch() {
 format_clock() {
   local e
   e=$(to_epoch "$1") || return 1
+  [ "$e" -gt 0 ] 2>/dev/null || return 1
   date -d "@$e" "+%H:%M" 2>/dev/null || date -r "$e" "+%H:%M" 2>/dev/null
 }
 
@@ -99,6 +107,7 @@ format_clock() {
 format_date_clock() {
   local e out
   e=$(to_epoch "$1") || return 1
+  [ "$e" -gt 0 ] 2>/dev/null || return 1
   out=$(date -d "@$e" "+%b %e %H:%M" 2>/dev/null || date -r "$e" "+%b %e %H:%M" 2>/dev/null) || return 1
   printf '%s' "$out" | tr -s ' '
 }
@@ -122,10 +131,10 @@ row1=()
 row2=()
 
 # --- 1. model with reasoning ---
-model=$(printf '%s' "$input" | jq -r '.model.display_name // .model.id // empty')
+model=$(printf '%s' "$input" | jq -r '.model.display_name // .model.id // empty' 2>/dev/null)
 if [ -n "$model" ]; then
-  effort=$(printf '%s' "$input" | jq -r '.effort.level // empty')
-  thinking=$(printf '%s' "$input" | jq -r '.thinking.enabled // false')
+  effort=$(printf '%s' "$input" | jq -r '.effort.level // empty' 2>/dev/null)
+  thinking=$(printf '%s' "$input" | jq -r '.thinking.enabled // false' 2>/dev/null)
   if [ -n "$effort" ]; then
     row1+=("${CYAN}${model} (${effort})${RESET}")
   elif [ "$thinking" = "true" ]; then
@@ -138,9 +147,9 @@ fi
 now="${STATUSLINE_NOW:-$(date +%s)}"
 
 # --- 2. five-hour limit — remaining % (resets HH:MM) ---
-five_used=$(printf '%s' "$input" | jq -r '.rate_limits.five_hour.used_percentage // empty')
+five_used=$(printf '%s' "$input" | jq -r '.rate_limits.five_hour.used_percentage // empty' 2>/dev/null)
 if [ -n "$five_used" ]; then
-  five_resets=$(printf '%s' "$input" | jq -r '.rate_limits.five_hour.resets_at // empty')
+  five_resets=$(printf '%s' "$input" | jq -r '.rate_limits.five_hour.resets_at // empty' 2>/dev/null)
   five_resets_epoch=""
   [ -n "$five_resets" ] && five_resets_epoch=$(to_epoch "$five_resets" || true)
   if [ -n "$five_resets_epoch" ] && [ "$five_resets_epoch" -gt 0 ] && [ "$five_resets_epoch" -le "$now" ]; then
@@ -158,9 +167,9 @@ if [ -n "$five_used" ]; then
 fi
 
 # --- 3. weekly limit — remaining % (resets Mon D HH:MM) ---
-week_used=$(printf '%s' "$input" | jq -r '.rate_limits.seven_day.used_percentage // empty')
+week_used=$(printf '%s' "$input" | jq -r '.rate_limits.seven_day.used_percentage // empty' 2>/dev/null)
 if [ -n "$week_used" ]; then
-  week_resets=$(printf '%s' "$input" | jq -r '.rate_limits.seven_day.resets_at // empty')
+  week_resets=$(printf '%s' "$input" | jq -r '.rate_limits.seven_day.resets_at // empty' 2>/dev/null)
   week_resets_epoch=""
   [ -n "$week_resets" ] && week_resets_epoch=$(to_epoch "$week_resets" || true)
   if [ -n "$week_resets_epoch" ] && [ "$week_resets_epoch" -gt 0 ] && [ "$week_resets_epoch" -le "$now" ]; then
@@ -178,19 +187,21 @@ if [ -n "$week_used" ]; then
 fi
 
 # --- 4. context used ---
-ctx_used=$(printf '%s' "$input" | jq -r '.context_window.used_percentage // empty')
+ctx_used=$(printf '%s' "$input" | jq -r '.context_window.used_percentage // empty' 2>/dev/null)
 [ -n "$ctx_used" ] && row1+=("${YELLOW}$(printf 'Context %.0f%%' "$ctx_used")${RESET}")
 
 # --- 5. used tokens (input + output tokens currently accounted for this session) ---
-input_tok=$(printf '%s' "$input" | jq -r '.context_window.total_input_tokens // 0')
-output_tok=$(printf '%s' "$input" | jq -r '.context_window.total_output_tokens // 0')
+input_tok=$(printf '%s' "$input" | jq -r '.context_window.total_input_tokens // 0' 2>/dev/null)
+output_tok=$(printf '%s' "$input" | jq -r '.context_window.total_output_tokens // 0' 2>/dev/null)
+case "$input_tok" in ''|*[!0-9]*) input_tok=0 ;; esac
+case "$output_tok" in ''|*[!0-9]*) output_tok=0 ;; esac
 total_tok=$((input_tok + output_tok))
 if [ "$total_tok" -gt 0 ]; then
   row1+=("${GREEN}$(format_tokens_k "$total_tok") tokens used${RESET}")
 fi
 
 # --- 6. current folder (mirrors starship's directory segment) ---
-dir=$(printf '%s' "$input" | jq -r '.workspace.current_dir // .cwd // empty')
+dir=$(printf '%s' "$input" | jq -r '.workspace.current_dir // .cwd // empty' 2>/dev/null)
 if [ -n "$dir" ]; then
   if [ "$dir" = "$HOME" ]; then
     dir_display="~"
@@ -215,5 +226,10 @@ if [ -n "$dir" ] && [ -d "$dir" ]; then
   [ -n "$branch" ] && row2+=("${BR_CYAN}${BRANCH_ICON} ${branch}${RESET}")
 fi
 
-[ "${#row1[@]}" -gt 0 ] && printf "%b\n" "$(join_segments "${row1[@]}")"
-[ "${#row2[@]}" -gt 0 ] && printf "%b\n" "$(join_segments "${row2[@]}")"
+if [ "${#row1[@]}" -gt 0 ]; then
+  printf "%b\n" "$(join_segments "${row1[@]}")"
+fi
+if [ "${#row2[@]}" -gt 0 ]; then
+  printf "%b\n" "$(join_segments "${row2[@]}")"
+fi
+exit 0

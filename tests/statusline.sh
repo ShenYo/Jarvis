@@ -27,6 +27,7 @@ check() {
   local name=$1; shift
   if "$@"; then ok "$name"; else fail "$name" "${dir:-}/out"; fi
 }
+jq_ok() { jq -e "$@" >/dev/null; }
 
 n=0
 sandbox() {
@@ -69,10 +70,10 @@ run; rc=$?
 check "fresh all 3: exit 0" test "$rc" = 0
 check "fresh all 3: Claude script copied, executable, not linked" test -f "$cl/statusline-command.sh" -a -x "$cl/statusline-command.sh" -a ! -L "$cl/statusline-command.sh"
 check "fresh all 3: Claude script matches repo" cmp -s "$claude_src" "$cl/statusline-command.sh"
-check "fresh all 3: Claude settings has .statusLine and keeps theme" jq -e '.statusLine.command == "bash ~/.claude/statusline-command.sh" and .statusLine.type == "command" and .theme == "dark" and (.permissions.allow | length == 1)' "$cl/settings.json" >/dev/null
+check "fresh all 3: Claude settings has .statusLine and keeps theme" jq_ok '.statusLine.command == "bash ~/.claude/statusline-command.sh" and .statusLine.type == "command" and .theme == "dark" and (.permissions.allow | length == 1)' "$cl/settings.json"
 check "fresh all 3: agy script copied, executable, not linked" test -f "$ag/statusline-command.sh" -a -x "$ag/statusline-command.sh" -a ! -L "$ag/statusline-command.sh"
 check "fresh all 3: agy script matches repo" cmp -s "$agy_src" "$ag/statusline-command.sh"
-check "fresh all 3: agy settings has .statusLine with enabled=true and keeps permissions" jq -e '.statusLine.command == "bash ~/.gemini/antigravity-cli/statusline-command.sh" and .statusLine.enabled == true and .permissions.allow[0] == "Read"' "$ag/settings.json" >/dev/null
+check "fresh all 3: agy settings has .statusLine with enabled=true and keeps permissions" jq_ok '.statusLine.command == "bash ~/.gemini/antigravity-cli/statusline-command.sh" and .statusLine.enabled == true and .permissions.allow[0] == "Read"' "$ag/settings.json"
 check "fresh all 3: Codex TOML validates and keeps theme, comments, and other tables" python3 - "$cx/config.toml" "$codex_spec" <<'PY'
 import json, sys, tomllib
 with open(sys.argv[1], "rb") as f:
@@ -110,13 +111,13 @@ echo "# drift" >>"$cl/statusline-command.sh"
 run --check; rc=$?
 check "script drift: --check exits 1" test "$rc" = 1
 run; rc=$?
-check "script drift: re-apply succeeds and backs up old script" test "$rc" = 0 -a -f "$cl/statusline-command.sh.statusline-backup" && cmp -s "$claude_src" "$cl/statusline-command.sh"
+check "script drift: re-apply succeeds and backs up old script" bash -c 'test "$1" = 0 -a -f "$2" && cmp -s "$3" "$4"' _ "$rc" "$cl/statusline-command.sh.statusline-backup" "$claude_src" "$cl/statusline-command.sh"
 
 jq '.statusLine.command = "other"' "$cl/settings.json" >"$cl/settings.tmp" && mv "$cl/settings.tmp" "$cl/settings.json"
 run --check; rc=$?
 check "JSON drift: --check exits 1" test "$rc" = 1
 run; rc=$?
-check "JSON drift: re-apply restores statusLine" jq -e '.statusLine.command == "bash ~/.claude/statusline-command.sh"' "$cl/settings.json" >/dev/null
+check "JSON drift: re-apply restores statusLine" jq_ok '.statusLine.command == "bash ~/.claude/statusline-command.sh"' "$cl/settings.json"
 
 python3 - "$cx/config.toml" <<'PY'
 import sys
@@ -135,19 +136,23 @@ run --check; rc=$?
 check "--check empty: exits 1" test "$rc" = 1
 check "--check empty: writes nothing" test ! -e "$cl/statusline-command.sh" -a ! -e "$cl/settings.json" -a ! -e "$cx/config.toml" -a ! -e "$ag/settings.json"
 
-# 5. Codex TOML edge cases: absent config.toml, no [tui] section, multi-line status_line, invalid TOML
+# 5. Codex TOML edge cases: absent config.toml, no [tui] section, multi-line status_line, invalid TOML, [[array-of-tables]], dotted tui.*
 sandbox
 mkdir -p "$cx"
 run; rc=$?
-check "Codex absent config.toml: created with mode 0600 and valid [tui]" test "$rc" = 0 -a -f "$cx/config.toml" -a ! -e "$cx/config.toml.statusline-backup" &&
-  python3 -c "import os, stat, tomllib; assert stat.S_IMODE(os.stat('$cx/config.toml').st_mode) == 0o600; assert tomllib.load(open('$cx/config.toml','rb'))['tui']['status_line_use_colors'] is True"
+check "Codex absent config.toml: created with mode 0600 and valid [tui]" bash -c '
+  test "$1" = 0 -a -f "$2" -a ! -e "$3" &&
+  python3 -c "import os, stat, sys, tomllib; p = sys.argv[1]; assert stat.S_IMODE(os.stat(p).st_mode) == 0o600; assert tomllib.load(open(p, \"rb\"))[\"tui\"][\"status_line_use_colors\"] is True" "$2"
+' _ "$rc" "$cx/config.toml" "$cx/config.toml.statusline-backup"
 
 sandbox
 mkdir -p "$cx"
 printf 'model = "gpt-5"\n' >"$cx/config.toml"
 run; rc=$?
-check "Codex without [tui]: appends [tui]" test "$rc" = 0 &&
-  python3 -c "import tomllib; d = tomllib.load(open('$cx/config.toml','rb')); assert d['model'] == 'gpt-5' and d['tui']['status_line_use_colors'] is True"
+check "Codex without [tui]: appends [tui]" bash -c '
+  test "$1" = 0 &&
+  python3 -c "import sys, tomllib; d = tomllib.load(open(sys.argv[1], \"rb\")); assert d[\"model\"] == \"gpt-5\" and d[\"tui\"][\"status_line_use_colors\"] is True" "$2"
+' _ "$rc" "$cx/config.toml"
 
 sandbox
 mkdir -p "$cx"
@@ -164,40 +169,85 @@ status_line_use_colors = false
 k = 1
 TOML
 run; rc=$?
-check "Codex multi-line array: cleanly replaced and parsed" test "$rc" = 0 &&
-  python3 -c "import json, tomllib; d = tomllib.load(open('$cx/config.toml','rb')); s = json.load(open('$codex_spec')); assert d['tui']['status_line'] == s['status_line'] and d['tui']['status_line_use_colors'] is True and d['tui']['theme'] == 'dark' and d['other']['k'] == 1"
+check "Codex multi-line array: cleanly replaced and parsed" bash -c '
+  test "$1" = 0 &&
+  python3 -c "import json, sys, tomllib; d = tomllib.load(open(sys.argv[1], \"rb\")); s = json.load(open(sys.argv[2])); assert d[\"tui\"][\"status_line\"] == s[\"status_line\"] and d[\"tui\"][\"status_line_use_colors\"] is True and d[\"tui\"][\"theme\"] == \"dark\" and d[\"other\"][\"k\"] == 1" "$2" "$3"
+' _ "$rc" "$cx/config.toml" "$codex_spec"
+
+sandbox
+mkdir -p "$cx"
+cat >"$cx/config.toml" <<'TOML'
+[tui]
+theme = "dark"
+
+[[profiles]]
+name = "fast"
+TOML
+run; rc=$?
+check "Codex [[array-of-tables]] after [tui]: preserves [[profiles]] and patches [tui]" bash -c '
+  test "$1" = 0 &&
+  python3 -c "import json, sys, tomllib; d = tomllib.load(open(sys.argv[1], \"rb\")); s = json.load(open(sys.argv[2])); assert d[\"tui\"][\"status_line\"] == s[\"status_line\"] and d[\"tui\"][\"theme\"] == \"dark\" and d[\"profiles\"] == [{\"name\": \"fast\"}]" "$2" "$3"
+' _ "$rc" "$cx/config.toml" "$codex_spec"
+
+sandbox
+mkdir -p "$cx"
+printf 'tui.theme = "dark"\n' >"$cx/config.toml"
+run; rc=$?
+check "Codex dotted tui.* keys without [tui] header: exits 2 cleanly" bash -c '
+  test "$1" = 2 && grep -q "without a \[tui\] table header" "$2" && test "$(cat "$3")" = "tui.theme = \"dark\""
+' _ "$rc" "$dir/out" "$cx/config.toml"
 
 sandbox
 mkdir -p "$cl" "$cx"
 printf 'not = [valid\n' >"$cx/config.toml"
 run --check; rc=$?
-check "Codex invalid TOML --check: exits 1" test "$rc" = 1 && grep -q "could not be parsed as TOML" "$dir/out"
+check "Codex invalid TOML --check: exits 1" bash -c 'test "$1" = 1 && grep -q "could not be parsed as TOML" "$2"' _ "$rc" "$dir/out"
 run; rc=$?
 check "Codex invalid TOML: exits 2 and pre-flight writes nothing to Claude" test "$rc" = 2 -a ! -e "$cl/statusline-command.sh" -a ! -e "$cl/settings.json"
 
-# 6. Symlink at script destination (even pointing to identical source)
+# 6. Symlink at script destination and non-executable script check
 sandbox
 mkdir -p "$cl"
 cp "$claude_src" "$dir/src-copy"
 ln -s "$claude_src" "$cl/statusline-command.sh"
 run --check; rc=$?
-check "script symlink: --check exits 1 and says is a link" test "$rc" = 1 && grep -q "is a link" "$dir/out"
+check "script symlink: --check exits 1 and says is a link" bash -c 'test "$1" = 1 && grep -q "is a link" "$2"' _ "$rc" "$dir/out"
 run; rc=$?
-check "script symlink: apply replaces with regular copy and preserves source" test "$rc" = 0 -a -f "$cl/statusline-command.sh" -a ! -L "$cl/statusline-command.sh" &&
-  cmp -s "$claude_src" "$cl/statusline-command.sh" && test ! -L "$claude_src"
+check "script symlink: apply replaces with regular copy and preserves source" bash -c '
+  test "$1" = 0 -a -f "$2" -a ! -L "$2" && cmp -s "$3" "$2" && test ! -L "$3"
+' _ "$rc" "$cl/statusline-command.sh" "$claude_src"
+chmod 644 "$cl/statusline-command.sh"
+run --check; rc=$?
+check "script non-executable 0644: --check exits 1 and reports not executable" bash -c '
+  test "$1" = 1 && grep -q "not executable" "$2"
+' _ "$rc" "$dir/out"
+run; rc=$?
+check "script non-executable 0644: apply restores executable bit" bash -c '
+  test "$1" = 0 -a -x "$2" && cmp -s "$3" "$2"
+' _ "$rc" "$cl/statusline-command.sh" "$claude_src"
 
-# 7. Directory and symlink-to-directory at script destination refused
+# 7. Directory and symlink-to-directory at script destination and settings/config paths refused
 for kind in directory link; do
   sandbox
   mkdir -p "$cl" "$dir/somedir"
   dst="$cl/statusline-command.sh"
   if [ "$kind" = link ]; then ln -s "$dir/somedir" "$dst"; else mkdir "$dst"; fi
   run; rc=$?
-  check "script dest $kind: apply exits 2 and Nothing was written" test "$rc" = 2 && grep -qF "Nothing was written" "$dir/out" &&
-    test -z "$(ls -A "$dir/somedir")" -a ! -e "$cl/settings.json"
+  check "script dest $kind: apply exits 2 and Nothing was written" bash -c '
+    test "$1" = 2 && grep -qF "Nothing was written" "$2" && test -z "$(ls -A "$3")" -a ! -e "$4"
+  ' _ "$rc" "$dir/out" "$dir/somedir" "$cl/settings.json"
   run --check; rc=$?
   check "script dest $kind: --check exits 1" test "$rc" = 1
 done
+
+sandbox
+mkdir -p "$cl/settings.json" "$cx/config.toml"
+run --check; rc=$?
+check "directory settings.json/config.toml: --check exits 1" test "$rc" = 1
+run; rc=$?
+check "directory settings.json: apply exits 2 and writes nothing" bash -c '
+  test "$1" = 2 && grep -q "is a directory" "$2" && test ! -e "$3"
+' _ "$rc" "$dir/out" "$cx/config.toml/statusline-backup"
 
 # 8. Script destination resolving inside checkout refused (using fake checkout)
 sandbox
@@ -209,8 +259,9 @@ cp "$agy_src" "$fake_co/statusline/agy-statusline.sh"
 cp "$codex_spec" "$fake_co/statusline/codex-tui.json"
 ln -s "$fake_co/inside" "$dir/.gemini/antigravity-cli"
 HOME="$dir" bash "$fake_co/scripts/apply-statusline.sh" >"$dir/out" 2>&1; rc=$?
-check "inside checkout: apply exits 2 and Nothing was written" test "$rc" = 2 && grep -qF "Nothing was written" "$dir/out" &&
-  test -z "$(ls -A "$fake_co/inside")"
+check "inside checkout: apply exits 2 and Nothing was written" bash -c '
+  test "$1" = 2 && grep -qF "Nothing was written" "$2" && test -z "$(ls -A "$3")"
+' _ "$rc" "$dir/out" "$fake_co/inside"
 HOME="$dir" bash "$fake_co/scripts/apply-statusline.sh" --check >"$dir/out" 2>&1; rc=$?
 check "inside checkout: --check exits 1" test "$rc" = 1
 
@@ -223,15 +274,17 @@ ln -s "$dir/dotfiles/claude.json" "$cl/settings.json"
 ln -s "$dir/dotfiles/codex.toml" "$cx/config.toml"
 run; rc=$?
 check "symlinked configs: apply exits 0 and keeps symlinks" test "$rc" = 0 -a -L "$cl/settings.json" -a -L "$cx/config.toml"
-check "symlinked configs: real targets updated with preserved keys" jq -e '.keep == 1 and .statusLine.command == "bash ~/.claude/statusline-command.sh"' "$dir/dotfiles/claude.json" >/dev/null &&
-  python3 -c "import tomllib; d = tomllib.load(open('$dir/dotfiles/codex.toml','rb')); assert d['model'] == 'gpt-5' and d['tui']['status_line_use_colors'] is True"
+check "symlinked configs: real targets updated with preserved keys" bash -c '
+  jq -e ".keep == 1 and .statusLine.command == \"bash ~/.claude/statusline-command.sh\"" "$1" >/dev/null &&
+  python3 -c "import sys, tomllib; d = tomllib.load(open(sys.argv[1], \"rb\")); assert d[\"model\"] == \"gpt-5\" and d[\"tui\"][\"status_line_use_colors\"] is True" "$2"
+' _ "$dir/dotfiles/claude.json" "$dir/dotfiles/codex.toml"
 
 # 10. Invalid JSON settings refused before writing anything
 sandbox
 mkdir -p "$cl" "$cx"
 printf '{bad json\n' >"$cl/settings.json"
 run --check; rc=$?
-check "invalid JSON --check: exits 1" test "$rc" = 1 && grep -q "not a single JSON object" "$dir/out"
+check "invalid JSON --check: exits 1" bash -c 'test "$1" = 1 && grep -q "not a single JSON object" "$2"' _ "$rc" "$dir/out"
 run; rc=$?
 check "invalid JSON: exits 2 and nothing written to Claude or Codex" test "$rc" = 2 -a ! -e "$cl/statusline-command.sh" -a ! -e "$cx/config.toml"
 
@@ -247,7 +300,7 @@ check "no CLIs present: exits 0 and creates nothing" test "$rc" = 0 -a ! -e "$cl
 run --check; rc=$?
 check "no CLIs present --check: exits 0" test "$rc" = 0
 
-# 12. Missing tomllib: --check emits WARN and exits 0; apply exits 2 without writing
+# 12. Missing tomllib and python3 PATH fallback
 sandbox
 mkdir -p "$cl" "$cx"
 notoml="$root/notoml-bin"; mkdir -p "$notoml"
@@ -258,14 +311,25 @@ done
 printf '#!/bin/sh\nexit 1\n' >"$notoml/python3"; chmod +x "$notoml/python3"
 HOME="$dir" bash "$apply" >/dev/null 2>&1  # seed Claude so Claude passes
 PATH="$notoml" HOME="$dir" bash "$apply" --check >"$dir/out" 2>&1; rc=$?
-check "missing tomllib --check: emits WARN and exits 0 when Claude passes" test "$rc" = 0 && grep -q '^WARN  codex statusline unchecked' "$dir/out"
-# Make Codex absent? No, reset Claude settings to test apply refuses before writing
+check "missing tomllib --check: emits WARN and exits 0 when Claude passes" bash -c 'test "$1" = 0 && grep -q "^WARN  codex statusline unchecked" "$2"' _ "$rc" "$dir/out"
 echo '{}' >"$cl/settings.json"
 PATH="$notoml" HOME="$dir" bash "$apply" >"$dir/out" 2>&1; rc=$?
-check "missing tomllib apply: exits 2 and writes nothing" test "$rc" = 2 && jq -e '.statusLine == null' "$cl/settings.json" >/dev/null
+check "missing tomllib apply: exits 2 and writes nothing" bash -c 'test "$1" = 2 && jq -e ".statusLine == null" "$2" >/dev/null' _ "$rc" "$cl/settings.json"
 
-# 13. Usage error exits 2
+real_py3=$(command -v python3)
+goodpy="$root/goodpy-bin"; mkdir -p "$goodpy"
+ln -sf "$real_py3" "$goodpy/python3"
+PATH="$notoml:$goodpy" HOME="$dir" bash "$apply" >"$dir/out" 2>&1; rc=$?
+check "python3 fallback across PATH: skips broken first python3 and succeeds" bash -c '
+  test "$1" = 0 && python3 -c "import sys, tomllib; assert tomllib.load(open(sys.argv[1], \"rb\"))[\"tui\"][\"status_line_use_colors\"] is True" "$2"
+' _ "$rc" "$cx/config.toml"
+
+# 13. --help output and usage error exit codes
 sandbox
+run --help; rc=$?
+check "--help: exits 0, prints Usage, and omits internal comments" bash -c '
+  test "$1" = 0 && grep -q "^Usage: apply-statusline.sh" "$2" && ! grep -q "follow <path>" "$2"
+' _ "$rc" "$dir/out"
 run --nope; rc=$?
 check "unknown arg: exits 2" test "$rc" = 2
 
@@ -307,9 +371,50 @@ check "claude statusline expired rate limits roll over to 100% left" bash -c '
   ! grep -qF "36%" <<<"$1" &&
   ! grep -qF "$2" <<<"$1"
 ' _ "$claude_expired_plain" "$refresh_glyph"
-check "claude statusline writes raw rate limits to CLAUDE_USAGE_CACHE_FILE without stray tmp" test -f "$claude_cache" &&
-  jq -e '.five_hour.utilization == 82 and .seven_day.utilization == 64' "$claude_cache" >/dev/null &&
-  test -z "$(find "$claude_cache_dir" -name '*.tmp.*')"
+check "claude statusline writes raw rate limits to CLAUDE_USAGE_CACHE_FILE without stray tmp" bash -c '
+  test -f "$1" && jq -e ".five_hour.utilization == 82 and .seven_day.utilization == 64" "$1" >/dev/null && test -z "$(find "$2" -name "*.tmp.*")"
+' _ "$claude_cache" "$claude_cache_dir"
+
+# Exact == now boundary for both 5h and 7d rolls over (2023-11-14T22:13:20Z == 1700000000)
+claude_eq_now=$(TZ=UTC LC_TIME=C STATUSLINE_NOW=1700000000 CLAUDE_USAGE_CACHE_FILE="$claude_cache" HOME="$root/empty-home" bash "$claude_src" <<'JSON'
+{"model":{"display_name":"Sonnet 4.6"},"rate_limits":{"five_hour":{"used_percentage":50,"resets_at":"2023-11-14T22:13:20Z"},"seven_day":{"used_percentage":40,"resets_at":1700000000}}}
+JSON
+)
+claude_eq_plain=$(printf '%s' "$claude_eq_now" | python3 -c 'import re, sys; sys.stdout.write(re.sub(r"\x1b\[[0-9;]*m", "", sys.stdin.read()))')
+check "claude statusline rolls over both 5h and 7d when resets_at == now" bash -c '
+  grep -qF "5h 100% left" <<<"$1" &&
+  grep -qF "7d 100% left" <<<"$1" &&
+  ! grep -qF "50%" <<<"$1" &&
+  ! grep -qF "60%" <<<"$1"
+' _ "$claude_eq_plain"
+
+# Non-UTC ISO-8601 offsets under non-UTC TZ:
+# 2023-11-15T06:00:00+08:00 == 1700000000 - 800 (expired relative to 1700000000 -> rolls to 100%)
+# 2023-11-14T18:00:00-05:00 == 2023-11-14T23:00:00Z == 1700002800 (future -> 18:00 in America/New_York)
+claude_tz=$(TZ=America/New_York LC_TIME=C STATUSLINE_NOW=1700000000 CLAUDE_USAGE_CACHE_FILE="$claude_cache" HOME="$root/empty-home" bash "$claude_src" <<'JSON'
+{"model":{"display_name":"Sonnet 4.6"},"rate_limits":{"five_hour":{"used_percentage":80,"resets_at":"2023-11-15T06:00:00+08:00"},"seven_day":{"used_percentage":25,"resets_at":"2023-11-14T18:00:00-05:00"}}}
+JSON
+)
+claude_tz_plain=$(printf '%s' "$claude_tz" | python3 -c 'import re, sys; sys.stdout.write(re.sub(r"\x1b\[[0-9;]*m", "", sys.stdin.read()))')
+check "claude statusline parses non-UTC ISO-8601 offsets accurately under non-UTC TZ" bash -c '
+  grep -qF "5h 100% left" <<<"$1" &&
+  grep -qF "7d 75% left" <<<"$1" &&
+  grep -qF "Nov 14 18:00" <<<"$1"
+' _ "$claude_tz_plain"
+
+# resets_at: 0 omits clock; malformed stdin and row-1-only exit 0 cleanly
+claude_zero_epoch=$(TZ=UTC LC_TIME=C STATUSLINE_NOW=1700000000 CLAUDE_USAGE_CACHE_FILE="$claude_cache" HOME="$root/empty-home" bash "$claude_src" <<'JSON'
+{"model":{"display_name":"Sonnet 4.6"},"rate_limits":{"five_hour":{"used_percentage":30,"resets_at":0}}}
+JSON
+)
+rc_zero=$?
+claude_zero_plain=$(printf '%s' "$claude_zero_epoch" | python3 -c 'import re, sys; sys.stdout.write(re.sub(r"\x1b\[[0-9;]*m", "", sys.stdin.read()))')
+check "claude statusline resets_at=0 omits clock and row-1-only exits 0" bash -c '
+  test "$1" = 0 && grep -qF "5h 70% left" <<<"$2" && ! grep -qF "(" <<<"$2" && ! grep -qF "$3" <<<"$2"
+' _ "$rc_zero" "$claude_zero_plain" "$refresh_glyph"
+
+malformed_err=$(printf '{bad json' | HOME="$root/empty-home" bash "$claude_src" 2>&1 >/dev/null); rc_bad=$?
+check "claude statusline malformed stdin exits 0 with no stderr" bash -c 'test "$1" = 0 -a -z "$2"' _ "$rc_bad" "$malformed_err"
 
 claude_future=$(TZ=UTC LC_TIME=C STATUSLINE_NOW=1700000000 CLAUDE_USAGE_CACHE_FILE="$claude_cache" HOME="$root/empty-home" bash "$claude_src" <<'JSON'
 {"model":{"display_name":"Sonnet 4.6"},"rate_limits":{"five_hour":{"used_percentage":25,"resets_at":"2023-11-14T23:13:20Z"},"seven_day":{"used_percentage":40,"resets_at":1700100000}}}
@@ -346,7 +451,7 @@ check "no temp files left in TMPDIR" test -z "$(ls -A "$leak_tmp")"
 
 # 16. Run agy statusline Python test suite
 python3 "$repo/tests/test_agy_statusline.py" >"$dir/agy_py.out" 2>&1; rc=$?
-check "agy statusline Python test suite (14 checks)" test "$rc" = 0 && grep -qF "ALL TESTS PASSED" "$dir/agy_py.out"
+check "agy statusline Python test suite (14 checks)" bash -c 'test "$1" = 0 && grep -qF "ALL TESTS PASSED" "$2"' _ "$rc" "$dir/agy_py.out"
 
 echo
 echo "$((total - fails)) of $total passed"

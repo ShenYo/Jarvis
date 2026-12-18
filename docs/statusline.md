@@ -17,7 +17,10 @@ Jarvis keeps the canonical statusline scripts and settings under
 Only CLIs whose configuration directory already exists are updated (`~/.claude`,
 `~/.codex`, or `$CODEX_HOME`, and `~/.gemini/antigravity-cli`). Absent CLIs
 are skipped without creating their directories. Environment overrides
-`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, and `AGY_CLI_DIR` are respected.
+`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, and `AGY_CLI_DIR` relocate where
+`apply-statusline.sh` copies scripts and merges settings; the `.statusLine.command`
+value written into `settings.json` keeps the default `~/.claude/statusline-command.sh`
+and `~/.gemini/antigravity-cli/statusline-command.sh` paths.
 
 ## Usage
 
@@ -39,7 +42,10 @@ bash ~/.Jarvis/scripts/apply-statusline.sh --check  # read-only drift check
   Codex `config.toml` uses Python 3.11+ `tomllib`; during `--check`, if
   `tomllib` is missing, `apply-statusline.sh` emits a `WARN  ` line so
   [`scripts/doctor.sh`](../scripts/doctor.sh) reports `statusline` as
-  `UNVERIFIED`.
+  `UNVERIFIED`. Codex patching expects a `[tui]` table header (or no `tui`
+  section yet); a `config.toml` that defines `tui` only with dotted keys
+  (such as `tui.theme = ...`) fails safely (`exit 2`) without modifying the
+  file.
 - **agy CLI protection boundary:** `~/.gemini/antigravity-cli` is protected
   from direct agent edits during AI sessions. Edit [`statusline/agy-statusline.sh`](../statusline/agy-statusline.sh)
   here in Jarvis, run tests, and apply it to your machine by running

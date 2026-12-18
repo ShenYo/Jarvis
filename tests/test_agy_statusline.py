@@ -68,6 +68,8 @@ def main():
 
         plain_dir = os.path.join(tmp, "plain-proj")
         os.makedirs(plain_dir, exist_ok=True)
+        with open(os.path.join(plain_dir, ".git"), "w", encoding="utf-8"):
+            pass
 
         agy_payload = {
             "session_id": "parity-sess",
@@ -237,6 +239,30 @@ def main():
         out_d2, _ = run_script(NEW_SCRIPT, pd_drop, env_c, fake_home=fake_home)
         assert "Context 6%" in strip_ansi(out_d2) and "60k tokens used" in strip_ansi(out_d2), f"Case D repeat failed: {strip_ansi(out_d2)!r}"
         print("PASS [5] Post-compact Case D (post-compact 6% trusted & stable across appended USER_INPUT)")
+
+        # 5b. Post-compact Case D when only in_tok dropped < 0.85*ref_in while raw_ctx_used stayed >= 0.85*ref_pct
+        sid_d_tok = "compact-sess-d-tok"
+        tr_d_tok = os.path.join(tmp, "brain", sid_d_tok, ".system_generated", "logs", "transcript.jsonl")
+        write_jsonl(tr_d_tok, [
+            {"type": "PLANNER_RESPONSE", "model": "gemini-4-neon-high", "input_tokens": 200000, "cache_read_tokens": 0, "output_tokens": 5000, "created_at": "2026-12-16T07:05:00Z"},
+        ])
+        pd_tok_pre = {
+            **pre_payload,
+            "session_id": sid_d_tok,
+            "transcript_path": tr_d_tok,
+            "context_window": {"used_percentage": 20.0, "context_window_size": 1048576, "total_input_tokens": 200000, "total_output_tokens": 5000},
+        }
+        run_script(NEW_SCRIPT, pd_tok_pre, env_c, fake_home=fake_home)
+        write_jsonl(tr_d_tok, [
+            {"type": "PLANNER_RESPONSE", "model": "gemini-4-neon-high", "input_tokens": 200000, "cache_read_tokens": 0, "output_tokens": 5000, "created_at": "2026-12-16T07:05:00Z"},
+            {"type": "CHECKPOINT", "created_at": "2026-12-16T07:10:00Z"},
+        ])
+        pd_tok_drop = {
+            **pd_tok_pre,
+            "context_window": {"used_percentage": 19.0, "context_window_size": 1048576, "total_input_tokens": 50000, "total_output_tokens": 5000},
+        }
+        out_d_tok, _ = run_script(NEW_SCRIPT, pd_tok_drop, env_c, fake_home=fake_home)
+        assert "Context 19%" in strip_ansi(out_d_tok), f"Token-drop branch should trust post-compact 19%: {strip_ansi(out_d_tok)!r}"
 
         # 6. First turn after compact: new PLANNER_RESPONSE after CHECKPOINT
         write_jsonl(tr_d, [
@@ -450,6 +476,43 @@ def main():
         out_q9b4, _ = run_script(NEW_SCRIPT, p_krypton, {"SESSION_CTX_CACHE_DIR": cdir, "HERDR_QUOTA_CACHE": qc_9b4, "STATUSLINE_NOW": str(now)}, fake_home=fake_home)
         plain_q9b4 = strip_ansi(out_q9b4)
         assert "5h 61% left" in plain_q9b4 and "88% left" not in plain_q9b4, f"Dynamic want_pool failed: {plain_q9b4!r}"
+
+        # 9c. Exact reset_time == now boundary & non-active stdin precedence over non-active cache
+        pq_eq = {
+            "session_id": "q9c-eq",
+            "cwd": plain_dir,
+            "model": {"id": "gemini-4-neon-high", "display_name": "Gemini 4 Neon (High)"},
+            "quota": {
+                "gemini-5h": {"remaining_fraction": 0.42, "reset_time": "2026-12-16T09:56:40Z"},
+            },
+        }
+        out_q9c1, _ = run_script(NEW_SCRIPT, pq_eq, {"SESSION_CTX_CACHE_DIR": cdir, "HERDR_QUOTA_CACHE": empty_qc, "STATUSLINE_NOW": str(now)}, fake_home=fake_home)
+        plain_q9c1 = strip_ansi(out_q9c1)
+        assert "5h 100% left" in plain_q9c1 and "5h 100% left (" not in plain_q9c1, f"Exact now boundary should roll: {plain_q9c1!r}"
+
+        qc_9c = os.path.join(tmp, "q9c.json")
+        with open(qc_9c, "w", encoding="utf-8") as f:
+            json.dump([{"name": "Gemini Models", "buckets": [{"id": "gemini-5h", "remaining_fraction": 0.25}]}], f)
+        os.utime(qc_9c, (now - 10, now - 10))
+        pq_nonactive_stdin = {
+            "session_id": "q9c-nonactive",
+            "cwd": plain_dir,
+            "model": {"id": "gemini-4-neon-high", "display_name": "Gemini 4 Neon (High)"},
+            "quota": {"gemini-5h": {"remaining_fraction": 0.77}},
+        }
+        out_q9c2, _ = run_script(NEW_SCRIPT, pq_nonactive_stdin, {"SESSION_CTX_CACHE_DIR": cdir, "HERDR_QUOTA_CACHE": qc_9c, "STATUSLINE_NOW": str(now)}, fake_home=fake_home)
+        plain_q9c2 = strip_ansi(out_q9c2)
+        assert "5h 77% left" in plain_q9c2 and "25%" not in plain_q9c2, f"Non-active stdin should beat non-active cache: {plain_q9c2!r}"
+
+        pq_rolled_stdin = {
+            "session_id": "q9c-rolled-stdin",
+            "cwd": plain_dir,
+            "model": {"id": "gemini-4-neon-high", "display_name": "Gemini 4 Neon (High)"},
+            "quota": {"gemini-5h": {"remaining_fraction": 0.15, "reset_time": "2026-12-16T08:00:00Z"}},
+        }
+        out_q9c3, _ = run_script(NEW_SCRIPT, pq_rolled_stdin, {"SESSION_CTX_CACHE_DIR": cdir, "HERDR_QUOTA_CACHE": qc_9c, "STATUSLINE_NOW": str(now)}, fake_home=fake_home)
+        plain_q9c3 = strip_ansi(out_q9c3)
+        assert "5h 100% left" in plain_q9c3 and "25%" not in plain_q9c3, f"Rolled stdin should beat unrolled non-active cache: {plain_q9c3!r}"
         print("PASS [9b] Quota fixes (stdin precedence, mtime anchor, rate_limits rollover, dynamic pool)")
 
         # 10. Real-time git branch (repo + worktree) overriding stale vcs.branch
