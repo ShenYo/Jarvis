@@ -477,7 +477,7 @@ def cut_heredocs(text):
 
 
 def _scan_backtick(text, start, in_dquote):
-    """Scan a `...` substitution starting right after the opening backtick.
+    r"""Scan a `...` substitution starting right after the opening backtick.
     Applies zsh's backtick de-escaping (\\, \$, \`, \<newline>, plus \" when
     inside double quotes) and returns (inner_text, next_index)."""
     chars = '\\$`"' if in_dquote else '\\$`'
