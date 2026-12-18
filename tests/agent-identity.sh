@@ -3321,8 +3321,9 @@ check "setup --codex: refuses copied private key when Claude .pub is missing (M4
 
 echo "== moved temporary files are dropped from cleanup (#137)"
 # A file moved into place leaves tmpfiles: if another run's mktemp reuses that path before exit, cleanup must leave it alone.
-reuse_n=0; reuse_fail_dst=""
+reuse_n=0; reuse_fail_dst=""; reuse_fail_cp=""
 real_mktemp=$(PATH="$orig_path" command -v mktemp)
+real_cp=$(PATH="$orig_path" command -v cp)
 real_mv=$(PATH="$orig_path" command -v mv)
 reuse_run() { # label, min reused files, then command... -> sets reuse_rc
   local label=$1 min=$2 shdir st others gone f rc
@@ -3365,15 +3366,26 @@ fi
 exit "\$rc"
 EOF
   chmod +x "$shdir/mktemp" "$shdir/mv"
+  if [ -n "$reuse_fail_cp" ]; then # cp into one of this run's temp files fails
+    cat >"$shdir/cp" <<EOF
+#!/bin/sh
+st="$st"
+for a in "\$@"; do last=\$a; done
+if [ -f "\$st/names" ] && grep -qxF -- "\$last" "\$st/names"; then exit 1; fi
+exec "$real_cp" "\$@"
+EOF
+    chmod +x "$shdir/cp"
+  fi
+  reuse_fail_cp=""
   TEST_PATH="$shdir:$root/bin:$PATH" "$@"; reuse_rc=$?
   others=$(cat "$st/other" 2>/dev/null || true)
   local n_other=0
   if [ -n "$others" ]; then n_other=$(printf '%s\n' "$others" | wc -l | tr -d ' '); fi
   check "moved tmpfiles ($label): reused $n_other >= $min file(s)" test "$n_other" -ge "$min"
   gone=""
-  for f in $others; do
-    [ "$(cat "$f" 2>/dev/null)" = other ] || gone="$gone $f"
-  done
+  while IFS= read -r f; do
+    [ -z "$f" ] || [ "$(cat "$f" 2>/dev/null)" = other ] || gone="$gone $f"
+  done <<<"$others"
   check "moved tmpfiles ($label): other run's reused file(s) survive cleanup${gone:+ (removed:$gone)}" test -z "$gone"
 }
 
@@ -3429,6 +3441,31 @@ sandbox
 agy_dir="$home/.gemini/config"; awrap="$agy_dir/bin/agy"; arec="$agy_dir/agent-identity.applied.json"
 printf '\n\ny\nn\n' >"$dir/input"
 reuse_run "setup --agy" 1 asetup_run "$dir/input"
+
+# The early `rm -f X && drop_tmpfile X` paths: the temp file is removed, not moved. Right after the call, "another run"
+# takes the vacated names (as a concurrent mktemp could); the EXIT cleanup must leave those files alone.
+# `claude_switch_set` is driven directly. With "change", settings.json is saved while it runs; with "cpfail", the
+# `cp -p` into the second temp file fails (the cp shim in reuse_run), so sw_write_json removes it.
+early_rm_run() { # change | cpfail
+  (cd "$dir" && base_env bash -c 'source "$1"; trap cleanup EXIT; init
+    if [ "$3" = change ]; then
+      eval "orig_$(declare -f sw_write_json)"
+      sw_write_json() { orig_sw_write_json "$@"; printf " " >>"$settings"; }
+    fi
+    claude_switch_set; echo "rc=$?"
+    while IFS= read -r p; do
+      if [ -n "$p" ] && [ ! -e "$p" ]; then echo other >"$p"; printf "%s\n" "$p" >>"$2/other"; fi
+    done <"$2/names"' _ "$apply" "$dir/rstate$reuse_n" "$1") >"$dir/out" 2>&1
+}
+rsandbox
+reuse_run "switch set, settings changed (early rm)" 2 early_rm_run change
+check "moved tmpfiles (switch set, settings changed): refused, exit 1" grep -q '^rc=1' "$dir/out"
+check "moved tmpfiles (switch set, settings changed): nothing written" bash -c "! grep -q JARVIS_REQUIRE_AGENT_IDENTITY '$settings' && test ! -e '$swrec'"
+rsandbox
+reuse_fail_cp=1
+reuse_run "switch set, cp -p fails (early rm)" 2 early_rm_run cpfail
+check "moved tmpfiles (switch set, cp -p fails): exit 1" grep -q '^rc=1' "$dir/out"
+check "moved tmpfiles (switch set, cp -p fails): nothing written" bash -c "! grep -q JARVIS_REQUIRE_AGENT_IDENTITY '$settings' && test ! -e '$swrec'"
 
 echo "== no account is named in the script"
 check "the script names no account of its own" bash -c "! grep -n -i 'shenyo' '$repo/scripts/apply-agent-identity.sh' | grep -q ."
