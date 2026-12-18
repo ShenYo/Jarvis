@@ -2,6 +2,9 @@
 # Tests for scripts/apply-agy-guard.sh and for the guard run as an agy hook
 # (bash-guard.py --agy), each in its own sandbox HOME, so the real ~/.gemini
 # is never read or written.
+#
+# The sandbox is removed on exit (pass, fail or interrupt); set
+# JARVIS_TEST_KEEP=1 to keep it for debugging (its path is printed).
 set -uo pipefail
 
 for v in $(compgen -e | grep -E '^(GIT_CONFIG_|GIT_AUTHOR_|GIT_COMMITTER_)'); do unset "$v"; done
@@ -12,24 +15,31 @@ repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 apply="${APPLY_AGY_GUARD:-$repo/scripts/apply-agy-guard.sh}"
 src="$repo/.agents/claude-guard/bash-guard.py"
 notes_src="$repo/.agents/claude-guard/session-notes.py"
-# Unlike the older suites, this one removes its sandbox when it exits: the
-# guard checks the commands an agent runs, not what a test script does inside
-# itself, so the cleanup trap does not step around it (#165, #167). Setting the
-# traps before mktemp narrows the startup window but does not close it: a
-# signal that lands inside mktemp can still leave the directory behind. A
-# trapped signal clears its own trap and re-raises itself; bash then runs
-# cleanup as the EXIT trap, and the run still dies by that signal.
+# Remove the sandbox on exit unless JARVIS_TEST_KEEP=1: the guard checks the
+# commands an agent runs, not what a test script does inside itself, so the
+# cleanup trap does not step around it (#165, #167). Setting the traps before
+# mktemp narrows the startup window but does not close it: a signal that lands
+# inside mktemp can still leave the directory behind. A trapped signal clears
+# its own trap and re-raises itself; bash then runs cleanup as the EXIT trap,
+# and the run still dies by that signal.
 root=
 cleanup() {
   local rc=$?
-  if [ -n "${root:-}" ] && ! rm -rf -- "$root"; then
-    echo "FAIL could not remove the sandbox $root" >&2
-    [ "$rc" -eq 0 ] && rc=1
+  if [ -n "${root:-}" ]; then
+    if [ "${JARVIS_TEST_KEEP:-0}" = 1 ]; then
+      echo "kept sandbox: $root" >&2
+    else
+      chmod -R -- u+rwx "$root" 2>/dev/null || true
+      if ! rm -rf -- "$root"; then
+        echo "FAIL could not remove the sandbox $root" >&2
+        [ "$rc" -eq 0 ] && exit 1
+      fi
+    fi
   fi
   return "$rc"
 }
 trap cleanup EXIT
-for s in HUP INT TERM; do trap "trap - $s; kill -$s \$\$" "$s"; done
+for sig in HUP INT TERM; do trap "trap - $sig; kill -$sig \$\$" "$sig"; done
 root=$(mktemp -d "${TMPDIR:-/tmp}/agy-guard-test.XXXXXX") && [ -n "$root" ] || exit 1
 echo "sandboxes: $root"
 
