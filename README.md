@@ -45,13 +45,13 @@ Jarvis addresses four related scenarios:
 | Layer | Owns | Does not own |
 | --- | --- | --- |
 | **Jarvis** | This machine's canonical personal Skills, bridge script, and personal Skill provenance; the personal instructions linked as `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md` and `~/.gemini/config/AGENTS.md`; the [Claude Code guard](./docs/guard.md#claude-code-guard) it copies into `~/.claude/settings.json` | A project's `.agents/`, project policy, or any other personal setting |
-| **Friday** | A reviewed shared baseline that a consumer may pin and adopt | This machine's personal catalog or a consumer's conflict resolution |
-| **Consumer project** | Its `.agents/` seed, overlays, integrations, tests, and recorded Friday provenance | Jarvis's personal Skills or Friday's vendor payload |
+| **Shared baseline** | A reviewed baseline that a consumer may pin and adopt | This machine's personal catalog or a consumer's conflict resolution |
+| **Consumer project** | Its `.agents/` seed, overlays, integrations, tests, and recorded baseline provenance | Jarvis's personal Skills or a shared baseline's vendor payload |
 
 A consumer project must build, test, and pass CI on a machine that has no
 personal layer at all -- a CI runner or another person's laptop has no copy of
 this repository. So whatever a project requires belongs in that project or in
-the Friday baseline it adopted, never here. Jarvis can help an agent work on a
+a shared baseline it adopted, never here. Jarvis can help an agent work on a
 project; it must not become a hidden project dependency. Personal helpers such
 as [TDD](./.agents/skills/tdd/) or [Wayfinder](./.agents/skills/wayfinder/) may
 assist, but a project-required outcome lives in that project's own

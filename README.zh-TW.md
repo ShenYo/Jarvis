@@ -41,12 +41,12 @@ Jarvis 處理四個相關情境：
 | Layer | Owns | Does not own |
 | --- | --- | --- |
 | **Jarvis** | 這台機器的 canonical 個人 Skills、bridge script，以及個人 Skill 的 provenance；以 `~/.claude/CLAUDE.md`、`~/.codex/AGENTS.md` 與 `~/.gemini/config/AGENTS.md` 連結的個人指示；複製進 `~/.claude/settings.json` 的 [Claude Code guard](./docs/guard.md#claude-code-guard) | 某個專案的 `.agents/`、專案政策，或其他任何個人設定 |
-| **Friday** | 一份經審查、consumer 可以 pin 並採用的共享 baseline | 這台機器的個人目錄，或某個 consumer 的衝突處理 |
-| **Consumer project** | 它自己的 `.agents/` seed、overlays、整合、測試，以及已記錄的 Friday provenance | Jarvis 的個人 Skills，或 Friday 的 vendor payload |
+| **Shared baseline** | 一份經審查、consumer 可以 pin 並採用的共享基線 | 這台機器的個人目錄，或某個 consumer 的衝突處理 |
+| **Consumer project** | 它自己的 `.agents/` seed、overlays、整合、測試，以及已記錄的基線 provenance | Jarvis 的個人 Skills，或共享基線的 vendor payload |
 
 Consumer 專案必須在一台完全沒有個人層的機器上 build、測試並通過 CI —— CI
 runner 或別人的筆電上沒有這個 repository 的副本。因此專案所需的一切，屬於該專案
-本身或它所採用的 Friday 基線，不屬於這裡。Jarvis 可以協助 agent 在專案上工作，
+本身或它所採用的共享基線，不屬於這裡。Jarvis 可以協助 agent 在專案上工作，
 但絕不能成為專案隱性的依賴。[TDD](./.agents/skills/tdd/) 或
 [Wayfinder](./.agents/skills/wayfinder/) 這類個人輔助工具可以幫忙，但專案必需的成果
 要放在該專案自己的文件、測試或自動化裡，缺少某個輔助工具也不能擋住它。
