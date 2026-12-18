@@ -51,6 +51,8 @@ jobs:
         run: bash tests/skill-lock.sh
       - name: The model-routing check reports each row against fake CLIs and never probes Claude without --live
         run: bash tests/check-model-routing.sh
+      - name: The dispatch usage report totals each run's tokens by billing class, each request once
+        run: bash tests/dispatch-usage.sh
       - name: The Skill bridge links, reports a wrong-target entry, and leaves it alone
         run: bash tests/sync-personal-skills.sh
       - name: The doctor aggregates the checks, reports each fault, and writes nothing
