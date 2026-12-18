@@ -546,14 +546,30 @@ def is_safe_param_expansion(body):
     return bool(SAFE_PARAM_RE.match(body))
 
 
-def scan_param_expansion(text, start, outer_quote, subs, problems):
+# ${name:-word}, ${name-word}, ... : a word operand never splits at a `/`.
+WORD_OPERAND_RE = re.compile(r"^(?:[A-Za-z_][A-Za-z0-9_]*|[0-9]+):?[-=+?]")
+SLASH_IN_SUBST = ("a '/' inside a substitution in ${...}: zsh splits ${x/pat/repl} at a '/' "
+                  "even inside a substitution, so the guard cannot tell how it pairs "
+                  "the backticks and parentheses")
+
+
+def scan_param_expansion(text, start, outer_quote, subs, problems, slash_op=False):
     """Scan a live ${...} starting at `start` (outside single quotes and not
     backslash-escaped). Nested $(...) / `...` / $'...' are still extracted,
-    and `#` inside ${...} is not a comment. Returns (replacement, next_index)."""
+    and `#` inside ${...} is not a comment. A substitution holding a `/` is
+    refused (a `problems` entry) when the ${...} may use a `/` operator:
+    `slash_op` says an enclosing ${...} may. Returns (replacement, next_index)."""
     j, n = start + 2, len(text)
     inner_quote = None
     brace_depth = 1
     parts = []
+
+    def may_split():
+        # Doubt resolves toward deny: any `/` read so far, other than in a plain
+        # name followed by a word operator, may be a `/` operator.
+        body = "".join(parts)
+        return slash_op or ("/" in body and not WORD_OPERAND_RE.match(body))
+
     while j < n:
         ch = text[j]
         if inner_quote == "'":
@@ -598,11 +614,14 @@ def scan_param_expansion(text, start, outer_quote, subs, problems):
             j += 1
             continue
         if text.startswith("${", j):
-            rep, j = scan_param_expansion(text, j, outer_quote or inner_quote, subs, problems)
+            rep, j = scan_param_expansion(text, j, outer_quote or inner_quote, subs, problems,
+                                          may_split())
             parts.append(rep)
             continue
         if text.startswith("$(", j):
             sub_text, j = _scan_paren_sub(text, j + 2)
+            if "/" in sub_text and may_split():
+                problems.append(SLASH_IN_SUBST)
             subs.append(sub_text)
             parts.append("__SUBST__")
             continue
@@ -615,6 +634,8 @@ def scan_param_expansion(text, start, outer_quote, subs, problems):
             if outer_quote == '"' and inner_quote != '"':
                 subs.append(_scan_backtick(text, j + 1, False)[0])
             j = k
+            if "/" in sub_text and may_split():
+                problems.append(SLASH_IN_SUBST)
             subs.append(sub_text)
             parts.append("__SUBST__")
             continue

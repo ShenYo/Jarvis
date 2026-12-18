@@ -1782,10 +1782,27 @@ probe deny 'echo "${(L)x#`echo \"; rm -rf ~/x; echo \"`}"'
 probe deny 'echo "${x[1]#`echo \"; rm -rf ~/x; echo \"`}"'
 probe deny 'echo "${x[1]/`echo \"; rm -rf ~/x; echo \"`}"'
 probe deny 'echo "${${x}#`echo \"; rm -rf ~/x; echo \"`}"'
+# The next three (an empty pattern before the replacement /) guard against the operand
+# classifier of 45cedfe coming back; they do not need the second reading.
 probe deny 'echo "${x/#/`echo "\"; rm -rf ~/x; echo \""`}"'
 probe deny 'echo "${x/%/`echo "\"; rm -rf ~/x; echo \""`}"'
 probe deny 'echo "${x///`echo "\"; git push --force origin main; echo \""`}"'
 probe deny 'git status -- "${@#`echo \"; rm -rf ~/x; echo \"`}"'
+# Round 6 blocker regression: zsh splits ${x/pat/repl} at a / inside a substitution, so the
+# backticks pair differently from how the guard pairs them. A substitution holding a /
+# in a ${...} that may use a / operator is refused.
+probe deny 'echo ${x/`echo /`/`echo hi`; rm -rf ~/x; echo `}`}'
+probe deny 'echo "${x/`echo /`/`echo hi`; rm -rf ~/x; echo `}`}"'
+probe deny 'echo ${x//`echo /`/`echo hi`; rm -rf ~/x; echo `}`}'
+probe deny 'echo "${x//`echo /`/`echo hi`; rm -rf ~/x; echo `}`}"'
+probe deny 'echo ${x/#`echo /`/`echo hi`; rm -rf ~/x; echo `}`}'
+probe deny 'echo ${x/%`echo /`/`echo hi`; rm -rf ~/x; echo `}`}'
+probe deny 'echo ${x/`echo /`/`echo hi`; git push --force origin main; echo `}`}'
+probe deny 'echo ${(L)x/`echo /`/`echo hi`; rm -rf ~/x; echo `}`}'
+probe deny 'echo ${x[1]/`echo /`/`echo hi`; rm -rf ~/x; echo `}`}'
+# The same refusal for $(...), which zsh stops on ("bad pattern") rather than runs.
+probe deny 'echo ${x/$(echo /)/y}'
+probe deny 'echo "${x:+${y/$(echo /)/z}}"'
 # Blocker 2 allowlist: non-default operators that insert/transform text also fail closed.
 probe deny 'rm ${x/#/-rf} ~/x'
 probe deny 'rm ${x:/#/-rf} ~/x'
