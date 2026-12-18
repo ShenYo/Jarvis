@@ -102,6 +102,9 @@ runner 或別人的筆電上沒有這個 repository 的副本。因此專案所�
   session 開始或 resume 時，同一個 hook 會列出該 repository 進行中與被標記的 task handoff；
   agy 的新 session（resume 不會）也會拿到同一份清單
   （[Session notes](./docs/session-notes.md)）。
+- **Statusline。** Claude Code 與 agy CLI 的 statusline 腳本與 Codex 的 `[tui]` statusline
+  設定存放於 `statusline/`，由 `scripts/apply-statusline.sh` 安裝或檢查
+  （[Statusline](./docs/statusline.md)）。
 
 待辦：
 
@@ -172,6 +175,7 @@ Codex。接下來是 guard 與 agent identity；[在新機器上設定](./docs/s
 | [Dispatch policy](./docs/dispatch/policy.md) | 要把工作交給另一個 model。 |
 | [Model routing](./docs/dispatch/model-routing.md) | 要選 subagent 的 model，或某家推出或下架了 model。 |
 | [Session notes](./docs/session-notes.md) | 想知道什麼時候該壓縮 session、session-notes Skill 和它的 hook 做什麼，或要留到之後的筆記該放哪裡（包括個人的教訓 vault）。 |
+| [Statusline](./docs/statusline.md) | 想知道 Claude Code、Codex 與 agy CLI 的 statusline 腳本和設定如何管理與套用。 |
 | [Changelog](./CHANGELOG.md) | 想知道某個 release 改了什麼，以及在這台機器上要做什麼。 |
 
 設定指南有[英文](./docs/setup-new-machine.md)與繁體中文兩版；其餘文件只有英文，開頭附中文摘要。
@@ -183,5 +187,5 @@ Codex。接下來是 guard 與 agent identity；[在新機器上設定](./docs/s
   `~/.codex/skills/*`）——這些是產生出來的 bridge entries；這支腳本只在它們
   缺失或 dangling 時，才建立或替換 canonical-name entries，並清掉被移除的
   Skill 留下、指向 `.agents/skills/` 的 dangling links。
-- `~/.claude/settings.json`、`~/.codex/config.toml`——可能包含 tokens 或
-  路徑的機器層級設定；目前刻意排除在外，值得日後再討論。
+- `~/.claude/settings.json`、`~/.codex/config.toml`、`~/.gemini/antigravity-cli/settings.json`——可能包含
+  tokens 或路徑的機器層級設定不整檔納入版控；Jarvis 只會合併它管理的特定鍵值（guard、agent identity、statusline）。

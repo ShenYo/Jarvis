@@ -12,8 +12,9 @@ matches, and follow its steps. Run every command in a normal terminal, not with
 `!` inside Claude Code or Codex.
 
 Some of what Jarvis installs is a link and follows `~/.Jarvis` by itself: the
-personal instructions and every Skill. The rest is copied in, and stays as it
-was until you re-run its script: the Claude Code, Codex, and agy guards. The agent
+personal instructions and every Skill. The rest is copied or merged in, and stays
+as it was until you re-run its script: the Claude Code, Codex, and agy guards,
+and the statusline scripts and settings. The agent
 identity's config file, `~/.Jarvis/config-local/agent-identity`, belongs to
 this machine. No update touches it.
 
@@ -50,13 +51,14 @@ repeat.
    ```
 
    Check: the last line starts `checks passed:`.
-3. Re-run the guard scripts. They copy the current guard in, and keep the
-   agent-identity switch as it is:
+3. Re-run the guard and statusline scripts. They copy the current guards and
+   statusline in, and keep the agent-identity switch and unrelated settings as they are:
 
    ```sh
    bash ~/.Jarvis/scripts/apply-claude-guard.sh
    bash ~/.Jarvis/scripts/apply-codex-guard.sh
    bash ~/.Jarvis/scripts/apply-agy-guard.sh   # when ~/.gemini/config exists
+   bash ~/.Jarvis/scripts/apply-statusline.sh
    ```
 
    Check: the last line of the Codex run is

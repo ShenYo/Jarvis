@@ -43,6 +43,8 @@ jobs:
         run: bash tests/codex-guard.sh
       - name: The agy guard installs beside other hooks and refuses at the checkpoints
         run: bash tests/agy-guard.sh
+      - name: Statusline scripts and installer
+        run: bash tests/statusline.sh
       - name: The agent identity script checks a machine and writes only when it passes
         run: bash tests/agent-identity.sh
       - name: The Git hooks refuse what they should

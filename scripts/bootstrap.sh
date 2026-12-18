@@ -3,7 +3,8 @@
 # and a clear stop at each step only a person can do.
 #
 #   stage 1  instructions and Skills   Git hooks path, the bridge (sync-personal-skills.sh)
-#   stage 2  the guard                 apply-claude-guard.sh, apply-agy-guard.sh, apply-codex-guard.sh
+#   stage 2  the guard & statusline    apply-claude-guard.sh, apply-agy-guard.sh, apply-codex-guard.sh,
+#                                      apply-statusline.sh
 #   stage 3  agent identity            never done here: optional, and it needs a person (see the guide)
 #
 # Run it from the checkout, which must be ~/.Jarvis (the one command a person types first is the
@@ -238,6 +239,14 @@ if [ -d "$codex_home" ]; then
       esac
     fi
   fi
+fi
+
+if bash "$here/scripts/apply-statusline.sh" --check >/dev/null 2>&1; then
+  ok "statusline is installed"
+else
+  run_quiet "statusline" bash "$here/scripts/apply-statusline.sh"
+  did "statusline: applied"
+  show_warnings
 fi
 
 # ---- done ------------------------------------------------------------------------------------
