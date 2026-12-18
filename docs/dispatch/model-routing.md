@@ -8,6 +8,7 @@
 > 小型純文件 PR 改用 `default`（不確定、owner 事前要求或 PR 自述改變行為時
 > 直接用 `strong`；回報不確定 blocker 或流程中要求時改以 `strong` 重審該輪並
 > 以 `strong` 報告為準，之後各輪維持 `strong`）；遇限流時審查與驗證不降級。
+> Claude Code 派工完成後，以 `scripts/dispatch-usage.py` 把 token 用量存成 `usage.md`。
 
 This is the Commander's guideline for choosing a subagent's tier and model,
 in Claude Code, Codex CLI and Antigravity CLI (`agy`). The Commander
@@ -227,7 +228,25 @@ neither, since that worktree is removed after integration.
 | --- | --- |
 | Brief | `docs/temp/dispatch/<id>/brief.md` |
 | Report | `docs/temp/dispatch/<id>/report.md` |
+| Usage | `docs/temp/dispatch/<id>/usage.md` |
 | Handoff | `docs/temp/handoff/<task>.md` |
+
+Once a Claude Code assignee has finished, the Commander saves its token use
+as `usage.md`, so the tier and effort choices above can be measured by cost
+per completed task:
+
+```sh
+# Claude Code subagent: its agentId from the Agent tool's result
+~/.Jarvis/scripts/dispatch-usage.py --agent <agentId> \
+  ~/.claude/projects/<project>/<commander session id>.jsonl > usage.md
+# Headless `claude -p` run: that run's own transcript
+~/.Jarvis/scripts/dispatch-usage.py \
+  ~/.claude/projects/<project>/<run session id>.jsonl > usage.md
+```
+
+It counts requests and tokens by billing class: uncached input, cache writes,
+cache reads and output, thinking included. A Codex or agy assignee has no
+such script yet; its `usage.md` says `UNVERIFIED: not recorded`.
 
 ## 8. Keeping models current
 
