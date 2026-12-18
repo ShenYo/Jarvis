@@ -1677,6 +1677,195 @@ else echo "FAIL reason for an unreadable \$'...': $why"; fails=$((fails + 1)); f
 probe deny 'coproc cd /; git yolo'
 TMPDIR="$tmpd" probe deny "if [[ -d $tmpd/keep ]] rm -r $tmpd/keep"
 TMPDIR="$tmpd" probe deny "coproc rm -r $tmpd/keep"
+# Live non-allowlisted parameter expansions hide commands or options (#142).
+probe deny 'rm ${x:--rf} ~/x'
+probe deny '${x:-git} push --force'
+probe deny 'git push ${x:---force}' "$feat"
+probe deny 'git push ${x:---force}' "$onmain"
+probe deny '${x-git} push --force'
+probe deny '${x:=git} push --force'
+probe deny '${x=git} push --force'
+probe deny 'rm ${x::=-rf} ~/x'
+probe deny 'rm ${x:+-rf} ~/x'
+probe deny 'rm ${x+-rf} ~/x'
+probe deny 'rm ${x:?-rf} ~/x'
+probe deny 'rm ${x?-rf} ~/x'
+probe deny 'rm "${x:--rf}" ~/x'
+probe deny 'rm --${x:-recursive} ~/x'
+probe deny '${:-git} push --force'
+probe deny '${(L)x:-GIT} push --force'
+probe deny '${${x:-git}} push --force'
+probe deny '${${x}:-git} push --force'
+probe deny '${"":-git} push --force'
+probe deny 'rm ${a[1]:--rf} ~/x'
+probe deny 'echo ${x:-a # $(git push --force)}'
+probe deny 'echo ${x:-git push --force} | sh'
+probe deny 'env ${x:-rm} -rf ~/x'
+probe deny 'env -S "${x:-rm -rf ~/x}"'
+probe deny 'env -u "${x:-GH_CONFIG_DIR}" gh pr create'
+probe deny 'env --unset "${x:-GH_CONFIG_DIR}" ls'
+probe deny 'env --unset "${x:-GH_CONFIG_DIR}" gh pr create'
+probe deny 'env FOO=${=x:-a} ls'
+probe deny 'env FOO=${x:-bar} ls'
+probe deny 'env FOO="${(s:,:)x:-a,rm,-rf,~/x}" ls'
+probe deny 'sudo ${x:-rm} -rf ~/x'
+probe deny 'sudo -u ${x:-root} ls'
+probe deny 'command ${x:-rm} -rf ~/x'
+probe deny 'builtin ${x:-cd} /'
+probe deny 'nocorrect ${x:-rm} -rf ~/x'
+probe deny 'time ${x:-rm} -rf ~/x'
+probe deny 'timeout ${x:-5} ls'
+probe deny 'timeout -- ${x:-5} ls'
+probe deny 'gh ${x:-pr} merge 1'
+probe deny 'find . ${x:--delete}'
+probe deny 'bash ${x:--c} "rm -rf ~/x"'
+probe deny "eval echo \${x:-';rm -rf ~/x'}"
+probe deny 'trap "echo ${x:-;rm -rf ~/x}" EXIT'
+probe deny "python3 -c \"\${x:-import os; os.system('rm -rf ~/x')}\""
+probe deny 'HUSKY=${x:-0} git commit -m x'
+probe deny 'GIT_CONFIG_PARAMETERS=${x:-core.hooksPath=/tmp} git commit -m x'
+probe deny 'GIT_CONFIG_KEY_0=${x:-core.hooksPath} GIT_CONFIG_VALUE_0=/tmp GIT_CONFIG_COUNT=1 git commit -m x'
+probe deny 'export ${x:-HUSKY=0}'
+probe deny 'unset ${x:-GH_CONFIG_DIR}'
+# Blocker 1 regression: unbalanced { inside double-quoted ${...} must not swallow following commands.
+probe deny 'echo "${x:-{}"; rm -rf ~/x; echo "}"'
+probe deny 'echo "${x:-{}"; git push --force; echo "}"'
+probe deny 'echo "${x:-{}"; git commit --no-verify -m x; echo "}"'
+probe deny 'echo "${x:-{}"; git reset --hard HEAD; echo "}"'
+probe deny 'echo "${(j:{:)x}"; rm -rf ~/x; echo "}"'
+probe deny 'echo "${x:-unclosed'
+# Round 2 blocker regression: $$ is PID before ${ / $(, so "$${..." closes at the quote.
+probe deny 'echo "$${y"; rm -rf ~/x; echo "}"'
+probe deny 'echo "${x:-$${y}"; rm -rf ~/x; echo "}"'
+probe deny 'echo "$${y"; git push --force origin main; echo "}"'
+probe deny 'echo "$${y"; git reset --hard HEAD; echo "}"'
+probe deny 'echo "$${y"; git commit --no-verify -m x; echo "}"'
+probe deny 'echo "$$$${y"; rm -rf ~/x; echo "}"'
+probe deny 'echo "${x:-$$$${y}"; rm -rf ~/x; echo "}"'
+probe deny 'echo "\$$${y"; rm -rf ~/x; echo "}"'
+probe deny 'echo "${x:-\$$${y}"; rm -rf ~/x; echo "}"'
+probe deny 'rm "$$${x:--rf}" ~/x'
+probe deny 'rm "\$${x:--rf}" ~/x'
+probe deny 'echo "$$(echo hi"; rm -rf ~/x; echo ")"'
+probe deny 'echo "$$$(rm -rf ~/x)"'
+# Round 3 blocker regression: backtick text is de-escaped as zsh does before scanning.
+probe deny '`echo "\$${y"; rm -rf ~/x; echo "}"`'
+probe deny '`echo "\\${y"; rm -rf ~/x; echo "}"`'
+probe deny '`echo "\$${x:-'\''"; rm -rf ~/x; echo "}"`'
+probe deny 'echo `echo "\$${y"; git push --force origin main; echo "}"`'
+probe deny 'echo ${x:-`echo "\$${y"; rm -rf ~/x; echo "}"`}'
+probe deny 'echo "`echo \"${x:-{}\"; rm -rf ~/x; echo \"}\"`"'
+probe deny 'echo "${x:-`echo \"${y:-{}\"; rm -rf ~/x; echo \"}\"`}"'
+# Round 4 blocker regression: in a pattern operand (# ## % %% :# / // /#) zsh keeps \" literal
+# inside backticks, so the guard must not de-escape it there.
+probe deny 'echo "${x#`echo \"; rm -rf ~/x; echo \"`}"'
+probe deny 'echo "${x##`echo \"; rm -rf ~/x; echo \"`}"'
+probe deny 'echo "${x%%`echo \"; rm -rf ~/x; echo \"`}"'
+probe deny 'echo "${x:#`echo \"; rm -rf ~/x; echo \"`}"'
+probe deny 'echo "${x/`echo \"; rm -rf ~/x; echo \"`/y}"'
+probe deny 'echo "${x//`echo \"; rm -rf ~/x; echo \"`/y}"'
+probe deny 'echo "${x#`echo \"; git push --force origin main; echo \"`}"'
+probe deny 'git status -- "${x#`echo \"; rm -rf ~/x; echo \"`}"'
+# ... and kill the two mutants: a word operand (replacement, :-) still de-escapes \".
+probe deny 'echo "${x/a/`echo \"${y:-{}\"; rm -rf ~/x; echo \"}\"`}"'
+probe deny 'echo ${x:-"`echo \"${y:-{}\"; rm -rf ~/x; echo \"}\"`"}'
+probe deny 'echo `echo '\''\"'\''\"; rm -rf ~/x; echo \"'\''\"'\''`'
+# Round 5 blocker regression: whether zsh keeps \" literal depends on the operand (specials,
+# flags, subscripts, offsets, escaped / and an empty pattern all differ), so inside a
+# double-quoted ${...} the guard reads the backtick both ways and denies if either is dangerous.
+probe deny 'echo "${@#`echo \"; rm -rf ~/x; echo \"`}"'
+probe deny 'echo "${*%`echo \"; rm -rf ~/x; echo \"`}"'
+probe deny 'echo "${x:1:`echo \"; rm -rf ~/x; echo \"`}"'
+probe deny 'echo "${x:`echo \"; rm -rf ~/x; echo \"`}"'
+probe deny 'echo "${x/\/`echo \"; rm -rf ~/x; echo \"`}"'
+probe deny 'echo "${(L)x#`echo \"; rm -rf ~/x; echo \"`}"'
+probe deny 'echo "${x[1]#`echo \"; rm -rf ~/x; echo \"`}"'
+probe deny 'echo "${x[1]/`echo \"; rm -rf ~/x; echo \"`}"'
+probe deny 'echo "${${x}#`echo \"; rm -rf ~/x; echo \"`}"'
+# The next three (an empty pattern before the replacement /) guard against the operand
+# classifier of 45cedfe coming back; they do not need the second reading.
+probe deny 'echo "${x/#/`echo "\"; rm -rf ~/x; echo \""`}"'
+probe deny 'echo "${x/%/`echo "\"; rm -rf ~/x; echo \""`}"'
+probe deny 'echo "${x///`echo "\"; git push --force origin main; echo \""`}"'
+probe deny 'git status -- "${@#`echo \"; rm -rf ~/x; echo \"`}"'
+# Round 6 blocker regression: zsh splits ${x/pat/repl} at a / inside a substitution, so the
+# backticks pair differently from how the guard pairs them. A substitution holding a /
+# in a ${...} that may use a / operator is refused.
+probe deny 'echo ${x/`echo /`/`echo hi`; rm -rf ~/x; echo `}`}'
+probe deny 'echo "${x/`echo /`/`echo hi`; rm -rf ~/x; echo `}`}"'
+probe deny 'echo ${x//`echo /`/`echo hi`; rm -rf ~/x; echo `}`}'
+probe deny 'echo "${x//`echo /`/`echo hi`; rm -rf ~/x; echo `}`}"'
+probe deny 'echo ${x/#`echo /`/`echo hi`; rm -rf ~/x; echo `}`}'
+probe deny 'echo ${x/%`echo /`/`echo hi`; rm -rf ~/x; echo `}`}'
+probe deny 'echo ${x/`echo /`/`echo hi`; git push --force origin main; echo `}`}'
+probe deny 'echo ${(L)x/`echo /`/`echo hi`; rm -rf ~/x; echo `}`}'
+probe deny 'echo ${x[1]/`echo /`/`echo hi`; rm -rf ~/x; echo `}`}'
+# The / rule carries into a nested ${...}: the outer / operator splits the inner backticks.
+probe deny 'echo ${x/${y:-`echo /`/`echo hi`; rm -rf ~/x; echo `}`}}'
+# A word operand (${x:-...}) is not split at /, so a / in its substitution stays allowed.
+probe allow 'echo "${x:-`dirname /a/b`}"'
+# The same refusal for $(...), which zsh stops on ("bad pattern") rather than runs.
+probe deny 'echo ${x/$(echo /)/y}'
+probe deny 'echo "${x:+${y/$(echo /)/z}}"'
+# Blocker 2 allowlist: non-default operators that insert/transform text also fail closed.
+probe deny 'rm ${x/#/-rf} ~/x'
+probe deny 'rm ${x:/#/-rf} ~/x'
+probe deny 'rm ${(l:1::-:)}rf ~/x'
+probe deny 'git push ${(l:2::-:)}force'
+probe deny 'git reset ${x/#/--hard}'
+probe deny '${x/#/git} push --force'
+probe deny 'git reset ${x:s//--hard/}'
+probe deny 'rm ${~x} ~/x'
+probe deny 'rm ${=x} ~/x'
+probe deny 'rm ${^x} ~/x'
+probe deny 'rm ${x:-1} ~/x'
+probe deny 'rm ${x:1+1} ~/x'
+probe deny 'rm "${#x:--rf}" ~/x'
+probe deny '${!x} push --force'
+probe deny '${!x:-git} push --force'
+probe deny 'rm -f "${f:t}"'
+probe deny 'rm "${x[1]}" ~/x'
+probe deny 'rm ${x#${y:--rf}} ~/x'
+jq -n --arg c 'rm ${x:--rf} ~/x' --arg d "$feat" '{tool_name: "Bash", tool_input: {command: $c}, cwd: $d}' >"$root/in.json"
+why=$("$py" -I "$hook" $hook_args <"$root/in.json" | jq -r '.hookSpecificOutput.permissionDecisionReason // empty')
+total=$((total + 1))
+case $why in
+  *"cannot be judged"*"write it without the expansion"*"cannot be sure what zsh will run"*)
+    case $why in *"permanently prohibited"*) ok=no ;; *) ok=yes ;; esac ;;
+  *) ok=no ;;
+esac
+if [ "$ok" = yes ]; then echo "ok   reason a parameter-expansion default is unreadable, not prohibited"
+else echo "FAIL reason for parameter-expansion default: $why"; fails=$((fails + 1)); fi
+probe allow 'ls ${HOME:-/tmp}'
+probe allow 'cd "${TMPDIR:-/tmp}"'
+probe allow 'echo ${x:-default}'
+probe allow 'mkdir -p "${d:=out}"'
+probe allow 'd="${TMPDIR:-/tmp}"'
+probe allow 'export FOO="${BAR:-default}"'
+probe allow "git commit -m 'docs: \${x:-default}'"
+probe allow 'git commit -m "docs: \${x:-default}"'
+probe allow "rm '\${x:--rf}' ~/x"
+probe allow "echo \${x:-'}'} ; git status"
+probe allow "echo \${x:-\$'}'} ; git status"
+probe deny 'echo ${x:-$'\''\0'\''} ; git status'
+probe allow 'echo "${x%-*}"'
+probe allow 'git status -- "${x}"'
+probe allow 'git status -- "${1}"'
+probe allow 'git log -n "${#x}"'
+probe allow 'git status -- "${x#prefix}"'
+probe allow 'git status -- "${x##*/}"'
+probe allow 'git status -- "${x%-*}"'
+probe allow 'git status -- "${x%%.*}"'
+probe allow 'git status -- "${x:1}"'
+probe allow 'git status -- "${x:1:2}"'
+probe allow 'git status -- "${x: -1}"'
+probe allow 'git status -- "${x:0:-1}"'
+probe allow 'n=${n:-0}; echo $(( n + 1 ))'
+probe allow 'time ls ${HOME:-/tmp}'
+probe allow 'echo "$$${x:-a}"'
+probe allow 'echo "\$${x:-a}"'
+probe ask 'cd "${TMPDIR:-/tmp}" && git push' "$onmain"
+probe ask 'cd "${x:-/}" && cd .. && git push' "$feat"
 # The scratchpad root is fixed in the guard, so the suite loads the guard as a
 # module and points SCRATCH_ROOT_FMT at directories of its own.
 sp="$root/scratch"; mkdir -p "$sp"
