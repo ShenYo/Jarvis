@@ -1800,6 +1800,10 @@ probe deny 'echo ${x/%`echo /`/`echo hi`; rm -rf ~/x; echo `}`}'
 probe deny 'echo ${x/`echo /`/`echo hi`; git push --force origin main; echo `}`}'
 probe deny 'echo ${(L)x/`echo /`/`echo hi`; rm -rf ~/x; echo `}`}'
 probe deny 'echo ${x[1]/`echo /`/`echo hi`; rm -rf ~/x; echo `}`}'
+# The / rule carries into a nested ${...}: the outer / operator splits the inner backticks.
+probe deny 'echo ${x/${y:-`echo /`/`echo hi`; rm -rf ~/x; echo `}`}}'
+# A word operand (${x:-...}) is not split at /, so a / in its substitution stays allowed.
+probe allow 'echo "${x:-`dirname /a/b`}"'
 # The same refusal for $(...), which zsh stops on ("bad pattern") rather than runs.
 probe deny 'echo ${x/$(echo /)/y}'
 probe deny 'echo "${x:+${y/$(echo /)/z}}"'
