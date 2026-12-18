@@ -2436,26 +2436,31 @@ record_changed_since_read() { # the record is not what sw_snapshot read
   [ "$now" != "$sw_rec_sum" ]
 }
 
+# Write one line to stdout from a subshell so an EPIPE while PIPE is ignored
+# never leaves unwritten bytes in this shell's stdio buffer (which macOS bash 3.2
+# would otherwise flush into subsequent $(...) command substitutions).
+sw_say() { (printf '%s\n' "${1-}") 2>/dev/null || true; }
+
 sw_write_json() { # like write_json, but a failure is returned, with the reason, not fatal
   local f=$1 content=$2 tmp
   mkdir -p "$(dirname "$f")" 2>/dev/null
-  tmp=$(mktemp "$f.XXXXXX" 2>/dev/null) || { echo "apply-agent-identity: cannot create a temporary file beside $f"; return 1; }
+  tmp=$(mktemp "$f.XXXXXX" 2>/dev/null) || { sw_say "apply-agent-identity: cannot create a temporary file beside $f"; return 1; }
   tmpfiles="$tmpfiles
 $tmp"
-  if [ -e "$f" ]; then cp -p "$f" "$tmp" 2>/dev/null || { rm -f "$tmp" && drop_tmpfile "$tmp"; echo "apply-agent-identity: cannot copy $f"; return 1; }; fi
-  jq . <<<"$content" >"$tmp" 2>/dev/null || { rm -f "$tmp" && drop_tmpfile "$tmp"; echo "apply-agent-identity: cannot write $tmp"; return 1; }
+  if [ -e "$f" ]; then cp -p "$f" "$tmp" 2>/dev/null || { rm -f "$tmp" && drop_tmpfile "$tmp"; sw_say "apply-agent-identity: cannot copy $f"; return 1; }; fi
+  jq . <<<"$content" >"$tmp" 2>/dev/null || { rm -f "$tmp" && drop_tmpfile "$tmp"; sw_say "apply-agent-identity: cannot write $tmp"; return 1; }
   WROTE_TMP=$tmp
 }
 
 sw_precheck() { # 0 when settings and record can be worked with; otherwise says why and returns 1
   case $settings_state in
-    bad) echo "apply-agent-identity: $settings is not a readable JSON object; repair it by hand (jq . $(q "$settings") shows the error); nothing was changed"; return 1 ;;
+    bad) sw_say "apply-agent-identity: $settings is not a readable JSON object; repair it by hand (jq . $(q "$settings") shows the error); nothing was changed"; return 1 ;;
   esac
   if [ "$sw_rec_state" = bad ]; then
-    echo "apply-agent-identity: $sw_record is not a JSON object with an env object; inspect it by hand; nothing was changed"; return 1
+    sw_say "apply-agent-identity: $sw_record is not a JSON object with an env object; inspect it by hand; nothing was changed"; return 1
   fi
   if ! jq -e '(.env // {}) | type == "object"' >/dev/null 2>&1 <<<"$settings_text"; then
-    echo "apply-agent-identity: the env of $settings is not an object; make it one by hand; nothing was changed"; return 1
+    sw_say "apply-agent-identity: the env of $settings is not an object; make it one by hand; nothing was changed"; return 1
   fi
   return 0
 }
@@ -2470,14 +2475,14 @@ claude_switch_set() {
   local cur created new_rec merged_s rec_tmp="" set_tmp="" rec_ok=0
   cur=$(jq -c --arg k "$SWITCH_KEY" '.env[$k] // empty' <<<"$settings_text")
   if [ -n "$cur" ] && [ "$cur" != '"1"' ]; then
-    echo "apply-agent-identity: CONFLICT: env.$SWITCH_KEY in $settings is $cur, which this script did not write; it would write \"1\""
-    echo "apply-agent-identity: fix: set it to \"1\" or delete it from the env block of $(q "$settings") by hand, then re-run; nothing was changed"
+    sw_say "apply-agent-identity: CONFLICT: env.$SWITCH_KEY in $settings is $cur, which this script did not write; it would write \"1\""
+    sw_say "apply-agent-identity: fix: set it to \"1\" or delete it from the env block of $(q "$settings") by hand, then re-run; nothing was changed"
     return 1
   fi
   if [ "$sw_rec_state" = ok ] && [ -e "$sw_record" ]; then rec_ok=1; fi
   if [ "$cur" = '"1"' ]; then
     if [ "$rec_ok" = 1 ]; then
-      echo "apply-agent-identity: Claude Code: the switch is already on in $settings"
+      sw_say "apply-agent-identity: Claude Code: the switch is already on in $settings"
       return 0
     fi
     # Someone set it by hand. Record it, marked as not ours, so the guard keeps the switch on even if a
@@ -2486,17 +2491,17 @@ claude_switch_set() {
     sw_write_json "$sw_record" "$new_rec" || return 1; rec_tmp=$WROTE_TMP
     if changed_since_read || record_changed_since_read; then
       rm -f "$rec_tmp" && drop_tmpfile "$rec_tmp"
-      echo "apply-agent-identity: $settings or $sw_record changed while this ran; nothing was written, run it again"
+      sw_say "apply-agent-identity: $settings or $sw_record changed while this ran; nothing was written, run it again"
       return 1
     fi
     if ! mv "$rec_tmp" "$sw_record" 2>/dev/null; then
       rm -f "$rec_tmp" && drop_tmpfile "$rec_tmp"
-      echo "apply-agent-identity: cannot write $sw_record; nothing was changed"
+      sw_say "apply-agent-identity: cannot write $sw_record; nothing was changed"
       return 1
     fi
     drop_tmpfile "$rec_tmp"
     sw_changed=1
-    echo "apply-agent-identity: Claude Code: the switch is already on in $settings (not written by this script); wrote $sw_record with owned false, so the guard keeps it on even if a project blanks the variable. --unrequire removes the record and leaves the value"
+    sw_say "apply-agent-identity: Claude Code: the switch is already on in $settings (not written by this script); wrote $sw_record with owned false, so the guard keeps it on even if a project blanks the variable. --unrequire removes the record and leaves the value"
     return 0
   fi
   if [ "$rec_ok" = 1 ]; then
@@ -2510,28 +2515,28 @@ claude_switch_set() {
   sw_write_json "$settings" "$merged_s" || { rm -f "$rec_tmp" && drop_tmpfile "$rec_tmp"; return 1; }; set_tmp=$WROTE_TMP
   if changed_since_read || record_changed_since_read; then
     rm -f "$rec_tmp" && drop_tmpfile "$rec_tmp"; rm -f "$set_tmp" && drop_tmpfile "$set_tmp"
-    echo "apply-agent-identity: $settings or $sw_record changed while this ran; nothing was written, run it again"
+    sw_say "apply-agent-identity: $settings or $sw_record changed while this ran; nothing was written, run it again"
     return 1
   fi
   if ! mv "$rec_tmp" "$sw_record" 2>/dev/null; then
     rm -f "$rec_tmp" && drop_tmpfile "$rec_tmp"; rm -f "$set_tmp" && drop_tmpfile "$set_tmp"
-    echo "apply-agent-identity: cannot write $sw_record; nothing was changed"
+    sw_say "apply-agent-identity: cannot write $sw_record; nothing was changed"
     return 1
   fi
   drop_tmpfile "$rec_tmp"
   sw_changed=1
   if [ -e "$settings" ] && ! cp -p "$settings" "$settings.agent-identity-backup" 2>/dev/null; then
     rm -f "$set_tmp" && drop_tmpfile "$set_tmp"
-    echo "apply-agent-identity: cannot write $settings.agent-identity-backup, so $settings was not replaced"
+    sw_say "apply-agent-identity: cannot write $settings.agent-identity-backup, so $settings was not replaced"
     return 1
   fi
   if ! mv "$set_tmp" "$settings" 2>/dev/null; then
     rm -f "$set_tmp" && drop_tmpfile "$set_tmp"
-    echo "apply-agent-identity: cannot replace $settings"
+    sw_say "apply-agent-identity: cannot replace $settings"
     return 1
   fi
   drop_tmpfile "$set_tmp"
-  echo "apply-agent-identity: Claude Code: wrote env.$SWITCH_KEY=\"1\" to $settings (previous copy: $settings.agent-identity-backup) and $sw_record"
+  sw_say "apply-agent-identity: Claude Code: wrote env.$SWITCH_KEY=\"1\" to $settings (previous copy: $settings.agent-identity-backup) and $sw_record"
   return 0
 }
 
@@ -2541,10 +2546,10 @@ claude_switch_clear() {
   sw_snapshot
   if [ "$sw_rec_state" = absent ]; then
     if [ "$(claude_switch_state)" = on ]; then
-      echo "apply-agent-identity: Claude Code: env.$SWITCH_KEY is on in $settings but this script did not set it (no $sw_record), so it was left; remove it from the env block by hand if you want it off"
+      sw_say "apply-agent-identity: Claude Code: env.$SWITCH_KEY is on in $settings but this script did not set it (no $sw_record), so it was left; remove it from the env block by hand if you want it off"
       sw_unclaimed=1
     else
-      echo "apply-agent-identity: Claude Code: the switch is already off"
+      sw_say "apply-agent-identity: Claude Code: the switch is already off"
     fi
     return 0
   fi
@@ -2554,17 +2559,17 @@ claude_switch_clear() {
   rec_has=$(jq -r --arg k "$SWITCH_KEY" '(.env[$k] // "") == "1"' <<<"$sw_rec_json")
   owned=$(jq -r 'if has("owned") then .owned else true end' <<<"$sw_rec_json")
   if [ "$cur" = '"1"' ] && [ "$rec_has" != true ]; then
-    echo "apply-agent-identity: CONFLICT: env.$SWITCH_KEY is \"1\" in $settings, but $sw_record does not say this script wrote it, so it was not removed"
-    echo "apply-agent-identity: fix: delete \"$SWITCH_KEY\" from the env block of $(q "$settings") by hand and remove $(q "$sw_record") (or run bash $self --require to record the value), then re-run; nothing was changed"
+    sw_say "apply-agent-identity: CONFLICT: env.$SWITCH_KEY is \"1\" in $settings, but $sw_record does not say this script wrote it, so it was not removed"
+    sw_say "apply-agent-identity: fix: delete \"$SWITCH_KEY\" from the env block of $(q "$settings") by hand and remove $(q "$sw_record") (or run bash $self --require to record the value), then re-run; nothing was changed"
     return 1
   fi
   if [ -n "$cur" ] && [ "$cur" != '"1"' ] && [ "$owned" = true ] && [ "$rec_has" = true ]; then
-    echo "apply-agent-identity: CONFLICT: env.$SWITCH_KEY in $settings is $cur, but this script wrote \"1\" and someone changed it since"
-    echo "apply-agent-identity: fix: restore the value or delete \"$SWITCH_KEY\" from the env block of $(q "$settings") by hand, then re-run; nothing was changed"
+    sw_say "apply-agent-identity: CONFLICT: env.$SWITCH_KEY in $settings is $cur, but this script wrote \"1\" and someone changed it since"
+    sw_say "apply-agent-identity: fix: restore the value or delete \"$SWITCH_KEY\" from the env block of $(q "$settings") by hand, then re-run; nothing was changed"
     return 1
   fi
   if record_changed_since_read; then
-    echo "apply-agent-identity: $sw_record changed while this ran; nothing was written, run it again"
+    sw_say "apply-agent-identity: $sw_record changed while this ran; nothing was written, run it again"
     return 1
   fi
   if [ "$cur" = '"1"' ] && [ "$owned" = true ]; then
@@ -2573,36 +2578,36 @@ claude_switch_clear() {
     sw_write_json "$settings" "$out" || return 1; set_tmp=$WROTE_TMP
     if changed_since_read || record_changed_since_read; then
       rm -f "$set_tmp" && drop_tmpfile "$set_tmp"
-      echo "apply-agent-identity: $settings or $sw_record changed while this ran; nothing was written, run it again"
+      sw_say "apply-agent-identity: $settings or $sw_record changed while this ran; nothing was written, run it again"
       return 1
     fi
     if [ -e "$settings" ] && ! cp -p "$settings" "$settings.agent-identity-backup" 2>/dev/null; then
       rm -f "$set_tmp" && drop_tmpfile "$set_tmp"
-      echo "apply-agent-identity: cannot write $settings.agent-identity-backup, so $settings was not replaced; $sw_record stays"
+      sw_say "apply-agent-identity: cannot write $settings.agent-identity-backup, so $settings was not replaced; $sw_record stays"
       return 1
     fi
     if ! mv "$set_tmp" "$settings" 2>/dev/null; then
       rm -f "$set_tmp" && drop_tmpfile "$set_tmp"
-      echo "apply-agent-identity: cannot replace $settings, so the switch is still on there; $sw_record stays and nothing else was changed"
+      sw_say "apply-agent-identity: cannot replace $settings, so the switch is still on there; $sw_record stays and nothing else was changed"
       return 1
     fi
     drop_tmpfile "$set_tmp"
     sw_changed=1
-    echo "apply-agent-identity: Claude Code: removed env.$SWITCH_KEY from $settings (previous copy: $settings.agent-identity-backup)"
+    sw_say "apply-agent-identity: Claude Code: removed env.$SWITCH_KEY from $settings (previous copy: $settings.agent-identity-backup)"
   elif [ "$cur" = '"1"' ]; then
-    echo "apply-agent-identity: Claude Code: env.$SWITCH_KEY is \"1\" in $settings but this script did not write it (the record says owned false), so the value was left; remove it from the env block by hand if you want it off"
+    sw_say "apply-agent-identity: Claude Code: env.$SWITCH_KEY is \"1\" in $settings but this script did not write it (the record says owned false), so the value was left; remove it from the env block by hand if you want it off"
     sw_unclaimed=1
   elif [ -n "$cur" ]; then
-    echo "apply-agent-identity: Claude Code: env.$SWITCH_KEY in $settings is $cur, which this script did not write, so it was left"
+    sw_say "apply-agent-identity: Claude Code: env.$SWITCH_KEY in $settings is $cur, which this script did not write, so it was left"
   else
-    echo "apply-agent-identity: Claude Code: env.$SWITCH_KEY is not in $settings"
+    sw_say "apply-agent-identity: Claude Code: env.$SWITCH_KEY is not in $settings"
   fi
   if ! rm -f "$sw_record" 2>/dev/null || [ -e "$sw_record" ]; then
-    echo "apply-agent-identity: cannot remove $sw_record"
+    sw_say "apply-agent-identity: cannot remove $sw_record"
     return 1
   fi
   sw_changed=1
-  echo "apply-agent-identity: Claude Code: removed $sw_record"
+  sw_say "apply-agent-identity: Claude Code: removed $sw_record"
   return 0
 }
 
@@ -2701,23 +2706,23 @@ sw_restore_before() { # 0 when Claude Code's switch is as it was at the start
 }
 
 abort_switch() { # signal name
-  trap '' INT TERM
-  echo
-  echo "apply-agent-identity: interrupted ($1); putting back what this run changed"
+  trap '' INT TERM HUP QUIT PIPE
+  sw_say
+  sw_say "apply-agent-identity: interrupted ($1); putting back what this run changed"
   local codex_now
   codex_now=$(codex_switch_state)
   if [ "$sw_op" = require ]; then
-    sw_restore_before || echo "apply-agent-identity: the Claude Code side was not put back; run bash $self --unrequire"
+    sw_restore_before || sw_say "apply-agent-identity: the Claude Code side was not put back; run bash $self --unrequire"
     if [ "$sw_codex_before" != on ] && [ "$codex_now" = on ]; then
-      run_codex_guard --no-require-identity || echo "apply-agent-identity: the Codex side was not put back; run bash $self --unrequire"
+      run_codex_guard --no-require-identity || sw_say "apply-agent-identity: the Codex side was not put back; run bash $self --unrequire"
     fi
   else
-    sw_restore_before || echo "apply-agent-identity: the Claude Code side was not put back; run bash $self --require"
+    sw_restore_before || sw_say "apply-agent-identity: the Claude Code side was not put back; run bash $self --require"
     if [ "$sw_codex_before" = on ] && [ "$codex_now" != on ]; then
-      run_codex_guard --require-identity || echo "apply-agent-identity: the Codex side was not put back; run bash $self --require"
+      run_codex_guard --require-identity || sw_say "apply-agent-identity: the Codex side was not put back; run bash $self --require"
     fi
   fi
-  case $1 in INT) exit 130 ;; *) exit 143 ;; esac
+  case $1 in INT) exit 130 ;; HUP) exit 129 ;; QUIT) exit 131 ;; *) exit 143 ;; esac
 }
 
 do_require() {
@@ -2763,31 +2768,34 @@ do_require() {
   echo "== Turning the switch on"
   sw_op=require sw_claude_done=0
   sw_capture_before
-  trap 'abort_switch INT' INT; trap 'abort_switch TERM' TERM
+  # PIPE stays ignored until the traps are reset, so a dead stdout cannot kill a
+  # rollback. While it is ignored, write to stdout only through sw_say: on bash 3.2
+  # a plain echo into a dead pipe leaves its bytes for the next $(...) to read.
+  trap 'abort_switch INT' INT; trap 'abort_switch TERM' TERM; trap 'abort_switch HUP' HUP; trap 'abort_switch QUIT' QUIT; trap '' PIPE
   if ! claude_switch_set; then
-    trap '' INT TERM
-    sw_restore_before || echo "apply-agent-identity: putting Claude Code back did not finish; run bash $self --unrequire"
-    trap - INT TERM
+    trap '' INT TERM HUP QUIT PIPE
+    sw_restore_before || sw_say "apply-agent-identity: putting Claude Code back did not finish; run bash $self --unrequire"
+    trap - INT TERM HUP QUIT PIPE
     echo "apply-agent-identity: --require stopped at Claude Code; Codex was not touched"
     return 1
   fi
   if ! run_codex_guard --require-identity; then
-    trap '' INT TERM
-    echo "apply-agent-identity: apply-codex-guard.sh --require-identity failed, so the switch is not on for Codex"
-    echo "apply-agent-identity: rolling back the Claude Code side"
+    trap '' INT TERM HUP QUIT PIPE
+    sw_say "apply-agent-identity: apply-codex-guard.sh --require-identity failed, so the switch is not on for Codex"
+    sw_say "apply-agent-identity: rolling back the Claude Code side"
     if sw_restore_before; then
       if switch_is_on "$sw_set_before"; then
-        echo "apply-agent-identity: --require rolled back; Claude Code is as it was before (on)"
+        sw_say "apply-agent-identity: --require rolled back; Claude Code is as it was before (on)"
       else
-        echo "apply-agent-identity: --require rolled back; the switch is off for both"
+        sw_say "apply-agent-identity: --require rolled back; the switch is off for both"
       fi
     else
-      echo "apply-agent-identity: the rollback of the Claude Code side did not finish; run bash $self --unrequire"
+      sw_say "apply-agent-identity: the rollback of the Claude Code side did not finish; run bash $self --unrequire"
     fi
-    trap - INT TERM
+    trap - INT TERM HUP QUIT PIPE
     return 1
   fi
-  trap - INT TERM
+  trap - INT TERM HUP QUIT PIPE
   echo "apply-agent-identity: the agent-identity switch is ON for Claude Code (env.$SWITCH_KEY in $settings) and for Codex (--require-identity in the hook command)"
   say_retrust
   echo "apply-agent-identity: a running Claude Code session may pick the switch up immediately (its settings env is read again); a new session certainly does."
@@ -2807,37 +2815,40 @@ do_unrequire() {
   echo "== Turning the switch off"
   sw_op=unrequire sw_claude_done=0
   sw_capture_before
-  trap 'abort_switch INT' INT; trap 'abort_switch TERM' TERM
+  # PIPE stays ignored until the traps are reset, so a dead stdout cannot kill a
+  # rollback. While it is ignored, write to stdout only through sw_say: on bash 3.2
+  # a plain echo into a dead pipe leaves its bytes for the next $(...) to read.
+  trap 'abort_switch INT' INT; trap 'abort_switch TERM' TERM; trap 'abort_switch HUP' HUP; trap 'abort_switch QUIT' QUIT; trap '' PIPE
   if ! claude_switch_clear; then
-    trap '' INT TERM
-    sw_restore_before || echo "apply-agent-identity: putting Claude Code back did not finish; run bash $self --require"
-    trap - INT TERM
+    trap '' INT TERM HUP QUIT PIPE
+    sw_restore_before || sw_say "apply-agent-identity: putting Claude Code back did not finish; run bash $self --require"
+    trap - INT TERM HUP QUIT PIPE
     echo "apply-agent-identity: --unrequire stopped at Claude Code; Codex was not touched"
     return 1
   fi
   case $cs in
     on)
       if ! run_codex_guard --no-require-identity; then
-        trap '' INT TERM
-        echo "apply-agent-identity: apply-codex-guard.sh --no-require-identity failed, so the switch is still on for Codex"
-        echo "apply-agent-identity: putting the Claude Code side back"
+        trap '' INT TERM HUP QUIT PIPE
+        sw_say "apply-agent-identity: apply-codex-guard.sh --no-require-identity failed, so the switch is still on for Codex"
+        sw_say "apply-agent-identity: putting the Claude Code side back"
         if sw_restore_before; then
           if switch_is_on "$sw_set_before"; then
-            echo "apply-agent-identity: --unrequire rolled back; the switch is on for both"
+            sw_say "apply-agent-identity: --unrequire rolled back; the switch is on for both"
           else
-            echo "apply-agent-identity: --unrequire rolled back; Claude Code is as it was before"
+            sw_say "apply-agent-identity: --unrequire rolled back; Claude Code is as it was before"
           fi
         else
-          echo "apply-agent-identity: putting it back did not finish; run bash $self --require"
+          sw_say "apply-agent-identity: putting it back did not finish; run bash $self --require"
         fi
-        trap - INT TERM
+        trap - INT TERM HUP QUIT PIPE
         return 1
       fi
       codex_changed=1 ;;
-    none) echo "apply-agent-identity: Codex: no Jarvis guard hook is installed, so there is no switch to turn off" ;;
-    *) echo "apply-agent-identity: Codex: the switch is already off in the hook command" ;;
+    none) sw_say "apply-agent-identity: Codex: no Jarvis guard hook is installed, so there is no switch to turn off" ;;
+    *) sw_say "apply-agent-identity: Codex: the switch is already off in the hook command" ;;
   esac
-  trap - INT TERM
+  trap - INT TERM HUP QUIT PIPE
   if [ "$sw_unclaimed" = 1 ]; then
     echo "apply-agent-identity: the agent-identity switch is OFF for Codex; for Claude Code it is still on (set by hand, see above)"
   else

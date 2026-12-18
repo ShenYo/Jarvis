@@ -4,6 +4,8 @@
 >
 > finding 分 blocker、concern、nit 三級，bot 的 finding 也照同樣三級分類；只有 blocker 擋共識，concern 須修或說明不修。某一輪沒有 blocker 就提早結束（重審的輪次以 `strong` 報告為準），最多 3 輪，round 2 起只看上一輪的 blocker、之後修掉的 bot blocker、回覆與新的 diff。第 3 輪仍有 blocker 就問 owner 是否再跑一輪。這套流程是最低要求：repository 自己的規則可以再多要求，但不能取消它。
 >
+> agent 開的 PR 先開成 draft（不支援時用 `WIP: `；非 agent 開的只留言），在 draft 完成 review、bot 回覆與 check 等待；非 known-flaky 失敗或僅正式 PR 才跑的 required check 留在 draft。否則確認 head 後轉正式、等新 check 並再列 thread、確認 head 後貼結尾留言，最後才在無須 owner 決定且 required check 全過時 arm auto-merge。轉正式後需 push 或新 check 失敗就解除 auto-merge、退回 draft（有 push 或 head 變動才重跑，否則留 draft）；不採納的晚到 bot blocker 解除 auto-merge、維持正式不 arm 並請 owner 決定。
+>
 > 預設由 `strong` tier 審查；先過機械排除（全為 `*.md`、≤ 100 行，且不碰
 > 指示檔、Skill、Friday `payload/`、`docs/dispatch/`、`docs/git-guideline/` 或
 > changelog），再由 Commander 判斷不改動任何規則或行為（理由寫入 brief、
@@ -33,6 +35,50 @@ anything but the machine account's login, which is `$JARVIS_AGENT_IDENTITY` in
 the agent's environment (for example `ShenYo-Coding-Agent`), or if it fails (a Codex sandbox has no
 network, for example), stop. Post nothing, and tell the owner. Comments posted under the
 owner's account would be indistinguishable from the owner's own words.
+
+## Open it as a draft
+
+An agent opens every pull request as a draft (`gh pr create --draft`). The
+review, the author's replies and the bots' threads all happen while it is a
+draft, so that a ready PR tells the owner their turn has come. It stays a draft
+until [How it ends](#how-it-ends) says to mark it ready. A Skill step that
+marks the PR ready earlier, such as `implement-spec` step 8, does not apply.
+
+This covers the PRs an agent opens. On a PR no agent opened, the owner's own
+included, draft or ready, the loop never changes its state: do not mark it
+ready or return it to draft, edit its title, or arm auto-merge. Only comment.
+A PR exempt from the review ([When it runs](#when-it-runs)) opens as a draft
+too: wait for its checks, and count them, as in [How it ends](#how-it-ends).
+Unless one failed, or a required one is held back by the draft, mark it ready,
+with no closing comment; otherwise it stays a draft and you tell the owner.
+
+- **Sourcery** skips drafts unless its "Review draft pull requests" setting is
+  on ([its docs](https://docs.sourcery.ai/reviews/configure/)). Where it reviews
+  the repository, comment `@sourcery-ai review` on the draft once it is open,
+  which asks for
+  [a review on demand](https://docs.sourcery.ai/Code-Review/Code-Reviews-on-Pull-Requests/Interacting-with-Sourcery/).
+  On [#160](https://github.com/ShenYo/Jarvis/pull/160) it reviewed the draft
+  after that comment. If no review has come when the loop ends, list that under
+  "Not verified".
+- **Where GitHub refuses `--draft`,** mark the title as work in progress
+  instead: the repository's own convention, or `WIP: ` before the title.
+  Wherever this document says to mark the PR ready, remove the mark instead, and
+  never arm auto-merge while it is there. Wherever it says to return the PR to
+  draft, add the mark back (`--title "WIP: $title"`). Never write an existing
+  title into command text, where it can run as code: read it into a variable in
+  the same command,
+
+  ```sh
+  title=$(gh pr view <n> -R <owner/repo> --json title -q .title) &&
+    gh pr edit <n> -R <owner/repo> --title "${title#"WIP: "}"
+  ```
+
+  with the repository's own mark in place of `WIP: ` where it has one, kept in
+  its quotes (unquoted, `[WIP] ` matches nothing). A title lint that fails only on the mark is no reason to leave it out, and does not
+  count as a failed check. Try `--draft` first:
+  [GitHub's docs](https://docs.github.com/en/rest/pulls/pulls#create-a-pull-request)
+  limit drafts in private repositories to Team and Enterprise Cloud plans, but a
+  private repository on a free personal plan has accepted one.
 
 ## When it runs
 
@@ -247,31 +293,151 @@ open thread as "this needs me".
 
 ## How it ends
 
-A round whose report has no blocker ends the reviewer rounds, in any round up
-to the third, or in a round the owner asked for. It is consensus unless a
-declined bot blocker is still open for the owner. The coding agent then
-answers that round's concerns and nits, and any remaining bot findings,
-without another round, and lists every commit pushed after that round
-(whether it fixes a concern, a nit or a bot finding) in the "Ready" comment,
-since no reviewer has seen them.
+A round with no reviewer blocker ends the reviewer rounds (up to round 3, or a
+round the owner asked for) and uses the "Ready" closing comment; it is consensus
+unless a declined bot blocker is still open for the owner. Answer that round's
+concerns, nits and remaining bot findings without another round.
 
-Before posting, list the PR's review threads again, after your last push, since
-a bot may have commented in the meantime:
+On a PR no agent opened, leave out every state change below and only comment.
+When resuming, read the PR first
+(`gh pr view <n> -R <owner/repo> --json isDraft,title,autoMergeRequest,headRefOid,comments`).
+On a draft (`isDraft: true`, or WIP mark in `title`), start at step 1. When
+already ready (`isDraft: false` and no WIP mark), skip `gh pr ready`: set
+`head` to `headRefOid`, run step 1's wait and step 2's thread listing, then
+confirm `headRefOid == $head`. If a check failed by step 1's rules, a push is
+needed, `headRefOid` changed, or an existing closing comment's `Head` differs
+from `headRefOid`, follow **After ready** (for a declined bot blocker, its
+declined-blocker rule). Otherwise post or update the closing comment if
+missing or stale (step 5), then run step 6.
 
-```sh
-gh api graphql -f query='query{repository(owner:"<owner>",name:"<repo>"){pullRequest(number:<pr>){reviewThreads(first:100){pageInfo{hasNextPage endCursor} nodes{isResolved path comments(first:1){nodes{author{login} url body}}}}}}}'
-```
+Run this single linear flow in order:
 
-Every thread must be resolved except the owner's own and those left open for
-the owner's decision. If `hasNextPage` is true, repeat it with
-`reviewThreads(first:100,after:"<endCursor>")` until it is false. A ruleset
-that requires conversation resolution blocks the merge, and an armed auto-merge
-with it, until every thread is resolved. The coding agent then posts:
+1. **Wait for the checks (on the draft).** Record the head SHA first:
+   `head=$(gh pr view <n> -R <owner/repo> --json headRefOid -q .headRefOid)`. If
+   commits were pushed after Sourcery's last review (where it reviews the repo),
+   comment `@sourcery-ai review` before waiting. Check `.github/workflows` for
+   `draft` conditions and `ready_for_review` triggers against the base branch's
+   required checks (read `baseRefName` into a quoted variable, never typed into
+   shell text; or branch protection; on HTTP 403, treat every check as required):
+
+   ```sh
+   base=$(gh pr view <n> -R <owner/repo> --json baseRefName -q '.baseRefName | @uri') &&
+     gh api "repos/<owner>/<repo>/rules/branches/$base"
+   ```
+
+   Poll in a background task where the CLI has one (`run_in_background` in
+   Claude Code), never foreground `--watch` (time limits cut it off; macOS has
+   no `timeout`). Bound each wait to 90 minutes from its start (unless repo docs
+   set another). Before waiting, if `gh pr checks` reports no checks and no
+   workflow or ruleset expects one, skip the wait. Pass any expected check name
+   via `CHECK`, never into `-q` (`CHECK=''` when none; for multiple, wait for
+   each or add another `env` var). Before re-triggering a check that already ran
+   on this head (including before `gh pr ready` in step 3), record its prior
+   `startedAt` so an older run cannot satisfy the wait (otherwise leave
+   `PREV=''`). If the lookup fails, stop and retry it: an empty `PREV` turns the
+   freshness test off. `PREV` freshness works only for check runs; if a
+   re-triggered check has no `startedAt` (a commit status), fail closed — wait
+   until it first shows `pending` and finishes, or count it failed at the bound.
+
+   `PREV=$(CHECK='Sourcery review' gh pr checks <n> -R <owner/repo> --json name,startedAt -q '[.[] | select(.name == env.CHECK) | .startedAt] | max // ""') || echo 'lookup failed: retry before waiting'`
+
+   ```sh
+   CHECK='Sourcery review'   # empty when no extra check is expected
+   PREV=''                   # prior startedAt when re-triggering on this head
+   end=$(($(date +%s) + 90 * 60))
+   until [ "$(CHECK="$CHECK" PREV="$PREV" gh pr checks <n> -R <owner/repo> --json name,bucket,startedAt -q 'length > 0 and (map(select(.bucket == "pending")) | length) == 0 and ((env.CHECK // "") == "" or (map(select(.name == env.CHECK and ((env.PREV // "") == "" or (.startedAt // "") > env.PREV))) | length) > 0)')" = true ] ||
+     [ "$(date +%s)" -ge "$end" ]
+   do sleep 180; done
+   gh pr checks <n> -R <owner/repo> --json name,bucket
+   ```
+
+   **Counting checks:** `fail`, `cancel`, still `pending` at the bound, and an
+   expected or required check that never appears all count as failed. `skipping`
+   counts as passed unless it is a required check skipped because of the draft;
+   list any skipped required check under "Not verified" in the closing comment.
+   Known-flaky checks named in the repo's docs count as passed and are listed. A
+   repo with no checks has nothing to wait for.
+
+2. **List review threads again (still a draft):**
+
+   ```sh
+   gh api graphql -f query='query{repository(owner:"<owner>",name:"<repo>"){pullRequest(number:<pr>){reviewThreads(first:100){pageInfo{hasNextPage endCursor} nodes{isResolved path comments(first:100){nodes{author{login} url body}}}}}}}'
+   ```
+
+   Paginate with `after:"<endCursor>"` while `hasNextPage` is true. Read every
+   comment in an unresolved thread, not only its first: a reply may come later.
+   Answer new findings ([How the coding agent responds](#how-the-coding-agent-responds))
+   and resolve every thread except the owner's own and those left open for the
+   owner (conversation-resolution rulesets block merge until resolved). **Any
+   push in step 1 or 2 restarts at step 1.**
+
+3. **Keep the draft, or mark it ready:**
+   - **Keep the draft** (no Ready comment, no auto-merge) if any non-known-flaky
+     check failed or a required check runs only on a ready PR. Tell the owner in
+     the PR and session which check failed (and whether it looks related) or is
+     held back; a stopped loop also posts Stopped. The owner decides: fix,
+     re-run, name it known-flaky (counts for this PR too; add to the repo's docs
+     in a separate PR unless the owner commits it), or handle the draft-held
+     check. After a fix or re-run, restart at step 1; if named known-flaky or
+     the owner asks to mark ready (and nothing else keeps the draft), continue
+     with **Otherwise** below.
+   - **Otherwise,** confirm `headRefOid == $head` (if changed, restart at step
+     1), record `PREV` (step 1) for any check that already ran on this head and
+     will re-run on ready, then run `gh pr ready <n> -R <owner/repo>`. If that
+     fails, read `isDraft` back and run `gh pr ready <n> --undo -R <owner/repo>`
+     if it is already ready, then post "Stopped" with the error, arm nothing,
+     and tell the owner.
+
+4. **Wait for ready-triggered checks and re-list threads.** If marking ready
+   starts any check, run step 1's wait loop (fresh 90-minute bound, check in
+   `CHECK`, and the `PREV` recorded in step 3). Then list threads again and
+   answer new findings. Before step 5 posts anything, confirm `headRefOid` still
+   equals `$head`. If any check failed, a push is needed, or `headRefOid`
+   changed, follow **After ready** below (for a declined late bot blocker,
+   follow its rule there).
+
+5. **Post (or update) the closing comment** (template below): "Ready for the
+   owner's final check" when reviewer rounds ended with no reviewer blocker
+   (including a declined bot blocker, listed under "The owner must decide" and
+   the matching template fields), or "Stopped after round `<n>`: needs the
+   owner" only for a stopped loop or a PR returned to draft. List commits pushed
+   after the last round under "Fixed after the last round, not re-reviewed" (if
+   substantive, add "another review round?" under "The owner must decide"), and
+   "run it again or merge" there if a known-flaky required check failed.
+
+6. **Arm auto-merge last — only if** nothing needs the owner and every required
+   check passed (a failed known-flaky required check still blocks merge).
+   Immediately before `gh pr merge --auto`, re-list threads (step 2's query) and
+   re-confirm `headRefOid == $head`; do not arm if a new unresolved finding
+   appeared or `headRefOid` changed (follow **After ready**). Auto-merge is
+   never armed before step 4 finishes. Then tell the owner in the session that
+   the PR is ready, or what they must decide.
+
+**After ready:**
+
+- **Push needed, failed check, or head change** (late fix, failed check by step
+  1's rules, concurrent push changing `headRefOid`, closing comment `Head`
+  differing from `headRefOid`, or owner-requested push): disarm if armed
+  (`gh pr merge <n> --disable-auto -R <owner/repo>`), return to draft
+  (`gh pr ready <n> --undo -R <owner/repo>`, or restore WIP), post or update the
+  closing comment to "Stopped" with the reason, and push the fix (if any). If a
+  check failed on the current head with no fix to push, stay in draft and tell
+  the owner (step 3); otherwise, once pushed or when `headRefOid` changed
+  (including a closing comment `Head` mismatch), restart from step 1.
+- **A late bot blocker you decline:** disarm if armed, keep the PR ready without
+  auto-merge, post or update the closing comment ("Ready" unless the loop had
+  stopped) with the blocker under "Remaining blockers", "The owner must decide",
+  "Open disagreements" and "Threads left open for the owner", and tell the owner.
+
+The closing comment:
 
 ```markdown
 **Ready for the owner's final check** | **Stopped after round <n>: needs the owner**
 
+- Head: <sha>.
 - Remaining blockers, a declined bot blocker included: none | <list>.
+- The owner must decide: nothing | <list>.
+- Known-flaky checks that failed: none | <list>.
 - Rounds: <n>. Fixed: <list>. Declined, with the reasons in the threads: <list>.
 - Reviewer tier: strong | default (eligibility: <reason>).
 - Fixed after the last round, not re-reviewed: none | <commits>.
@@ -281,29 +447,23 @@ with it, until every thread is resolved. The coding agent then posts:
 - Not verified, and why: <list>.
 ```
 
-After a **Ready** comment, where the repository's own Git rules allow it, or
+**Arming auto-merge:** where the repo's Git rules allow it (or
 [`docs/git-guideline/safety-boundary.md`](../git-guideline/safety-boundary.md)
-where the repository has none, the coding agent arms auto-merge with
-`gh pr merge <n> --auto --squash -R <owner/repo>`. That is only where the base
-branch requires the code owner's approval; the guard verifies it. The
-repository's own rules decide whether the agent arms it. A Friday consumer's
-shipped safety boundary still makes enabling auto-merge a person's checkpoint,
-so there it never does until its installed Friday release includes the check
-from [ShenYo/Friday#96](https://github.com/ShenYo/Friday/issues/96); after
-that, only where that check passes.
-Do not arm auto-merge while a declined bot blocker is still open for the
-owner's decision. For any other thread left open for the owner, it still arms
-auto-merge: the merge then waits until the owner resolves that thread, which
-the owner does when deciding.
-Finally the coding agent tells the owner that the PR is ready for their review.
+where it has none), run `gh pr merge <n> --auto --squash -R <owner/repo>`, only
+where the base branch requires the code owner's approval (verified by the
+guard). A Friday consumer's shipped safety boundary still makes auto-merge a
+person's checkpoint until its installed Friday release includes
+[ShenYo/Friday#96](https://github.com/ShenYo/Friday/issues/96); after that, only
+where that check passes. An answered owner thread with nothing left to decide
+does not block arming (the merge waits until the owner resolves it).
 
 **If round 3, or a round the owner asked for, still reports a blocker,** stop
-the loop. Fix or answer it as above, post the comment above under the
-"Stopped" heading with the remaining blockers listed, and ask the owner whether
-to run another round. Do not arm auto-merge. A round the owner asks for is
-reviewed like round 2 (except after a `default`-only loop, where
-[Who reviews](#who-reviews) gives the whole-PR scope), and it ends the loop
-when its report has no blocker.
+the loop, fix or answer it, run the ending above with the "Stopped" heading and
+remaining blockers listed, ask whether to run another round, and do not arm
+auto-merge. If the loop stops or a resumed PR needs the owner while auto-merge
+is armed, disarm it (`gh pr merge <n> --disable-auto -R <owner/repo>`). An
+owner-asked round is reviewed like round 2 (or whole-PR after a `default`-only
+loop; [Who reviews](#who-reviews)) and ends the loop once it has no blocker.
 
 ## What the owner does
 
