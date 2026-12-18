@@ -7,8 +7,9 @@ TRANSCRIPT is a Claude Code session transcript, <session id>.jsonl under
 ~/.claude/projects/<project>/: the Commander's session, or a headless
 `claude -p` run's. It gives one row for the session itself (its main thread)
 and one for each sub-agent in the <session id>/subagents/ directory beside it.
-With --agent, only the sub-agents named are shown; an Agent tool result gives
-the ID as `agentId`, and a leading "agent-" is accepted.
+With --agent, only the sub-agents named are shown, each with the sub-agents it
+started itself, so the rows add up to what that dispatch cost; an Agent tool
+result gives the ID as `agentId`, and a leading "agent-" is accepted.
 
 Each row counts the API requests and the tokens in each billing class: uncached
 input, cache writes (5-minute and 1-hour), cache reads, and output, which
@@ -88,6 +89,24 @@ def descriptions(path):
     return found
 
 
+def meta(path):
+    """The sub-agent's <name>.meta.json, or {} without a readable one."""
+    try:
+        data = json.loads(path.with_suffix(".meta.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def lineage(agent, metas):
+    """agent, then the sub-agent that started it, and so on up."""
+    seen = []
+    while agent and agent not in seen:
+        seen.append(agent)
+        agent = metas.get(agent, {}).get("parentAgentId")
+    return seen
+
+
 def row(name, path, main_thread):
     models, totals, requests = usage(path, main_thread)
     return [name, ", ".join(models) or "-", requests] + [totals[c] for c in CLASSES]
@@ -118,11 +137,14 @@ def main(argv):
         subagents = path.with_suffix("") / "subagents"
         names = descriptions(path)
         found = sorted(subagents.glob("agent-*.jsonl")) if subagents.is_dir() else []
+        metas = {sub.stem.removeprefix("agent-"): meta(sub) for sub in found}
         for sub in found:
             agent = sub.stem.removeprefix("agent-")
-            if wanted and agent not in wanted:
+            if wanted and not set(wanted) & set(lineage(agent, metas)):
                 continue
-            label = f"agent {agent}" + (f" ({names[agent]})" if agent in names else "")
+            # A nested sub-agent's description is in its metadata only.
+            name = names.get(agent) or metas[agent].get("description")
+            label = f"agent {agent}" + (f" ({name})" if name else "")
             rows.append(row(label, sub, False))
     shown = {r[0].split(" ")[1] for r in rows}
     missing += [f"no sub-agent {a} under the transcripts given" for a in wanted if a not in shown]

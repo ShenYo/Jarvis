@@ -52,12 +52,12 @@ mkdir -p "$root/s1/subagents"
 } >"$session"
 {
   # One request written in two entries: counted once, from the last.
-  usage a1 claude-sonnet-5-5 3 300 0 3000 5
-  usage a1 claude-sonnet-5-5 3 300 0 3000 30
-  usage a2 claude-sonnet-5-5 4 400 0 4000 40
+  usage a1 claude-sonnet-5-5 3 300 0 3000 5 true
+  usage a1 claude-sonnet-5-5 3 300 0 3000 30 true
+  usage a2 claude-sonnet-5-5 4 400 0 4000 40 true
 } >"$root/s1/subagents/agent-aaa111.jsonl"
 # No 5m/1h breakdown: the whole cache write counts as 5-minute.
-printf '%s\n' '{"type":"assistant","message":{"id":"b1","model":"claude-haiku-5-5","usage":{"input_tokens":5,"cache_creation_input_tokens":500,"cache_read_input_tokens":5000,"output_tokens":50}}}' \
+printf '%s\n' '{"type":"assistant","isSidechain":true,"message":{"id":"b1","model":"claude-haiku-5-5","usage":{"input_tokens":5,"cache_creation_input_tokens":500,"cache_read_input_tokens":5000,"output_tokens":50}}}' \
   >"$root/s1/subagents/agent-bbb222.jsonl"
 # A headless run's transcript: no subagents directory.
 usage h1 claude-opus-5-5 6 600 0 6000 60 >"$root/h1.jsonl"
@@ -76,6 +76,21 @@ expect "--agent shows only that sub-agent, agent- prefix accepted" 0 \
   "| agent bbb222 |" "!| main s1" "!aaa111" "!| total" -- --agent agent-bbb222 "$session"
 expect "headless transcript is one row" 0 \
   "| main h1 | claude-opus-5-5 | 1 | 6 | 600 | 0 | 6,000 | 60 |" "!| total" -- "$root/h1.jsonl"
+# Sub-agents that started their own sit flat beside them; meta.json names the parent.
+nested="$root/n1.jsonl"
+mkdir -p "$root/n1/subagents"
+usage n-main claude-opus-5-5 1 0 0 0 1 >"$nested"
+for a in top child grandchild other; do
+  usage "$a" claude-opus-5-5 1 0 0 0 1 true >"$root/n1/subagents/agent-$a.jsonl"
+done
+printf '{"parentAgentId":"top","description":"child job"}' >"$root/n1/subagents/agent-child.meta.json"
+printf '{"parentAgentId":"child"}' >"$root/n1/subagents/agent-grandchild.meta.json"
+printf 'not json' >"$root/n1/subagents/agent-other.meta.json"
+expect "--agent takes in the sub-agents it started, at any depth" 0 \
+  "| agent top |" "| agent child (child job) |" "| agent grandchild |" \
+  "| total | - | 3 | 3 | 0 | 0 | 0 | 3 |" "!agent other" -- --agent top "$nested"
+expect "a nested sub-agent alone does not bring its parent" 0 \
+  "| agent child (child job) |" "| agent grandchild |" "!agent top" -- --agent child "$nested"
 expect "unknown agent exits 1" 1 "no sub-agent zzz" -- --agent zzz "$session"
 expect "missing transcript exits 1" 1 "no transcript at" -- "$root/none.jsonl"
 expect "no transcript given exits 2" 2 "Usage:" --
