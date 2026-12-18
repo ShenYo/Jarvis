@@ -96,7 +96,7 @@ runner 或別人的筆電上沒有這個 repository 的副本。因此專案所�
   觀察於 1.5.21），guard 只在 wrapper 啟動的 session 內拒絕覆寫身分，`--require-identity`
   維持關閉，因為 Antigravity IDE 共用 `hooks.json` 並維持 owner 身分。見
   [Agent identity](./docs/agent-identity.md)。
-- **Session notes.** 壓縮之前，
+- **Session notes。** 壓縮之前，
   [`session-notes`](./.agents/skills/session-notes/SKILL.md) Skill 會把 session 的工作狀態
   存進每個 session 一個的檔案，兩個 Claude Code hook 則告訴 agent 什麼時候更新、什麼時候讀回來；
   session 開始或 resume 時，同一個 hook 會列出該 repository 進行中與被標記的 task handoff；
