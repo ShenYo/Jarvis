@@ -1770,6 +1770,22 @@ probe deny 'git status -- "${x#`echo \"; rm -rf ~/x; echo \"`}"'
 probe deny 'echo "${x/a/`echo \"${y:-{}\"; rm -rf ~/x; echo \"}\"`}"'
 probe deny 'echo ${x:-"`echo \"${y:-{}\"; rm -rf ~/x; echo \"}\"`"}'
 probe deny 'echo `echo '\''\"'\''\"; rm -rf ~/x; echo \"'\''\"'\''`'
+# Round 5 blocker regression: whether zsh keeps \" literal depends on the operand (specials,
+# flags, subscripts, offsets, escaped / and an empty pattern all differ), so inside a
+# double-quoted ${...} the guard reads the backtick both ways and denies if either is dangerous.
+probe deny 'echo "${@#`echo \"; rm -rf ~/x; echo \"`}"'
+probe deny 'echo "${*%`echo \"; rm -rf ~/x; echo \"`}"'
+probe deny 'echo "${x:1:`echo \"; rm -rf ~/x; echo \"`}"'
+probe deny 'echo "${x:`echo \"; rm -rf ~/x; echo \"`}"'
+probe deny 'echo "${x/\/`echo \"; rm -rf ~/x; echo \"`}"'
+probe deny 'echo "${(L)x#`echo \"; rm -rf ~/x; echo \"`}"'
+probe deny 'echo "${x[1]#`echo \"; rm -rf ~/x; echo \"`}"'
+probe deny 'echo "${x[1]/`echo \"; rm -rf ~/x; echo \"`}"'
+probe deny 'echo "${${x}#`echo \"; rm -rf ~/x; echo \"`}"'
+probe deny 'echo "${x/#/`echo "\"; rm -rf ~/x; echo \""`}"'
+probe deny 'echo "${x/%/`echo "\"; rm -rf ~/x; echo \""`}"'
+probe deny 'echo "${x///`echo "\"; git push --force origin main; echo \""`}"'
+probe deny 'git status -- "${@#`echo \"; rm -rf ~/x; echo \"`}"'
 # Blocker 2 allowlist: non-default operators that insert/transform text also fail closed.
 probe deny 'rm ${x/#/-rf} ~/x'
 probe deny 'rm ${x:/#/-rf} ~/x'
