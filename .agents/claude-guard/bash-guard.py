@@ -476,6 +476,33 @@ def cut_heredocs(text):
     return "\n".join(out), bodies
 
 
+def _scan_backtick(text, start, in_dquote):
+    """Scan a `...` substitution starting right after the opening backtick.
+    Applies zsh's backtick de-escaping (\\, \$, \`, \<newline>, plus \" when
+    inside double quotes) and returns (inner_text, next_index)."""
+    chars = '\\$`"' if in_dquote else '\\$`'
+    out = []
+    j, n = start, len(text)
+    while j < n:
+        ch = text[j]
+        if ch == "\\":
+            if j + 1 < n and text[j + 1] == "\n":
+                j += 2
+                continue
+            if j + 1 < n and text[j + 1] in chars:
+                out.append(text[j + 1])
+                j += 2
+                continue
+            out.append(ch)
+            j += 1
+            continue
+        if ch == "`":
+            return "".join(out), j + 1
+        out.append(ch)
+        j += 1
+    return "".join(out), n
+
+
 def _scan_paren_sub(text, start):
     """Scan a balanced $(...), <(...) or >(...) starting at `start` (right
     after the two-char opener); return (inner_text, next_index)."""
@@ -580,11 +607,9 @@ def scan_param_expansion(text, start, outer_quote, subs, problems):
             parts.append("__SUBST__")
             continue
         if ch == "`":
-            k = text.find("`", j + 1)
-            k = n if k < 0 else k
-            subs.append(text[j + 1:k])
+            sub_text, j = _scan_backtick(text, j + 1, (outer_quote or inner_quote) == '"')
+            subs.append(sub_text)
             parts.append("__SUBST__")
-            j = k + 1
             continue
         if outer_quote is None and inner_quote is None and ch == "{":
             brace_depth += 1
@@ -675,11 +700,9 @@ def cut_substitutions(text, subs, problems):
             out.append("__SUBST__")
             continue
         if c == "`":
-            j = text.find("`", i + 1)
-            j = n if j < 0 else j
-            subs.append(text[i + 1:j])
+            sub_text, i = _scan_backtick(text, i + 1, quote == '"')
+            subs.append(sub_text)
             out.append("__SUBST__")
-            i = j + 1
             continue
         if c == "\n" and quote is None:
             out.append(" ; ")
