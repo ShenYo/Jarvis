@@ -1756,6 +1756,20 @@ probe deny 'echo `echo "\$${y"; git push --force origin main; echo "}"`'
 probe deny 'echo ${x:-`echo "\$${y"; rm -rf ~/x; echo "}"`}'
 probe deny 'echo "`echo \"${x:-{}\"; rm -rf ~/x; echo \"}\"`"'
 probe deny 'echo "${x:-`echo \"${y:-{}\"; rm -rf ~/x; echo \"}\"`}"'
+# Round 4 blocker regression: in a pattern operand (# ## % %% :# / // /#) zsh keeps \" literal
+# inside backticks, so the guard must not de-escape it there.
+probe deny 'echo "${x#`echo \"; rm -rf ~/x; echo \"`}"'
+probe deny 'echo "${x##`echo \"; rm -rf ~/x; echo \"`}"'
+probe deny 'echo "${x%%`echo \"; rm -rf ~/x; echo \"`}"'
+probe deny 'echo "${x:#`echo \"; rm -rf ~/x; echo \"`}"'
+probe deny 'echo "${x/`echo \"; rm -rf ~/x; echo \"`/y}"'
+probe deny 'echo "${x//`echo \"; rm -rf ~/x; echo \"`/y}"'
+probe deny 'echo "${x#`echo \"; git push --force origin main; echo \"`}"'
+probe deny 'git status -- "${x#`echo \"; rm -rf ~/x; echo \"`}"'
+# ... and kill the two mutants: a word operand (replacement, :-) still de-escapes \".
+probe deny 'echo "${x/a/`echo \"${y:-{}\"; rm -rf ~/x; echo \"}\"`}"'
+probe deny 'echo ${x:-"`echo \"${y:-{}\"; rm -rf ~/x; echo \"}\"`"}'
+probe deny 'echo `echo '\''\"'\''\"; rm -rf ~/x; echo \"'\''\"'\''`'
 # Blocker 2 allowlist: non-default operators that insert/transform text also fail closed.
 probe deny 'rm ${x/#/-rf} ~/x'
 probe deny 'rm ${x:/#/-rf} ~/x'

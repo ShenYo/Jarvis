@@ -607,7 +607,13 @@ def scan_param_expansion(text, start, outer_quote, subs, problems):
             parts.append("__SUBST__")
             continue
         if ch == "`":
-            sub_text, j = _scan_backtick(text, j + 1, (outer_quote or inner_quote) == '"')
+            # zsh keeps \" literal in a pattern operand (# ## % %% :# / // /#,
+            # before the replacement's own /), and de-escapes it elsewhere.
+            body = "".join(parts)
+            m = re.match(r"(?:[A-Za-z_][A-Za-z0-9_]*|[0-9]+)(?:##?|%%?|:#|/)", body)
+            in_pattern = bool(m) and not (m.group(0).endswith("/") and "/" in body[m.end():].lstrip("#%/"))
+            dq = inner_quote == '"' if in_pattern else (outer_quote or inner_quote) == '"'
+            sub_text, j = _scan_backtick(text, j + 1, dq)
             subs.append(sub_text)
             parts.append("__SUBST__")
             continue
