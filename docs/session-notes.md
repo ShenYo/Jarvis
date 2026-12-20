@@ -51,7 +51,7 @@ ignore `docs/temp/` is that repository's decision.
 [`apply-claude-guard.sh`](../scripts/apply-claude-guard.sh) installs
 [`session-notes.py`](../.agents/claude-guard/session-notes.py) as
 `~/.claude/hooks/jarvis-session-notes.py`, along with the guard, and registers
-it for two events, `SessionStart` with two matchers; [`apply-agy-guard.sh`](../scripts/apply-agy-guard.sh) installs the same script as `~/.gemini/config/hooks/jarvis-session-notes.py` (`--agy`) on agy's `SessionStart`. That is verified for the `agy` CLI and for the backend Antigravity IDE runs; a session started from the IDE panel or from Antigravity App is not verified yet (the owner's [live check](./guard.md#live-check)):
+it for two events, `SessionStart` with two matchers; [`apply-agy-guard.sh`](../scripts/apply-agy-guard.sh) installs the same script as `~/.gemini/config/hooks/jarvis-session-notes.py` (`--agy`) on agy's `SessionStart`. That is verified for the `agy` CLI and for the backend Antigravity IDE runs; the owner also saw it listed in a new IDE agent-panel conversation on 2026-12-08, while a session started from Antigravity App is not verified yet (the owner's [live check](./guard.md#live-check)):
 
 | Event | What the agent is told |
 | --- | --- |
