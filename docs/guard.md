@@ -191,6 +191,45 @@ bash ~/.Jarvis/tests/bash-guard.sh
 bash ~/.Jarvis/tests/shell-syntax.sh
 ```
 
+### Live hook check
+
+Every check above is static: none shows that a running Claude Code session
+calls the hooks. [`tests/live-hooks.sh`](../tests/live-hooks.sh) does. It
+installs the guard into a temporary config directory (`HOME` and
+`CLAUDE_CONFIG_DIR` both inside it), starts headless `claude -p` runs there
+with `--include-hook-events`, and asserts on the hook events each run reports,
+one line per row:
+
+| Row | Proves | Needs a model |
+| --- | --- | --- |
+| `session-start`, `user-prompt` | the `SessionStart` (startup) and `UserPromptSubmit` entries ran and exited 0 | no: they fire before the first request |
+| `pretooluse-deny` | the `PreToolUse` hook answered `deny` to a prohibited command (`bash -c 'git clean -fdx ...'`), which did not run | yes |
+| `pretooluse-ask` | the hook answered `ask` to a checkpoint command (`git branch -d` of a missing branch), which did not run | yes |
+| `posttooluse-syntax` | the `PostToolUse` hook returned bash's message for a written `.sh` file that does not parse | yes |
+
+The rows that need a model run only when `claude auth status` reports the
+sandbox signed in, which on macOS it is not (credentials sit in the Keychain,
+keyed by config directory): they print `SKIPPED`, and hook delivery for the
+`PreToolUse` and `PostToolUse` entries stays `UNVERIFIED`. To run them, export
+an `ANTHROPIC_API_KEY` meant for this test before the script; the script passes
+the environment on and never reads, copies or prints a credential. Each run
+uses haiku, a budget cap of 0.25 USD and a timeout (`JARVIS_LIVE_TIMEOUT`,
+default 120 seconds); no run skips permissions. It prints `SKIPPED` and exits 0
+without `claude` on PATH, and it is a local script, not a CI check.
+
+```sh
+bash ~/.Jarvis/tests/live-hooks.sh
+bash ~/.Jarvis/tests/live-hooks.sh --mutant remove=PreToolUse   # must FAIL: the entry is gone
+bash ~/.Jarvis/tests/live-hooks.sh --mutant break=PreToolUse    # must FAIL: the entry stays, its command fails
+```
+
+The last row, `real-config`, compares only the files the installer manages in
+the real config directory (`settings.json`, `claude-guard.applied.json` and the
+three hooks) by SHA-256 before and after, not the whole directory, which live
+sessions write constantly. A pass ends with a dated line
+(`live-hooks: all N row(s) ok on <date> with claude <version>`); nothing is
+stored, so `doctor.sh` still prints `live-callback` as `UNVERIFIED`.
+
 ## Codex
 
 [`apply-codex-guard.sh`](../scripts/apply-codex-guard.sh) gives Codex sessions
