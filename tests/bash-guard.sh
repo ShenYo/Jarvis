@@ -1941,6 +1941,48 @@ TMPDIR="$tmpd" probe deny 'git tag --d v1'
 TMPDIR="$tmpd" probe deny 'git rm --cached secrets.env'
 hook_args=""
 
+echo "== a { joined to the next word is a brace group in zsh (#180)"
+# zsh 5.9 runs {touch M} and {touch M;} as groups; {a,b} in command position is no expansion
+# (command not found: a,b), so a command word starting with { is refused outright.
+probe deny '{rm -rf ~/x}'
+probe deny '{git push --force origin main}'
+probe deny '{touch M}'
+probe deny '{rm -rf ~/x;}'
+probe deny '{rm -rf ~/x }'
+probe deny '{ true; }; {rm -rf ~/x}'
+probe deny 'true && {rm -rf ~/x}'
+probe deny 'false || {git push --force origin main}'
+probe deny 'true | {rm -rf ~/x}'
+probe deny 'echo a; {rm -rf ~/x}'
+probe deny 'if true; then {rm -rf ~/x}; fi'
+probe deny '(true; {rm -rf ~/x})'
+probe deny 'x=1 {rm -rf ~/x}'
+probe deny 'time {rm -rf ~/x}'
+probe deny 'sudo {rm -rf ~/x}'
+probe deny 'env A=1 {rm -rf ~/x}'
+probe deny 'nohup {git push --force origin main}'
+probe deny "bash -c '{rm -rf ~/x}'"
+probe deny 'bash -c "{rm -rf ~/x}"'
+probe deny 'eval "{rm -rf ~/x}"'
+probe deny '{echo,a}'
+probe deny '{touch,M}'
+probe deny '{{touch M}}'
+probe deny '{touch "M"}'
+probe deny '{ rm -rf ~/x; }'                  # the spaced form was already refused
+probe allow 'cp a.{txt,md} dir/'
+probe allow 'echo {a,b}'
+probe allow 'mkdir -p src/{a,b}/{c,d}'
+probe allow 'echo {1..3}'
+probe allow 'ls {a,b}.txt'
+probe allow '{ echo a; }'
+probe allow '{ echo a; echo b; } > out.txt'
+probe allow "awk '{print \$1}' f.txt"
+probe allow 'git log --format={x} -1'
+probe allow "git log --format='{%h}' -1"
+probe allow 'find . -name x -exec echo {} \;'
+probe allow 'echo a | xargs -I {} echo {}'
+probe allow 'echo "${x}" {a,b}'
+
 echo "-- agy mode: toolCall/run_command format, ask becomes deny, malformed JSON denies"
 probe_agy() { # expected, command, [cwd], [args_cwd]
   local want=$1 cmd=$2 dir=${3:-$feat} acwd=${4-} label=$2 got out rc

@@ -1134,6 +1134,14 @@ def analyze_argv(argv, ctx, res, depth, bodies, piped=(), forked=False):
     if PARAM_UNSAFE in argv[0]:
         res.unsure(PARAM_UNSAFE_REASON)
         return
+    if argv[0].startswith("{") and len(argv[0]) > 1:
+        # zsh reads {touch M} as a brace group when the { is joined to the next
+        # word, and shlex sees one word "{touch". Brace expansion is no
+        # alternative reading here: zsh does not expand {a,b} in command position.
+        res.unsure("a { directly followed by a word starts a brace group in zsh (`{rm -rf x}` "
+                   "runs rm), which the guard does not read; write `{ cmd; }` with a space "
+                   "and a `;`")
+        return
     args = argv[1:]
 
     if name in ("cd", "pushd", "popd"):
