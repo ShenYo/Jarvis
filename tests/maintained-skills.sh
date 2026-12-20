@@ -1,0 +1,117 @@
+#!/usr/bin/env bash
+# Tests for the Skills written in this repository (the `maintained=` list in
+# scripts/check-skill-lock.sh): each has valid front matter, the lock check
+# accepts the real tree with that list, and sync-personal-skills.sh bridges
+# each into Claude Code and Codex.
+#
+# Everything runs on copies in a sandbox, with HOME and CODEX_HOME pointed at
+# it, so nothing reads or writes the real ~/.claude, ~/.codex or ~/.agents.
+#
+# SCRIPT_UNDER_TEST=<path> runs another copy of check-skill-lock.sh, and
+# SKILLS_SRC=<dir> checks another Skills directory, so a mutated copy can be
+# shown to fail this test.
+#
+# The sandbox is removed on exit; set JARVIS_TEST_KEEP=1 to keep it.
+set -uo pipefail
+
+repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+script="${SCRIPT_UNDER_TEST:-$repo/scripts/check-skill-lock.sh}"
+skills="${SKILLS_SRC:-$repo/.agents/skills}"
+
+root=
+cleanup() {
+  local rc=$?
+  if [ -n "${root:-}" ]; then
+    if [ "${JARVIS_TEST_KEEP:-0}" = 1 ]; then
+      echo "kept sandbox: $root" >&2
+    else
+      chmod -R -- u+rwx "$root" 2>/dev/null || true
+      if ! rm -rf -- "$root"; then
+        echo "FAIL could not remove the sandbox $root" >&2
+        [ "$rc" -eq 0 ] && exit 1
+      fi
+    fi
+  fi
+  return "$rc"
+}
+trap cleanup EXIT
+for sig in HUP INT TERM; do trap "trap - $sig; kill -$sig \$\$" "$sig"; done
+root=$(mktemp -d "${TMPDIR:-/tmp}/maintained-skills-test.XXXXXX") && [ -n "$root" ] || exit 1
+root=$(cd -P "$root" && pwd -P) || exit 1
+echo "sandbox: $root"
+
+fails=0
+total=0
+ok()  { total=$((total + 1)); echo "ok   $1"; }
+bad() { total=$((total + 1)); fails=$((fails + 1)); echo "FAIL $1"; [ -n "${2:-}" ] && sed 's/^/     /' "$2" | head -8; }
+
+# The same list the lock check and scripts/doctor.sh read.
+maintained=$(sed -n 's/^maintained="\(.*\)"$/\1/p' "$script")
+if [ -z "${maintained// /}" ]; then
+  bad "the script under test has a maintained= list"
+  echo "$fails of $total failed"; exit 1
+fi
+
+# front_matter_error <file> <dir name>: prints why the front matter is not
+# valid (nothing when it is). Valid: a first line "---", a closing "---", name
+# equal to the directory, and a one-line description of 1 to 500 characters.
+front_matter_error() {
+  local f=$1 dir=$2 fm name desc
+  [ -f "$f" ] || { echo "no SKILL.md"; return; }
+  [ "$(sed -n 1p "$f")" = "---" ] || { echo "first line is not ---"; return; }
+  fm=$(awk 'NR == 1 { next } /^---$/ { found = 1; exit } { print } END { if (!found) exit 3 }' "$f") \
+    || { echo "front matter is not closed"; return; }
+  name=$(printf '%s\n' "$fm" | sed -n 's/^name:[[:space:]]*//p')
+  [ "$name" = "$dir" ] || { echo "name is '$name', not '$dir'"; return; }
+  desc=$(printf '%s\n' "$fm" | sed -n 's/^description:[[:space:]]*//p')
+  [ -n "$desc" ] || { echo "no one-line description"; return; }
+  [ "${#desc}" -le 500 ] || { echo "description is ${#desc} characters, over 500"; return; }
+}
+
+for name in $maintained; do
+  err=$(front_matter_error "$skills/$name/SKILL.md" "$name")
+  if [ -z "$err" ]; then ok "$name: front matter is valid"; else
+    printf '%s\n' "$err" >"$root/fm.log"; bad "$name: front matter is valid" "$root/fm.log"; fi
+done
+
+# The lock check accepts the tree: a repository holding copies of the script,
+# the lock file and the Skills, so it runs without committing the working tree.
+w="$root/lock"
+mkdir -p "$w/scripts" "$w/.agents"
+git init -q -b main "$w"
+cp "$script" "$w/scripts/check-skill-lock.sh"
+cp "$repo/.agents/.skill-lock.json" "$w/.agents/.skill-lock.json"
+cp -R "$skills" "$w/.agents/skills"
+git -C "$w" add -A
+git -C "$w" -c user.name=t -c user.email=t@example.invalid commit -q -m "chore: seed"
+bash "$w/scripts/check-skill-lock.sh" >"$root/lock.log" 2>&1
+code=$?
+if [ "$code" = 0 ]; then ok "the lock check passes on the Skills tree"; else
+  bad "the lock check passes on the Skills tree (exit $code)" "$root/lock.log"; fi
+for name in $maintained; do
+  if grep -Fq "here      $name" "$root/lock.log"; then ok "$name: the lock check reports it as maintained here"; else
+    bad "$name: the lock check reports it as maintained here" "$root/lock.log"; fi
+done
+
+# The bridge links each maintained Skill into both tools.
+h="$root/home"
+mkdir -p "$h/.Jarvis/.agents" "$h/.codex"
+cp -R "$skills" "$h/.Jarvis/.agents/skills"
+printf 'rules\n' >"$h/.Jarvis/.agents/AGENTS.md"
+HOME="$h" CODEX_HOME="$h/.codex" bash "$repo/sync-personal-skills.sh" >"$root/sync.log" 2>&1
+code=$?
+if [ "$code" = 0 ]; then ok "the bridge runs clean in a sandbox home"; else
+  bad "the bridge runs clean in a sandbox home (exit $code)" "$root/sync.log"; fi
+for name in $maintained; do
+  for tool in .claude .codex; do
+    if [ -L "$h/$tool/skills/$name" ] && [ -f "$h/$tool/skills/$name/SKILL.md" ]; then
+      ok "$name: bridged into $tool"
+    else
+      bad "$name: bridged into $tool"
+    fi
+  done
+done
+
+echo
+if [ "$fails" -gt 0 ]; then echo "$fails of $total failed"; exit 1; fi
+echo "all $total passed"

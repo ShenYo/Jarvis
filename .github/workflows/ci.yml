@@ -55,6 +55,8 @@ jobs:
         run: bash tests/dispatch-usage.sh
       - name: The Skill bridge links, reports a wrong-target entry, and leaves it alone
         run: bash tests/sync-personal-skills.sh
+      - name: Each Skill written here has valid front matter, is in the maintained list, and is bridged
+        run: bash tests/maintained-skills.sh
       - name: The doctor aggregates the checks, reports each fault, and writes nothing
         run: bash tests/doctor.sh
       - name: The uninstaller removes only what the records say, is a dry run by default, and leaves the person's rules and links
