@@ -1,86 +1,105 @@
 ---
 name: ship-pr
-description: Checklist for taking a pull request through the owner's review loop, from opening the draft to the closing comment. Use when you open a pull request in the owner's repositories, or the owner asks you to review or finish one ("review #N").
+description: "Checklist for taking a pull request through the owner's review loop, from opening the draft to the closing comment. Use when you open a pull request, when the owner asks you to review or finish one ('review #12'), or when you resume one."
 ---
 
 # Ship a PR
 
-The review loop is
-[`docs/dispatch/review-loop.md`](../../../docs/dispatch/review-loop.md). It is
-the rule; this list only fixes the order. Each step names its section: read that
-section for the detail, and follow the document where this list is shorter. A
-step is done when its "Done" line holds. Never write a step's result from memory:
-read the PR first.
+The review loop is `~/.Jarvis/docs/dispatch/review-loop.md`: open it at that
+path. It is the rule; this list only fixes the order. Each step names the
+sections to read there for the detail, and where this list is shorter, the
+document holds. A step is done when its "Done" line holds.
+
+Resuming a PR: read it first, then follow the resuming paragraph of "How it
+ends", which says where to start.
 
 ## 1. Check who you are posting as
 
-Section: [Never as the owner](../../../docs/dispatch/review-loop.md#never-as-the-owner).
+Read: "Never as the owner".
+
 Done when `gh api user -q .login` printed the machine account, or you stopped
 and told the owner.
 
-## 2. Decide whether the loop applies
+## 2. Pick the route
 
-Section: [When it runs](../../../docs/dispatch/review-loop.md#when-it-runs) and
-the last paragraph of
-[Open it as a draft](../../../docs/dispatch/review-loop.md#open-it-as-a-draft).
-Done when you know which of three cases this is: the loop (every PR an agent
-opens, and any PR the owner asks you to review), an exempt PR (a release PR, or
-one the owner named to skip), or a PR no agent opened, where you only comment.
+Read: "When it runs", "Open it as a draft".
+
+Take the first row that fits:
+
+| The PR | Route |
+| --- | --- |
+| No agent opened it, the owner's own included | Steps 4 to 9, only commenting: never change its draft state, its title or its auto-merge. Skip step 3. |
+| Exempt: a release PR that only renames `## Unreleased`, or one the owner named to skip | Step 3, then wait for its checks and count them as "How it ends" says. Mark it ready with no closing comment, or keep the draft and tell the owner, as "Open it as a draft" says. Skip steps 4 to 8; arm nothing. |
+| Any other PR an agent opened | Every step. |
+
+Done when you have named the row.
 
 ## 3. Open it as a draft
 
-Section: [Open it as a draft](../../../docs/dispatch/review-loop.md#open-it-as-a-draft).
+Read: "Open it as a draft".
+
 Done when the PR is a draft, or carries the WIP mark where GitHub refuses
 drafts, and the Sourcery comment is posted where that section asks for it.
 
 ## 4. Dispatch a fresh reviewer
 
-Sections: [When it runs](../../../docs/dispatch/review-loop.md#when-it-runs)
-(the review's size, and the repository's own rules) and
-[Who reviews](../../../docs/dispatch/review-loop.md#who-reviews) (tier,
-runtime, round inputs). The brief is
-[`prompt-templates.md` section 5](../../../docs/dispatch/prompt-templates.md#5-review-a-fresh-verifier-never-the-author).
-Done when a fresh agent, not a fork, has the brief and the tier's reason is in
-it.
+Read: "When it runs" (the review's size, and the repository's own rules) and
+"Who reviews" (tier, runtime, and what each round's reviewer gets). The brief
+is section 5 of `~/.Jarvis/docs/dispatch/prompt-templates.md`. No other review
+Skill replaces this reviewer.
+
+Done when a fresh agent, not a fork, has the brief, with the reason in it when
+the tier is `default`.
 
 ## 5. Post its report
 
-Section: [How it reports](../../../docs/dispatch/review-loop.md#how-it-reports).
+Read: "How it reports".
+
 Done when the report is one PR comment, verbatim, posted as the machine
-account, and your replies are in a separate comment.
+account.
 
 ## 6. Answer every finding
 
-Section:
-[How the coding agent responds](../../../docs/dispatch/review-loop.md#how-the-coding-agent-responds).
-Done when every blocker and concern has "Fixed in `<commit>`" or "Not taking
-this", every nit has a line, each bot finding has a severity and an answer, and
-every thread is resolved except the owner's own and those left for the owner.
+Read: "How the coding agent responds".
 
-## 7. Run the next round, or stop
+Done when, in a comment separate from the report, every blocker and concern has
+"Fixed in `<commit>`" or "Not taking this" with its reason, and every nit has a
+line; each bot finding has a severity and an answer in its thread; and every
+thread is resolved except the owner's own and those left for the owner.
 
-Sections: the end of
-[How the coding agent responds](../../../docs/dispatch/review-loop.md#how-the-coding-agent-responds)
-and the last paragraph of
-[How it ends](../../../docs/dispatch/review-loop.md#how-it-ends). With a
-blocker, push the fixes and go back to step 4 for the next round; with none, go
-on. Done when the last round had no blocker, or round 3 (or a round the owner
-asked for) still did and you stopped: then post "Stopped", ask the owner about
-another round, and arm nothing.
+## 7. Run another round, or go to the ending
+
+Read: "Who reviews", "How the coding agent responds", and the last paragraph of
+"How it ends".
+
+Take the first row that fits:
+
+| The round just answered | Next |
+| --- | --- |
+| A `default` report with anything under `Unsure blockers:`, or the owner asked for `strong` | Step 4: the same round again, on `strong`. |
+| No blocker | Step 8, with the "Ready" heading. |
+| A blocker, in round 3 or in a round the owner asked for | Step 8, with the "Stopped" heading: ask whether to run another round, and arm nothing. |
+| A blocker, in an earlier round | Push the fixes, then step 4 for the next round. |
+
+Done when you have named the row.
 
 ## 8. Close it
 
-Section: [How it ends](../../../docs/dispatch/review-loop.md#how-it-ends).
-Run its numbered steps in its order, and its **After ready** rules when a push,
-a failed check or a head change comes up after the PR is ready: wait for the
-checks, list the threads again, keep the draft or mark it ready, wait for the
-checks that start on ready, post the closing comment, then arm auto-merge last,
-only where it says to. On a PR no agent opened, leave out every state change.
-Done when the closing comment's `Head` is the PR's head, or the owner has been
-told why the PR stays a draft.
+Read: "How it ends", all of it.
+
+Run its numbered steps in its order. They list the threads three times: on the
+draft, after the PR is ready, and just before arming auto-merge, which comes
+last and only where step 6 there allows it. Once the PR is ready, its **After
+ready** rules apply to a push, a failed check, a head change, and a late bot
+blocker you decline.
+
+Done when the closing comment's heading and `Head` match the PR as it is now,
+and auto-merge is armed or you can say which rule keeps it off; or the PR stays
+a draft and the owner has been told why.
 
 ## 9. Tell the owner
 
-Section: step 6 of [How it ends](../../../docs/dispatch/review-loop.md#how-it-ends).
+Read: "How it ends", step 6.
+
 Done when the owner has been told in the session that the PR is ready, or what
 they must decide.
