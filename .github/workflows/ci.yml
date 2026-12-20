@@ -31,6 +31,8 @@ jobs:
             [ "$mode" = 100755 ] || { echo "MODE  $file is $mode, not 100755 -- git would skip it"; fail=1; }
           done < <(git ls-files -s -- .githooks)
           exit "$fail"
+      - name: Every suite sets its traps before it makes its sandbox
+        run: bash scripts/check-suite-traps.sh
       - name: The guard's apply script keeps the person's rules
         run: bash tests/claude-guard.sh
       - name: Session-notes hook
