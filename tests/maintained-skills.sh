@@ -2,7 +2,8 @@
 # Tests for the Skills written in this repository (the `maintained=` list in
 # scripts/check-skill-lock.sh): each has valid front matter, the lock check
 # accepts the real tree with that list, and sync-personal-skills.sh bridges
-# each into Claude Code and Codex. Also: the sections ship-pr names exist.
+# each into Claude Code and Codex. The documents and sections ship-pr names
+# must exist too.
 # Needs ruby, which macOS ships, for its YAML parser.
 #
 # Everything runs on copies in a sandbox, with HOME and CODEX_HOME pointed at
@@ -72,9 +73,9 @@ front_matter_error() {
     desc = fm["description"]
     abort "no description" unless desc.is_a?(String) && !desc.strip.empty?
     line = m[1][/^description:(.*)$/, 1].strip
-    abort "YAML cuts the description at a comment" if line !~ /\A["\x27>|]/ && line != desc
+    abort "quote the description: YAML does not read its line whole" if line !~ /\A["\x27>|]/ && line != desc
     abort "the body is empty" if m[2].strip.empty?
-  ' "$1" "$2" 2>&1
+  ' "$1" "$2" 2>&1 || echo "(the check exited $?)"
 }
 
 for name in $maintained; do
@@ -83,18 +84,22 @@ for name in $maintained; do
     printf '%s\n' "$err" >"$root/fm.log"; bad "$name: front matter is valid" "$root/fm.log"; fi
 done
 
-# ship-pr only points at sections of the review loop, so each section it names
-# in quotes must be a heading there.
+# ship-pr only points at documents, so each ~/.Jarvis path it names must be a
+# file here, and each section its "Read:" lines quote a heading in the review
+# loop.
 loop_doc="${LOOP_DOC:-$repo/docs/dispatch/review-loop.md}"
 missing=$(ruby -e '
-  skill, doc = ARGV.map { |f| File.read(f, encoding: "UTF-8") }
+  skill, doc = ARGV.first(2).map { |f| File.read(f, encoding: "UTF-8") }
   named = skill.scan(/^Read: .*?(?=\n\n)/m).flat_map { |r| r.gsub("\n", " ").scan(/"([^"]+)"/) }.flatten.uniq
   abort "no section is named" if named.empty?
   puts named.reject { |n| doc.match?(/^## #{Regexp.escape(n)}$/) }
-' "$skills/ship-pr/SKILL.md" "$loop_doc" 2>&1)
-if [ -z "$missing" ]; then ok "ship-pr: every section it names is in review-loop.md"; else
+  paths = skill.scan(%r{~/\.Jarvis/([^`\s)]+)}).flatten.uniq
+  abort "review-loop.md is not named by its path" unless paths.include?("docs/dispatch/review-loop.md")
+  puts paths.reject { |p| File.file?(File.join(ARGV[2], p)) }
+' "$skills/ship-pr/SKILL.md" "$loop_doc" "$repo" 2>&1 || echo "(the check exited $?)")
+if [ -z "$missing" ]; then ok "ship-pr: every document and section it names exists"; else
   printf '%s\n' "$missing" >"$root/sections.log"
-  bad "ship-pr: every section it names is in review-loop.md" "$root/sections.log"; fi
+  bad "ship-pr: every document and section it names exists" "$root/sections.log"; fi
 
 # The lock check accepts the tree: a repository holding copies of the script,
 # the lock file and the Skills, so it runs without committing the working tree.

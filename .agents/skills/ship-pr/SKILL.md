@@ -10,8 +10,15 @@ path. It is the rule; this list only fixes the order. Each step names the
 sections to read there for the detail, and where this list is shorter, the
 document holds. A step is done when its "Done" line holds.
 
-Resuming a PR: read it first, then follow the resuming paragraph of "How it
-ends", which says where to start.
+Resuming a PR: do steps 1 and 2. Unless it is exempt, read the PR and its
+comments, and start at the first row that fits:
+
+| The PR shows | Start at |
+| --- | --- |
+| A closing comment, and no round asked for since | Step 8, from the resuming paragraph of "How it ends" |
+| No reviewer report, or the owner asked for a round after the closing comment | Step 4 |
+| A last report with a finding not answered, or a fix not pushed | Step 6 |
+| A last report fully answered | Step 7 |
 
 ## 1. Check who you are posting as
 
@@ -37,6 +44,8 @@ Done when you have named the row.
 ## 3. Open it as a draft
 
 Read: "Open it as a draft".
+
+Skip this step for a PR that already exists: it keeps its state.
 
 Done when the PR is a draft, or carries the WIP mark where GitHub refuses
 drafts, and the Sourcery comment is posted where that section asks for it.
@@ -65,7 +74,8 @@ Read: "How the coding agent responds".
 Done when, in a comment separate from the report, every blocker and concern has
 "Fixed in `<commit>`" or "Not taking this" with its reason, and every nit has a
 line; each bot finding has a severity and an answer in its thread; and every
-thread is resolved except the owner's own and those left for the owner.
+thread is resolved except the owner's own and those left for the owner. Every
+fix is pushed.
 
 ## 7. Run another round, or go to the ending
 
@@ -76,10 +86,10 @@ Take the first row that fits:
 
 | The round just answered | Next |
 | --- | --- |
-| A `default` report with anything under `Unsure blockers:`, or the owner asked for `strong` | Step 4: the same round again, on `strong`. |
+| A `default` report, with anything under `Unsure blockers:` or the owner asking for `strong` during the loop | Step 4: the same round again, on `strong`. |
 | No blocker | Step 8, with the "Ready" heading. |
 | A blocker, in round 3 or in a round the owner asked for | Step 8, with the "Stopped" heading: ask whether to run another round, and arm nothing. |
-| A blocker, in an earlier round | Push the fixes, then step 4 for the next round. |
+| A blocker, in an earlier round | Step 4, for the next round. |
 
 Done when you have named the row.
 
