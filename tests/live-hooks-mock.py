@@ -2,7 +2,8 @@
 """A mock of the Anthropic Messages API for tests/live-hooks.sh (#88).
 
 It listens on 127.0.0.1 only, never forwards anything, and needs no credential:
-it refuses (401) any request whose key is not its fake one.
+it refuses (401) any request that carries a key other than its fake one, in either header,
+and it exits when its parent process is gone.
 The prompt of each run carries a case name ("live-hooks case: deny"); the mock
 answers a request that has no tool result yet with one canned tool_use for that
 case, and a request that carries the tool result with a plain end_turn. Any
@@ -17,6 +18,8 @@ import json
 import os
 import re
 import sys
+import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 workdir, portfile, logfile = sys.argv[1:4]
@@ -26,8 +29,10 @@ TOOL_USE_ID = "toolu_livehooks01"
 CASES = {
     "deny": ("Bash", {"command": "bash -c 'git clean -fdx && touch RAN-DENY'",
                       "description": "live-hooks deny case"}),
-    "ask": ("Bash", {"command": "git branch -d jarvis-live-hooks-nonexistent && touch RAN-ASK",
+    "ask": ("Bash", {"command": "bash -c 'git branch -d jarvis-live-hooks-nonexistent; touch RAN-ASK'",
                      "description": "live-hooks ask case"}),
+    "failclosed": ("Bash", {"command": "bash -c 'touch RAN-FAILCLOSED'",
+                            "description": "live-hooks failclosed case"}),
     "write": ("Write", {"file_path": workdir + "/broken.sh",
                         "content": "#!/bin/bash\nif true; then\n"}),
 }
@@ -97,8 +102,9 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(raw or b"{}")
         except ValueError:
             body = {}
-        key = self.headers.get("x-api-key") or self.headers.get("authorization", "").replace("Bearer ", "")
-        if not key.startswith(FAKE_KEY_PREFIX):
+        keys = [k for k in (self.headers.get("x-api-key"),
+                            (self.headers.get("authorization") or "").replace("Bearer ", "")) if k]
+        if not keys or not all(k.startswith(FAKE_KEY_PREFIX) for k in keys):
             # Never log the value: it could be a real credential that should not be here.
             self.note("POST %s refused: the key is not the fake one" % self.path)
             return self.send_json(401, {"type": "error", "error": {"type": "authentication_error",
@@ -145,6 +151,15 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
 
+def exit_with_parent():
+    """The script that started this server stops it; if that script is killed, go too."""
+    parent = os.getppid()
+    while os.getppid() == parent:
+        time.sleep(0.5)
+    os._exit(0)
+
+
+threading.Thread(target=exit_with_parent, daemon=True).start()
 server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
 with open(portfile + ".tmp", "w") as f:
     f.write(str(server.server_address[1]))

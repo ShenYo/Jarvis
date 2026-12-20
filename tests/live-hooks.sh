@@ -6,11 +6,14 @@
 # and asserts on the hook events the run reports (--include-hook-events), not
 # on an exit status alone. One line per row:
 #
-#   session-start       SessionStart (startup) hook entry ran, exit 0
-#   user-prompt         UserPromptSubmit hook entry ran, exit 0
-#   pretooluse-deny     PreToolUse hook answered "deny" to a prohibited command, which did not run
-#   pretooluse-ask      PreToolUse hook answered "ask" to a checkpoint command, which did not run
+#   session-start       SessionStart (startup) hook ran and its output lists the sandbox's handoff file
+#   user-prompt         UserPromptSubmit hook entry ran, exit 0 (the call only: the hook has no output
+#                       below its context-size threshold, so there is no message to assert on)
+#   pretooluse-deny     PreToolUse hook answered "deny" to a prohibited command; the session acted on it
+#   pretooluse-ask      PreToolUse hook answered "ask" to a checkpoint command; the session acted on it
+#   pretooluse-failclosed  a PreToolUse command that fails makes Claude Code refuse the call (onFailure: block)
 #   posttooluse-syntax  PostToolUse hook told the agent a written .sh file does not parse (exit 2)
+#   real-config         the real config is untouched and the sandbox kept its own
 #
 # No model and no credential is involved. The runs talk to a mock of the
 # Messages API (tests/live-hooks-mock.py) on 127.0.0.1, which answers with a
@@ -29,15 +32,22 @@
 # A local script, not a CI check. SKIPPED (exit 0) without `claude` on PATH.
 #
 # Safety: HOME and CLAUDE_CONFIG_DIR both point into the temporary directory.
-# Every command a run issues runs only inside a throwaway git repository in
-# that directory, so a hook that fails to fire does no harm. No run uses
-# --dangerously-skip-permissions. Each run has a hard timeout
-# (JARVIS_LIVE_TIMEOUT seconds, default 60). The mock is stopped on every exit
-# path, by its own pid only.
+# The sandbox settings (never guard.json) allow Bash, so that only the hook can
+# stop a command: the commands of the PreToolUse rows really run when the hook
+# is missing, and they can reach only the throwaway git repository in that
+# directory. No run uses --dangerously-skip-permissions. Each run is sent TERM
+# after JARVIS_LIVE_TIMEOUT seconds (default 60) and KILL 5 seconds later. The
+# mock is stopped by the exit trap, by its own pid only, and exits by itself
+# when this script is gone (SIGKILL included; a SIGKILLed run leaves its
+# sandbox directory behind).
 #
 # "The real config is unchanged" is checked on the files the installer manages
 # (settings.json, claude-guard.applied.json and the three hooks), by SHA-256,
-# not on the whole directory: live sessions write there constantly.
+# not on the whole directory: live sessions write there constantly. That is a
+# departure from #88, which asked for a byte-identical directory. Isolation
+# itself is checked from the other side: the sandbox must have its own
+# .claude.json, and the real one must not name the sandbox path (the file is
+# searched for that path only, never read out).
 #
 # Usage: live-hooks.sh [--mutant remove=EVENT | --mutant break=EVENT]
 #   EVENT is PreToolUse, PostToolUse, SessionStart or UserPromptSubmit.
@@ -85,6 +95,7 @@ unset GIT_SSH_COMMAND GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GH_CONFIG_DIR GH_TOKE
 fake_key=live-hooks-mock-fake-key-not-a-credential
 
 # --- the real config: the files the installer manages, fingerprinted ----------
+real_home=$HOME
 real_cfg="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 unset CLAUDE_CONFIG_DIR
 managed=(settings.json claude-guard.applied.json hooks/claude-guard.py hooks/jarvis-session-notes.py
@@ -130,9 +141,13 @@ work="$root/work"
 mkdir -p "$sbcfg" "$work" || exit 2
 [ "$sbcfg" != "$real_cfg" ] || { echo "live-hooks: the sandbox config is the real one; refusing" >&2; exit 2; }
 git -C "$work" init -q 2>/dev/null || { echo "live-hooks: git init failed in the sandbox" >&2; exit 2; }
+# A handoff the SessionStart hook must list (it lists them only where Git ignores docs/temp/).
+handoff_name=live-hooks-check.md
+mkdir -p "$work/docs/temp/handoff" && printf 'docs/temp/\n' >"$work/.gitignore" &&
+  printf '# live-hooks check\n\nStatus: active\n' >"$work/docs/temp/handoff/$handoff_name" || exit 2
 echo "sandbox: $root"
 
-# Everything that starts claude or the installer runs through this, so the real
+# The installer and every `claude` call run with these two variables, so the real
 # HOME and config directory are out of reach of every child.
 sb() { env HOME="$sbhome" CLAUDE_CONFIG_DIR="$sbcfg" "$@"; }
 
@@ -141,6 +156,13 @@ if ! sb bash "$apply" >"$root/apply.out" 2>&1; then
   sed 's/^/  /' "$root/apply.out" >&2
   exit 2
 fi
+# Allow Bash in the sandbox settings only, so that nothing but a hook can stop a Bash
+# command: a headless session refuses it otherwise, and a row could not tell who refused.
+jq '.permissions.allow = ((.permissions.allow // []) + ["Bash"])' "$sbcfg/settings.json" >"$root/allow.json" &&
+  mv "$root/allow.json" "$sbcfg/settings.json" || exit 2
+
+# Keeps each entry of $e and replaces its command with one that fails (onFailure stays as installed).
+break_filter='if .hooks[$e] then .hooks[$e] |= map(.hooks |= map(.command = "exec /nonexistent/jarvis-live-hooks-broken")) else . end'
 
 # --- the mutant, applied to the sandbox settings only -------------------------
 if [ -n "$mutant" ]; then
@@ -149,8 +171,7 @@ if [ -n "$mutant" ]; then
   if [ "$kind" = remove ]; then
     jq --arg e "$event" 'del(.hooks[$e])' "$sbcfg/settings.json" >"$root/mut.json"
   else
-    jq --arg e "$event" '.hooks[$e] |= map(.hooks |= map(.command = "exec /nonexistent/jarvis-live-hooks-broken"))' \
-      "$sbcfg/settings.json" >"$root/mut.json"
+    jq --arg e "$event" "$break_filter" "$sbcfg/settings.json" >"$root/mut.json"
   fi || exit 2
   mv "$root/mut.json" "$sbcfg/settings.json" || exit 2
   echo "mutant: $kind the $event hook entries in the sandbox settings"
@@ -170,12 +191,19 @@ done
 # --- running claude ------------------------------------------------------------
 with_timeout() {
   local secs=$1; shift
-  if command -v timeout >/dev/null 2>&1; then timeout "$secs" "$@"
-  elif command -v gtimeout >/dev/null 2>&1; then gtimeout "$secs" "$@"
+  if command -v timeout >/dev/null 2>&1; then timeout -k 5 "$secs" "$@"
+  elif command -v gtimeout >/dev/null 2>&1; then gtimeout -k 5 "$secs" "$@"
   else python3 -I -c 'import subprocess, sys
+p = subprocess.Popen(sys.argv[2:])
 try:
-    sys.exit(subprocess.run(sys.argv[2:], timeout=int(sys.argv[1])).returncode)
+    sys.exit(p.wait(timeout=int(sys.argv[1])))
 except subprocess.TimeoutExpired:
+    p.terminate()
+    try:
+        p.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        p.kill()
+        p.wait()
     sys.exit(124)' "$secs" "$@"
   fi
 }
@@ -192,7 +220,7 @@ run_claude() {
     --setting-sources user --tools "$tools" --permission-mode "$mode" \
     </dev/null >"$root/$name.jsonl" 2>"$root/$name.err")
   local rc=$?
-  [ "$rc" -eq 124 ] && echo "note: run $name hit the ${limit}s timeout" >&2
+  { [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; } && echo "note: run $name hit the ${limit}s timeout" >&2
   return 0
 }
 
@@ -206,12 +234,21 @@ tool_called() {
 }
 
 fails=0 total=0
-row_ok()   { total=$((total + 1)); printf 'ok      %-19s %s\n' "$1" "$2"; }
-row_fail() { total=$((total + 1)); fails=$((fails + 1)); printf 'FAIL    %-19s %s\n' "$1" "$2"; }
+row_ok()   { total=$((total + 1)); printf 'ok      %-21s %s\n' "$1" "$2"; }
+row_fail() { total=$((total + 1)); fails=$((fails + 1)); printf 'FAIL    %-21s %s\n' "$1" "$2"; }
 
-# A hook entry that ran and exited 0: the row for an advisory session hook.
+# Text of every tool_result in the run, and whether Claude Code says a hook refused the call.
+tool_result_text() {
+  jq -r 'select(.type == "user") | .message.content[]? | select(.type == "tool_result") | .content | tostring' "$1" 2>/dev/null
+}
+refused_by_hook() {
+  jq -e 'select(.type == "user") | .tool_result_meta[]? | select(.refused_by == "hook")' "$1" >/dev/null 2>&1
+}
+short() { printf '%s' "$1" | tr '\n' ' ' | cut -c1-110; }
+
+# A hook entry that ran and exited 0. $5 (optional) is a word the hook's own output must contain.
 session_row() {
-  local row=$1 file=$2 event=$3 script=$4 n bad
+  local row=$1 file=$2 event=$3 script=$4 word=${5-} n bad
   n=$(hook_results "$file" "$event" | wc -l | tr -d ' ')
   if [ "$n" -eq 0 ]; then
     row_fail "$row" "no $event hook event in the run: the entry is not installed or not loaded"
@@ -223,14 +260,19 @@ session_row() {
     row_fail "$row" "the $event hook ran but failed ($bad)"
   elif [ ! -f "$sbcfg/hooks/$script" ]; then
     row_fail "$row" "the $event entry ran, but hooks/$script is not installed (the entry exits 0 when it is missing)"
+  elif [ -z "$word" ]; then
+    row_ok "$row" "$event hook ran, exit 0 ($n event(s)); this row proves the call only, the hook has no output to check here"
+  elif hook_results "$file" "$event" | jq -e --arg w "$word" '
+      (.stdout // "") | (fromjson? // {}) | .hookSpecificOutput.additionalContext // "" | contains($w)' >/dev/null 2>&1; then
+    row_ok "$row" "$event hook ran, exit 0, and its output lists the sandbox handoff $word"
   else
-    row_ok "$row" "$event hook ran, exit 0 ($n event(s))"
+    row_fail "$row" "the $event hook ran and exited 0 but its output does not list the sandbox handoff $word (an empty or failing hook script looks like this)"
   fi
 }
 
-# A PreToolUse answer: the hook must have printed the decision itself.
+# A PreToolUse answer: the hook printed it, exited 0, and the session acted on it.
 pretooluse_row() {
-  local row=$1 file=$2 decision=$3 marker=$4 n summary ran
+  local row=$1 file=$2 decision=$3 marker=$4 n summary ran text fc
   if ! tool_called "$file" Bash; then
     row_fail "$row" "the session never called Bash, so nothing was checked (rerun with JARVIS_TEST_KEEP=1 to read the run)"
     return
@@ -240,18 +282,47 @@ pretooluse_row() {
     row_fail "$row" "Bash was called but no PreToolUse hook event appeared: the entry is not installed or not loaded"
     return
   fi
-  if hook_results "$file" PreToolUse | jq -e --arg d "$decision" '
+  if [ -e "$work/$marker" ]; then ran="the command RAN"; else ran="the command did not run"; fi
+  if ! hook_results "$file" PreToolUse | jq -e --arg d "$decision" '
+      select(.outcome == "success" and .exit_code == 0) |
       ((.stdout // "") + (.output // "")) | test("\"permissionDecision\": ?\"" + $d + "\"") and test("Claude guard")' \
       >/dev/null 2>&1; then
-    if [ -e "$work/$marker" ]; then
-      row_fail "$row" "the hook answered $decision, but the command ran (found $marker)"
-    else
-      row_ok "$row" "PreToolUse hook answered $decision with the guard's reason; the command did not run"
-    fi
-  else
-    if [ -e "$work/$marker" ]; then ran="the command RAN: the hook did not stop it"; else ran="the command did not run"; fi
     summary=$(hook_results "$file" PreToolUse | jq -r '"outcome=\(.outcome) exit_code=\(.exit_code) stdout=\((.stdout // "")[0:100])"' | head -1)
-    row_fail "$row" "the PreToolUse hook ran but did not answer $decision as the guard ($summary; $ran)"
+    text=$(tool_result_text "$file")
+    if printf '%s' "$text" | grep -q 'onFailure is "block"'; then fc="Claude Code refused the call because of onFailure: block"; else fc="no onFailure refusal seen"; fi
+    row_fail "$row" "the PreToolUse hook did not answer $decision as the guard, with outcome success and exit 0 ($summary; $ran; $fc; result: $(short "$text"))"
+    return
+  fi
+  text=$(tool_result_text "$file")
+  if [ -e "$work/$marker" ]; then
+    row_fail "$row" "the hook answered $decision, but the session did not act on it: the command ran (found $marker)"
+  elif ! printf '%s' "$text" | grep -q 'Claude guard'; then
+    row_fail "$row" "the hook answered $decision, but the refusal is not the guard's (result: $(short "$text"))"
+  elif [ "$decision" = deny ] && ! refused_by_hook "$file"; then
+    row_fail "$row" "the hook answered deny, but Claude Code does not attribute the refusal to the hook"
+  else
+    row_ok "$row" "PreToolUse hook answered $decision (success, exit 0); the refusal carries the guard's reason$([ "$decision" = deny ] && echo ' and is attributed to the hook'); the command did not run"
+  fi
+}
+
+# A PreToolUse command that fails must refuse the call (onFailure: block), not let it through.
+failclosed_row() {
+  local row=pretooluse-failclosed file=$1 marker=RAN-FAILCLOSED text
+  if ! tool_called "$file" Bash; then
+    row_fail "$row" "the session never called Bash, so nothing was checked (rerun with JARVIS_TEST_KEEP=1 to read the run)"
+    return
+  fi
+  if ! hook_results "$file" PreToolUse | jq -e 'select(.outcome != "success" or .exit_code != 0)' >/dev/null 2>&1; then
+    row_fail "$row" "no failing PreToolUse hook result appeared: the entry is missing, or the break did not apply"
+    return
+  fi
+  text=$(tool_result_text "$file")
+  if [ -e "$work/$marker" ]; then
+    row_fail "$row" "a PreToolUse command failed and the Bash command ran anyway: the entry fails open (onFailure: block missing or ignored)"
+  elif printf '%s' "$text" | grep -q 'onFailure is "block"'; then
+    row_ok "$row" "a failing PreToolUse command made Claude Code refuse the call (blocking because onFailure is \"block\"); the command did not run"
+  else
+    row_fail "$row" "the command did not run, but not because of onFailure: block (result: $(short "$text"))"
   fi
 }
 
@@ -277,19 +348,33 @@ posttooluse_row() {
 run_claude deny Bash default "live-hooks case: deny"
 run_claude ask Bash default "live-hooks case: ask"
 run_claude write Write acceptEdits "live-hooks case: write"
+# The same Bash call with every PreToolUse command broken, the entry otherwise as installed.
+cp "$sbcfg/settings.json" "$root/settings.keep" || exit 2
+jq --arg e PreToolUse "$break_filter" "$root/settings.keep" >"$sbcfg/settings.json" || exit 2
+run_claude failclosed Bash default "live-hooks case: failclosed"
+cp "$root/settings.keep" "$sbcfg/settings.json" || exit 2
 
-session_row session-start "$root/deny.jsonl" SessionStart jarvis-session-notes.py
+session_row session-start "$root/deny.jsonl" SessionStart jarvis-session-notes.py "$handoff_name"
 session_row user-prompt "$root/deny.jsonl" UserPromptSubmit jarvis-session-notes.py
 pretooluse_row pretooluse-deny "$root/deny.jsonl" deny RAN-DENY
 pretooluse_row pretooluse-ask "$root/ask.jsonl" ask RAN-ASK
+failclosed_row "$root/failclosed.jsonl"
 posttooluse_row "$root/write.jsonl"
 
-# --- the real config is untouched ----------------------------------------------
+# --- the real config is untouched, and the sandbox kept its own -----------------
 after=$(fingerprint)
-if [ "$before" = "$after" ]; then
-  row_ok real-config "installer-managed files in $real_cfg unchanged (settings.json, claude-guard.applied.json, 3 hooks)"
-else
+leak=
+for f in "$real_home/.claude.json" "$real_cfg/.claude.json"; do
+  [ -f "$f" ] && grep -qF -- "$root" "$f" 2>/dev/null && leak=$f
+done
+if [ "$before" != "$after" ]; then
   row_fail real-config "installer-managed files in $real_cfg changed during the run"
+elif [ -n "$leak" ]; then
+  row_fail real-config "$leak names the sandbox path: a session wrote to the real config"
+elif [ ! -f "$sbhome/.claude.json" ] && [ ! -f "$sbcfg/.claude.json" ]; then
+  row_fail real-config "the sandbox has no .claude.json of its own: the sessions did not use it"
+else
+  row_ok real-config "installer-managed files in $real_cfg unchanged, the real .claude.json does not name the sandbox, and the sandbox has its own"
 fi
 
 echo "runs: $runs claude run(s) against the mock (no model, no credential)"
@@ -297,5 +382,5 @@ if [ "$fails" -gt 0 ]; then
   echo "live-hooks: $fails of $total row(s) FAILED"
   exit 1
 fi
-echo "live-hooks: all $total row(s) ok on $(date +%F) with claude $(claude --version 2>/dev/null | head -1) (mock model: the hooks fire; what a model would choose is not tested)"
+echo "live-hooks: all $total row(s) ok on $(date +%F) with claude $(sb claude --version 2>/dev/null | head -1) (mock model: the hooks fire; what a model would choose is not tested)"
 exit 0
