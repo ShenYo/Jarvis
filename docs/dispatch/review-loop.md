@@ -7,7 +7,7 @@
 > agent 開的 PR 先開成 draft（不支援時用 `WIP: `；非 agent 開的只留言），在 draft 完成 review、bot 回覆與 check 等待；非 known-flaky 失敗或僅正式 PR 才跑的 required check 留在 draft。否則確認 head 後轉正式、等新 check 並再列 thread、確認 head 後貼結尾留言，最後才在無須 owner 決定且 required check 全過時 arm auto-merge。轉正式後需 push 或新 check 失敗就解除 auto-merge、退回 draft（有 push 或 head 變動才重跑，否則留 draft）；不採納的晚到 bot blocker 解除 auto-merge、維持正式不 arm 並請 owner 決定。
 >
 > 預設由 `strong` tier 審查；先過機械排除（全為 `*.md`、≤ 100 行，且不碰
-> 指示檔、Skill、共享基線的 `payload/`、`docs/dispatch/`、`docs/git-guideline/` 或
+> 指示檔、Skill、共享基線分發的檔案（例如 `payload/`）、`docs/dispatch/`、`docs/git-guideline/` 或
 > changelog），再由 Commander 判斷不改動任何規則或行為（理由寫入 brief、
 > reviewer 標題與結尾留言），才改用 `default` tier；
 > 不確定、owner 事前要求或 PR 自述改變行為時直接用 `strong`。`default`
@@ -99,7 +99,7 @@ Size the review to what the PR changes:
 
 Whatever the row, check the PR against the repository's own rules: its
 `AGENTS.md` and `docs/git-guideline/`, and any rules it has installed
-(`.agents/docs/`, among them its Git safety boundary).
+(for example under `.agents/docs/`, among them its Git safety boundary).
 
 ## Who reviews
 
@@ -448,7 +448,7 @@ The closing comment:
 - Not verified, and why: <list>.
 ```
 
-**Arming auto-merge:** where the repo's Git rules allow it (or
+**Arming auto-merge:** where the repo's Git rules, installed ones included, allow it (or
 [`docs/git-guideline/safety-boundary.md`](../git-guideline/safety-boundary.md)
 where it has none), run `gh pr merge <n> --auto --squash -R <owner/repo>`, only
 where the base branch requires the code owner's approval (verified by the

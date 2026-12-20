@@ -35,27 +35,25 @@ reached through; the bridge migrates a `~/.agents` still pointing at the old
 
 ### Git hooks maintained here
 
-2026-10-24. The three hooks began as copies of the hooks
-[Friday](https://github.com/ShenYo/Friday) ships to projects, and since
-2026-10-24 they are maintained here on their own: Jarvis and Friday do not
-depend on each other, in either direction. Before then a mirror check kept the
-copies byte-identical to Friday's
+2026-10-24. The three hooks began as copies of the hooks a shared baseline
+repository ships to projects, and since 2026-10-24 they are maintained here
+on their own: Jarvis and that baseline repository do not depend on each
+other, in either direction. Before then a mirror check kept the copies
+byte-identical to the baseline repository's
 ([#8](https://github.com/ShenYo/Jarvis/pull/8)). The change
 ([#23](https://github.com/ShenYo/Jarvis/pull/23)) dropped the comparison and
 made the behaviour test, [`tests/githooks.sh`](../tests/githooks.sh), the
-check that keeps the hooks honest. Friday dropped its mirrors the same day
-([Friday#33](https://github.com/ShenYo/Friday/pull/33)).
+check that keeps the hooks honest. That baseline repository dropped its
+mirrors the same day.
 
-### No Friday adoption wrapper
+### No baseline adoption wrapper
 
 2026-10-24. Until this date the README summary said that Jarvis also provided
-a safe-adoption wrapper for the Friday baseline. That wrapper was
-`setup-project-agents`, Jarvis's one Friday-specific Skill, and
-[#24](https://github.com/ShenYo/Jarvis/pull/24) removed it; Friday now
-describes the install an agent runs
-([Friday#34](https://github.com/ShenYo/Friday/pull/34)) and no longer names
-Jarvis ([Friday#35](https://github.com/ShenYo/Friday/pull/35)). The statement
-is no longer true, and the README no longer makes it.
+a safe-adoption wrapper for a shared baseline repository. That wrapper was
+`setup-project-agents`, Jarvis's one baseline-specific Skill, and
+[#24](https://github.com/ShenYo/Jarvis/pull/24) removed it; that baseline
+repository now describes the install an agent runs and no longer names
+Jarvis. The statement is no longer true, and the README no longer makes it.
 
 ### Push rules on GitHub as well
 
@@ -88,7 +86,7 @@ The script now tests for the home and creates `skills/` under it
 ### Skills grouped under a container
 
 2026-09-08. The bridge supports Skills grouped one level deep under a
-container directory that has no `SKILL.md` of its own, because pet_care groups
+container directory that has no `SKILL.md` of its own, because a consumer project groups
 its four git skills that way. A script that assumed one directory per skill
 both linked the unloadable container and hid the real skills inside. The link
 name comes from each skill's `name:` frontmatter, so
@@ -223,9 +221,10 @@ three days, by theme. Each number links to its pull request.
   [#25](https://github.com/ShenYo/Jarvis/pull/25),
   [#28](https://github.com/ShenYo/Jarvis/pull/28),
   [#38](https://github.com/ShenYo/Jarvis/pull/38).
-- **Git hooks and CI.** The hooks took Friday's seven new token formats and
-  its pre-push bootstrap fix, were then kept byte-identical to Friday's, and
-  were finally made this repository's own; CI now runs every check on each
+- **Git hooks and CI.** The hooks took seven new token formats and a
+  pre-push bootstrap fix from a shared baseline repository, were then kept
+  byte-identical to that baseline's hooks, and were finally made this
+  repository's own; CI now runs every check on each
   pull request from one workflow.
   [#6](https://github.com/ShenYo/Jarvis/pull/6),
   [#7](https://github.com/ShenYo/Jarvis/pull/7),
@@ -254,8 +253,9 @@ three days, by theme. Each number links to its pull request.
   [#36](https://github.com/ShenYo/Jarvis/pull/36),
   [#37](https://github.com/ShenYo/Jarvis/pull/37).
 - **Bridge and Skills.** Codex installation is decided by its home; the
-  Friday-specific Skill was dropped; the plugin-versus-personal observation
-  was recovered; the managed core was synced to Friday twice before the two
+  baseline-specific Skill was dropped; the plugin-versus-personal observation
+  was recovered; the managed core was synced to a shared baseline repository
+  twice before the two
   stopped depending on each other, and the hooks record was renamed for the
   hooks with two stale claims corrected.
   [#9](https://github.com/ShenYo/Jarvis/pull/9),
@@ -264,14 +264,10 @@ three days, by theme. Each number links to its pull request.
   [#18](https://github.com/ShenYo/Jarvis/pull/18),
   [#20](https://github.com/ShenYo/Jarvis/pull/20),
   [#24](https://github.com/ShenYo/Jarvis/pull/24).
-- **Friday and its consumers, for context.** Friday dropped the hook mirrors
-  and stopped naming Jarvis, and cut tagged payload releases; pet_care and
-  money-pit-nephew then synced their managed core to Friday v1.0.0.
-  [Friday#33](https://github.com/ShenYo/Friday/pull/33),
-  [Friday#35](https://github.com/ShenYo/Friday/pull/35),
-  [Friday#42](https://github.com/ShenYo/Friday/pull/42),
-  [pet_care#73](https://github.com/dameiwoha/pet_care/pull/73),
-  [money-pit-nephew#37](https://github.com/Miko-Sam-chon/money-pit-nephew/pull/37).
+- **Shared baseline and consumer projects, for context.** The shared baseline
+  repository dropped the hook mirrors, stopped naming Jarvis, and cut tagged
+  payload releases; consumer projects then synced their managed core to its
+  v1.0.0 release.
 
 Still open: the agent machine account
 ([Jarvis#13](https://github.com/ShenYo/Jarvis/issues/13), with one issue per

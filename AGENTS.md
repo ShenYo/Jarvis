@@ -44,7 +44,7 @@ here, has no lock entry, and is named in
 
 ## The Git hooks are this repository's own
 
-`.githooks/` holds three hooks maintained here, independently of Friday's. To
+`.githooks/` holds three hooks maintained here. To
 change a rule, change the hook and its rule in
 [`docs/git-guideline/`](docs/git-guideline/) (see the
 [`docs/git.md`](docs/git.md) index) in the same commit, and add a case to

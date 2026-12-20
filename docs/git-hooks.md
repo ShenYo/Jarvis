@@ -21,11 +21,11 @@ sets it again. When a hook refuses, it points at the rule it enforces, in
 
 ## Owned here
 
-The three hooks are this repository's own: Jarvis and Friday do not depend on
-each other, in either direction
-([history](./history.md#git-hooks-maintained-here)). Nothing compares these files with
-Friday's, and a fix made to Friday's hooks reaches this repository only if
-someone ports it deliberately.
+The three hooks are this repository's own: Jarvis does not depend on any
+shared baseline repository, in either direction
+([history](./history.md#git-hooks-maintained-here)). Nothing compares these
+files with another repository's hooks, and a fix made elsewhere reaches this
+repository only if someone ports it deliberately.
 
 What keeps them honest is a behaviour test rather than a comparison.
 [`tests/githooks.sh`](../tests/githooks.sh) runs each hook in a scratch

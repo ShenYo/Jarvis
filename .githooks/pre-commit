@@ -19,9 +19,10 @@
 
 set -uo pipefail
 
-# These hooks are Jarvis's own. They began as copies of the hooks Friday
-# ships to projects and are maintained here on their own since 2026-10-24, so
-# a refusal points at this repository's rules, not at another repository's.
+# These hooks are Jarvis's own. They began as copies of the hooks a shared
+# baseline repository ships to projects and are maintained here on their own
+# since 2026-10-24, so a refusal points at this repository's rules, not at
+# another repository's.
 doc_of() {
   printf '%s\n' "docs/git-guideline/git-commit.md"
 }

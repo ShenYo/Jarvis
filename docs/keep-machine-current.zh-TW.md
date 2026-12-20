@@ -122,7 +122,7 @@ bash ~/.Jarvis/scripts/apply-agent-identity.sh --unapply --codex
 2. 開關會改變 Codex hook 的 command，所以要在 Codex `/hooks` 重新信任 guard（見 [C](#c-更新後檢查失敗)）。
 3. 開新的 Claude Code 和 Codex session。正在跑的 session 會保留 agent 的環境變數，背景 session 也會，直到背景 daemon 重新啟動（見 [Agent identity](./agent-identity.md#what-a-run-writes)）。
 4. 在新 session 檢查：`gh api user -q .login` 印出 operator 的帳號，和一般終端機印的一樣；`git var GIT_AUTHOR_IDENT` 是 operator 的名字。
-5. 開一個 pull request 把暫時規則放回去：review loop 的 "While the machine account is suspended" 段落，以及 Jarvis `AGENTS.md` 的第 6 條，兩者都取 [`a226a64`](https://github.com/ShenYo/Jarvis/blob/a226a64/docs/dispatch/review-loop.md#while-the-machine-account-is-suspended) 的版本；再加上 [Friday #60](https://github.com/ShenYo/Friday/pull/60) 的那一條。它們規定沒辦法用 agent 身分張貼時 review 怎麼進行。把裡面的日期和 issue 編號改成這次停權的，並把段落結尾 "When the account is restored" 那一段換成指向下方「切換回機器帳號」的說明：那一段自己的清單已經過時。
+5. 開一個 pull request 把暫時規則放回去：review loop 的 "While the machine account is suspended" 段落，以及 Jarvis `AGENTS.md` 的第 6 條，兩者都取 [`a226a64`](https://github.com/ShenYo/Jarvis/blob/a226a64/docs/dispatch/review-loop.md#while-the-machine-account-is-suspended) 的版本；以及你維護的其他 repository 裡有對應暫時規則的那一條。它們規定沒辦法用 agent 身分張貼時 review 怎麼進行。把裡面的日期和 issue 編號改成這次停權的，並把段落結尾 "When the account is restored" 那一段換成指向下方「切換回機器帳號」的說明：那一段自己的清單已經過時。
 
 ### 切換回機器帳號
 
@@ -138,4 +138,4 @@ bash ~/.Jarvis/scripts/apply-agent-identity.sh --require
 2. 和上面第 2 步一樣，在 Codex `/hooks` 重新信任 guard。Codex 不信任 guard 時 `--require` 會拒絕執行，所以 `--check --codex` 顯示 `UNTRUSTED` 的話，先信任一次，`--require` 之後再信任一次。
 3. 和上面第 3 步一樣，開新的 session。
 4. 在新 session 檢查：`gh api user -q .login` 印出身分設定檔的 `login`，一般終端機則仍然印出 operator 的帳號。`--check --codex` 顯示 `agent-identity switch: Claude Code on, Codex on`。
-5. 開一個 pull request 移除暫時規則，做法同 [#77](https://github.com/ShenYo/Jarvis/pull/77) 與 [Friday #66](https://github.com/ShenYo/Friday/pull/66)。也檢查每個專案的 agent memory（`~/.claude/projects/*/memory/`）裡有沒有停權相關的紀錄，有的話一併移除。
+5. 開一個 pull request 移除暫時規則，做法同 [#77](https://github.com/ShenYo/Jarvis/pull/77)（以及你維護的其他 repository 裡有對應暫時規則的那一條）。也檢查每個專案的 agent memory（`~/.claude/projects/*/memory/`）裡有沒有停權相關的紀錄，有的話一併移除。

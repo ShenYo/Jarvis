@@ -9,7 +9,8 @@ as the same link.
 
 Bilingual docs double the surface a mistake can live on, and the mistakes are
 quiet: a section added to one file, a count corrected in one file, a link that
-rots in one file. This repository and Friday have both shipped exactly that.
+rots in one file. This repository and a shared baseline repository have both
+shipped exactly that.
 
 What this refuses, and why each check exists:
 
