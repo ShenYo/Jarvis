@@ -193,7 +193,7 @@ bash ~/.Jarvis/tests/shell-syntax.sh
 
 ### Live hook check
 
-Every check above is static: none shows that a running Claude Code session
+Every script above is static: none shows that a running Claude Code session
 calls the hooks. [`tests/live-hooks.sh`](../tests/live-hooks.sh) does. It
 installs the guard into a temporary config directory (`HOME` and
 `CLAUDE_CONFIG_DIR` both inside it), starts headless `claude -p` runs there
@@ -202,11 +202,13 @@ one line per row:
 
 | Row | Proves |
 | --- | --- |
-| `session-start`, `user-prompt` | the `SessionStart` (startup) and `UserPromptSubmit` entries ran and exited 0 |
-| `pretooluse-deny` | the `PreToolUse` hook answered `deny` to a prohibited command (`bash -c 'git clean -fdx ...'`), which did not run |
-| `pretooluse-ask` | the hook answered `ask` to a checkpoint command (`git branch -d` of a missing branch), which did not run |
+| `session-start` | the `SessionStart` (startup) hook ran, exited 0, and its output lists the handoff file placed in the sandbox repository |
+| `user-prompt` | the `UserPromptSubmit` entry ran and exited 0. This row proves the call only: the hook says nothing below its context-size threshold, so there is no message to assert on |
+| `pretooluse-deny` | the `PreToolUse` hook answered `deny` (outcome success, exit 0) to a prohibited command (`bash -c 'git clean -fdx ...'`), the session acted on it (the refusal carries the guard's reason and Claude Code attributes it to the hook), and the command did not run |
+| `pretooluse-ask` | the same for a checkpoint command (`bash -c 'git branch -d <missing>; touch ...'`) answered `ask`: the refusal carries the guard's reason, and the command did not run |
+| `pretooluse-failclosed` | a `PreToolUse` command that fails makes Claude Code refuse the call (`blocking because onFailure is "block"`), and a harmless command did not run. It fails when the entry in `guard.json` has no `onFailure: block`, or Claude Code stops honouring it |
 | `posttooluse-syntax` | the `PostToolUse` hook exited 2 with bash's message for a written `.sh` file that does not parse |
-| `real-config` | the real config directory's installer-managed files are unchanged |
+| `real-config` | the real config directory's installer-managed files are unchanged, the real `.claude.json` does not name the sandbox path, and the sandbox has its own `.claude.json` |
 
 The runs use no model and no credential. A small mock of the Messages API
 ([`tests/live-hooks-mock.py`](../tests/live-hooks-mock.py), `127.0.0.1` only,
@@ -218,10 +220,19 @@ dropped, so a real key never reaches it and nothing goes to Anthropic. The
 script is free and deterministic, and it is a local script, not a CI check. It
 prints `SKIPPED` and exits 0 when `claude` is not on `PATH`.
 
-This proves that Claude Code calls each hook. It does not prove what a model
-would choose to do: a real model may decline a prohibited command or pick
-another tool, which the mock never does. The `compact` matcher of `SessionStart`
-needs a long session and is not covered.
+The sandbox settings allow `Bash` (the allow rule is added there, never in
+`guard.json`), so that only the hook can stop a command: when a hook is missing,
+the commands of the `PreToolUse` rows really run, and they can reach only the
+throwaway repository in the sandbox. Each run is sent `TERM` after
+`JARVIS_LIVE_TIMEOUT` seconds (default 60) and `KILL` five seconds later. The
+mock is stopped when the script exits, by its own pid, and exits by itself when
+the script is gone, `SIGKILL` included (a killed run leaves its sandbox
+directory behind).
+
+This proves that Claude Code calls each hook and acts on its answer. It does not
+prove what a model would choose to do: a real model may decline a prohibited
+command or pick another tool, which the mock never does. The `compact` matcher
+of `SessionStart` needs a long session and is not covered.
 
 ```sh
 bash ~/.Jarvis/tests/live-hooks.sh
@@ -230,17 +241,21 @@ bash ~/.Jarvis/tests/live-hooks.sh --mutant break=PreToolUse    # must FAIL: the
 ```
 
 `--mutant remove=EVENT` and `break=EVENT` work for `PreToolUse`, `PostToolUse`,
-`SessionStart` and `UserPromptSubmit`. With `onFailure: block` a `PreToolUse`
-command that fails refuses the call (Claude Code reports `blocking because
-onFailure is "block"`) and the command does not run; `break=PreToolUse` shows
-this on the row's line.
+`SessionStart` and `UserPromptSubmit`. For `break=PreToolUse`, the `deny` and
+`ask` rows fail with `outcome=error exit_code=126` and say whether Claude Code
+refused the call because of `onFailure: block` (`the command did not run;
+Claude Code refused the call because of onFailure: block`) or let it through
+(`the command RAN; no onFailure refusal seen`).
 
-The last row compares only the files the installer manages in the real config
+`real-config` compares only the files the installer manages in the real config
 directory (`settings.json`, `claude-guard.applied.json` and the three hooks) by
 SHA-256 before and after, not the whole directory, which live sessions write
-constantly. A pass ends with a dated line (`live-hooks: all N row(s) ok on
-<date> with claude <version>`); nothing is stored, so `doctor.sh` still prints
-`live-callback` as `UNVERIFIED`.
+constantly; #88 asked for a byte-identical directory. The isolation is checked
+from the other side: the real `.claude.json` is searched for the sandbox path
+(never read out), and the sandbox must hold its own `.claude.json`. A pass ends
+with a dated line (`live-hooks: all N row(s) ok on <date> with claude
+<version>`); nothing is stored, so `doctor.sh` still prints `live-callback` as
+`UNVERIFIED`.
 
 ## Codex
 

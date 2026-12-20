@@ -357,8 +357,9 @@ bash ~/.Jarvis/scripts/apply-agent-identity.sh --require
 有問題的附上修正指令；沒有問題時以 0 離開。
 如果你沒做第 5 步（identity 是選用的：沒有 config 檔、沒有開關、也沒有套用紀錄），identity 那行顯示
 `skipped` 是正確的；沒有 Codex 時，Codex 那行顯示 `skipped` 也是。identity 那行只有在 `state:` 是 `applied`
-時才是 `ok`。`UNVERIFIED` 不會讓它失敗，所以每一條都要讀。`live-callback` 那一行永遠是 `UNVERIFIED`：沒有任何檢查
-能證明執行中的 session 會呼叫 hook（見[打開開關](./guard.md#turning-the-switch-on)）。它不會改你的任何檔案，
+時才是 `ok`。`UNVERIFIED` 不會讓它失敗，所以每一條都要讀。`live-callback` 那一行永遠是 `UNVERIFIED`：`doctor.sh` 沒有任何檢查
+能證明執行中的 session 會呼叫 hook（見[打開開關](./guard.md#turning-the-switch-on)）；
+另有獨立的 [live hook check](./guard.md#live-hook-check)，針對 Claude Code 做這件事。它不會改你的任何檔案，
 只有一個例外：identity 檢查的 SSH probe 第一次連線時，可能把 `github.com` 加進 `~/.ssh/known_hosts`。
 
 下面的表一項一項列出這些檢查，想單獨跑某一項時用。「OK」是各項應該顯示的內容，而且每一個都以 0 離開。
