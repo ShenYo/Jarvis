@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """A mock of the Anthropic Messages API for tests/live-hooks.sh (#88).
 
-It listens on 127.0.0.1 only, never forwards anything, and needs no credential: it refuses (401) any request whose key is not its fake one.
+It listens on 127.0.0.1 only, never forwards anything, and needs no credential:
+it refuses (401) any request whose key is not its fake one.
 The prompt of each run carries a case name ("live-hooks case: deny"); the mock
 answers a request that has no tool result yet with one canned tool_use for that
 case, and a request that carries the tool result with a plain end_turn. Any
@@ -13,6 +14,7 @@ Usage: live-hooks-mock.py WORKDIR PORTFILE LOGFILE
   LOGFILE  one line per request: method, path, case, and what the mock answered
 """
 import json
+import os
 import re
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -146,6 +148,5 @@ class Handler(BaseHTTPRequestHandler):
 server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
 with open(portfile + ".tmp", "w") as f:
     f.write(str(server.server_address[1]))
-import os
 os.rename(portfile + ".tmp", portfile)
 server.serve_forever()
