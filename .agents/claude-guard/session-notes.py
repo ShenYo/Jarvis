@@ -6,7 +6,10 @@ and registers it for these events:
 
   UserPromptSubmit   once the context passes HINT_TOKENS, say how large it is and how
                      old the notes are, so the agent can save them and suggest /compact
-                     at the next boundary;
+                     at the next boundary; and, with the usage-limit hint below,
+                     warn when the account's usage limit is close;
+  PostToolBatch      the usage-limit hint alone, so it also reaches an agent in the
+                     middle of a long turn;
   SessionStart       after a compaction, point the agent at the notes;
                      at startup or resume, list the repository's handoffs.
 
@@ -21,12 +24,20 @@ under the main worktree, and the older per-worktree */handoff.md files; see
 docs/session-notes.md, "Handoff format". An active one whose Worktree: header names
 the session's worktree is marked and listed first. This hook only advises: on any
 error it prints nothing and exits 0.
+
+The usage-limit hint reads the file the owner's status line writes
+($CLAUDE_USAGE_CACHE_FILE, else /tmp/claude/statusline-usage-cache.json; see
+docs/session-notes.md, "The usage-limit hint"). It speaks once per threshold, window,
+session and subagent, and is silent without that file.
 """
 import datetime
+import hashlib
 import itertools
 import json
+import math
 import os
 import re
+import stat
 import subprocess
 import sys
 import time
@@ -60,6 +71,14 @@ STATUS_LINE = re.compile(rb"^Status:[ \t]*(\S+)", re.M)
 # "Worktree: `<path>`", the backticks optional.
 WORKTREE_LINE = re.compile(rb"^Worktree:[ \t]*(?:`([^`\r\n]*)`|([^\r\n]*?))[ \t]*\r?$", re.M)
 MARK = "\u2190 this worktree"
+
+USAGE_FILE = "/tmp/claude/statusline-usage-cache.json"
+USAGE_READ_BYTES = 64 << 10
+# Percent used at which each window speaks. The five-hour window warns at 10% left
+# and again at 5%; the weekly one only at 5%, since it is rarely the one that bites.
+USAGE_WINDOWS = {"five_hour": (18000, (90, 95)), "seven_day": (604800, (95,))}
+USAGE_LEVEL_STOP = 95
+RESET_SLACK = 3600
 
 
 def context_tokens(transcript):
@@ -295,6 +314,173 @@ def age(path):
     return f"updated {minutes // (24 * 60)} days ago"
 
 
+def usage_windows(now):
+    """{window: (percent used, resets_at)} for each window the status line's file
+    describes well, else nothing.
+
+    There is no age rule on the file, on purpose: use only grows within a window, so
+    an old reading is still a lower bound until its resets_at. Each window is judged
+    alone, and the file's text never reaches the message, only numbers made here.
+    """
+    path = os.environ.get("CLAUDE_USAGE_CACHE_FILE") or USAGE_FILE
+    try:
+        # O_NONBLOCK: opening a FIFO with no writer must not hang the hook.
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+    except OSError:
+        return {}
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return {}
+        data = os.read(fd, USAGE_READ_BYTES + 1)
+    except OSError:
+        return {}
+    finally:
+        os.close(fd)
+    if len(data) > USAGE_READ_BYTES:
+        return {}
+    try:
+        doc = json.loads(data)
+    except ValueError:
+        return {}
+    if not isinstance(doc, dict):
+        return {}
+    found = {}
+    for name, (length, _) in USAGE_WINDOWS.items():
+        window = doc.get(name)
+        if not isinstance(window, dict):
+            continue
+        used, resets = window.get("utilization"), window.get("resets_at")
+        if any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v)
+               for v in (used, resets)):
+            continue
+        if not now < resets <= now + length + RESET_SLACK:
+            continue
+        found[name] = (used, resets)
+    return found
+
+
+def usage_state_path(event):
+    """The state file of this session and subagent, in a private directory, or None."""
+    session, agent = event.get("session_id"), event.get("agent_id") or ""
+    if not isinstance(session, str) or not session or not isinstance(agent, str):
+        return None
+    directory = os.path.join(os.environ.get("TMPDIR") or "/tmp", f"jarvis-usage-hint-{os.getuid()}")
+    try:
+        os.mkdir(directory, 0o700)
+    except FileExistsError:
+        pass
+    info = os.lstat(directory)
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+        return None
+    # Hashed, so an id with odd characters cannot name a path outside the directory.
+    name = hashlib.sha256(f"{session}\0{agent}".encode("utf-8", "replace")).hexdigest()[:32]
+    return os.path.join(directory, name + ".json")
+
+
+def usage_news(event, now):
+    """[(window, percent used, resets_at, level)] for thresholds crossed and not yet
+    spoken, recorded as spoken before returning; [] when none, or when the record
+    cannot be written (better silent than repeating at every batch).
+
+    A record holds while its own resets_at is in the future, so a value that moves by
+    a second is not a new window. Jumping past a level speaks only the highest one.
+    """
+    windows = usage_windows(now)
+    levels = {}
+    for name, (used, _) in windows.items():
+        crossed = [t for t in USAGE_WINDOWS[name][1] if used >= t]
+        if crossed:
+            levels[name] = max(crossed)
+    if not levels:
+        return []
+    path = usage_state_path(event)
+    if not path:
+        return []
+    try:
+        with open(path, "rb") as f:
+            old = json.loads(f.read(USAGE_READ_BYTES))
+    except (OSError, ValueError):
+        old = {}
+    if not isinstance(old, dict):
+        old = {}
+    state, news = {}, []
+    for name, rec in old.items():
+        if (name in USAGE_WINDOWS and isinstance(rec, dict) and isinstance(rec.get("level"), int)
+                and isinstance(rec.get("resets_at"), (int, float)) and rec["resets_at"] > now):
+            state[name] = rec
+    # A subagent hears only the last warning; what it did not hear it may still hear.
+    for name, level in levels.items():
+        if event.get("agent_id") and level < USAGE_LEVEL_STOP:
+            continue
+        if state.get(name, {}).get("level", 0) >= level:
+            continue
+        used, resets = windows[name]
+        state[name] = {"level": level, "resets_at": resets}
+        news.append((name, used, resets, level))
+    if not news:
+        return []
+    tmp = f"{path}.{os.getpid()}.tmp"
+    try:
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w") as f:
+            json.dump(state, f)
+        os.replace(tmp, path)
+    except OSError:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        return []
+    return news
+
+
+def span(seconds):
+    minutes = max(1, int(seconds // 60))
+    if minutes < 120:
+        return f"{minutes} min"
+    if minutes < 48 * 60:
+        return f"{minutes // 60} h {minutes % 60} min"
+    return f"{minutes // (24 * 60)} days"
+
+
+def usage_hint(event, now):
+    """The usage-limit message for this event, or None; never raises, so the hint cannot
+    take the context hint down with it."""
+    try:
+        return usage_message(event, now)
+    except Exception:
+        return None
+
+
+def usage_message(event, now):
+    news = usage_news(event, now)
+    if not news:
+        return None
+    parts = []
+    for name, used, resets, level in news:
+        local = datetime.datetime.fromtimestamp(resets)
+        when = local.strftime("%H:%M" if local.date() == datetime.date.today() else "%a %d %b %H:%M")
+        label = "5-hour" if name == "five_hour" else "weekly"
+        parts.append(f"the {label} usage limit is {used:.0f}% used ({max(0, 100 - used):.0f}% left) "
+                     f"and resets at {when} local time, in {span(resets - now)}")
+    stop = any(level >= USAGE_LEVEL_STOP for *_, level in news)
+    text = "Usage limit: " + "; ".join(parts) + ". "
+    if event.get("agent_id"):
+        return (text + "Finish the current step and start nothing new. End with a report of what is "
+                "done, what is not, and where the work is. The limit is shared with the main session.")
+    path = notes_path(event)
+    save = ("bring the session notes up to date with the session-notes Skill, then " if path else "")
+    if stop:
+        text += ("Stop at the next safe point now, " + ("save the session notes with the "
+                 "session-notes Skill, " if path else "") + "and tell the user what is still "
+                 "running, when the limit resets, and to run /compact. ")
+    else:
+        text += ("Start no new long task and no new subagent. Finish the current step, " + save +
+                 "suggest /compact to the user. ")
+    return text + ("Subagents share this limit. If the user has already been told and says to go "
+                   "on, go on.")
+
+
 def say(event_name, text):
     print(json.dumps({"hookSpecificOutput": {"hookEventName": event_name,
                                              "additionalContext": text}}))
@@ -321,23 +507,34 @@ def main():
         if text:
             say(name, text)
     elif name == "UserPromptSubmit":
-        tokens = context_tokens(event.get("transcript_path") or "")
-        if not tokens or tokens < HINT_TOKENS:
-            return
-        path = notes_path(event)
-        if path:
-            notes = (f"Session notes: {age(path)}, at {path}." if os.path.isfile(path)
-                     else "This session has no notes yet.")
-            step = "bring the notes up to date with the session-notes Skill, then suggest"
-        else:
-            notes = ("This project cannot hold session notes: it is not a Git repository, "
-                     "or Git does not ignore docs/temp/ here.")
-            step = "suggest"
-        say(name, f"Context is about {tokens // 1000}k tokens, past the {HINT_TOKENS // 1000}k "
-                  f"where compacting pays off. {notes} When the work reaches a boundary (committed "
-                  f"and pushed, no agent or background task running, nothing half-done), {step} "
-                  "/compact to the user. Mid-task, carry on.")
+        parts = [usage_hint(event, time.time()), context_hint(event)]
+        parts = [p for p in parts if p]
+        if parts:
+            say(name, " ".join(parts))
+    elif name == "PostToolBatch":
+        text = usage_hint(event, time.time())
+        if text:
+            say(name, text)
 
+
+def context_hint(event):
+    """The 300k-token hint, or None."""
+    tokens = context_tokens(event.get("transcript_path") or "")
+    if not tokens or tokens < HINT_TOKENS:
+        return None
+    path = notes_path(event)
+    if path:
+        notes = (f"Session notes: {age(path)}, at {path}." if os.path.isfile(path)
+                 else "This session has no notes yet.")
+        step = "bring the notes up to date with the session-notes Skill, then suggest"
+    else:
+        notes = ("This project cannot hold session notes: it is not a Git repository, "
+                 "or Git does not ignore docs/temp/ here.")
+        step = "suggest"
+    return (f"Context is about {tokens // 1000}k tokens, past the {HINT_TOKENS // 1000}k "
+            f"where compacting pays off. {notes} When the work reaches a boundary (committed "
+            f"and pushed, no agent or background task running, nothing half-done), {step} "
+            "/compact to the user. Mid-task, carry on.")
 
 if __name__ == "__main__":
     try:
