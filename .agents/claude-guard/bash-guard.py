@@ -526,6 +526,19 @@ def _scan_paren_sub(text, start):
     return text[start:j - 1], j
 
 
+def _is_arithmetic(sub_text):
+    """The inner text of `$((...))`: zsh reads it as arithmetic, not as a command, when
+    the whole is one pair of parentheses around a body whose parentheses balance."""
+    if not (sub_text.startswith("(") and sub_text.endswith(")")):
+        return False
+    depth = 0
+    for ch in sub_text[1:-1]:
+        depth += (ch == "(") - (ch == ")")
+        if depth < 0:
+            return False
+    return depth == 0
+
+
 SAFE_PARAM_RE = re.compile(
     r"^(?:"
     r"#?(?:[A-Za-z_][A-Za-z0-9_]*|[0-9]+)"
@@ -721,16 +734,29 @@ def cut_substitutions(text, subs, problems):
             rep, i = scan_param_expansion(text, i, quote, subs, problems)
             out.append(rep)
             continue
+        if text.startswith("$((", i):
+            sub_text, k = _scan_paren_sub(text, i + 2)
+            if _is_arithmetic(sub_text):
+                # $((...)) is arithmetic: only a substitution inside it runs anything.
+                inner = []
+                body = cut_substitutions(sub_text[1:-1], inner, problems)
+                subs.extend(inner)
+                if PARAM_UNSAFE in body:
+                    problems.append(PARAM_UNSAFE_REASON)
+                out.append("__SUBST__" + (SPLIT if quote is None else ""))
+                i = k
+                continue
         opener = text[i:i + 2]
-        if opener == "$(" or (quote is None and opener in ("<(", ">(")):
+        if opener == "$(" or (quote is None and (opener in ("<(", ">(") or (
+                opener == "=(" and (i == 0 or text[i - 1] in " \t\n;&|(<>{")))):
             sub_text, i = _scan_paren_sub(text, i + 2)
             subs.append(sub_text)
-            out.append("__SUBST__")
+            out.append("__SUBST__" + (SPLIT if quote is None else ""))
             continue
         if c == "`":
             sub_text, i = _scan_backtick(text, i + 1, quote == '"')
             subs.append(sub_text)
-            out.append("__SUBST__")
+            out.append("__SUBST__" + (SPLIT if quote is None else ""))
             continue
         if c == "\n" and quote is None:
             out.append(" ; ")
@@ -746,6 +772,33 @@ def cut_substitutions(text, subs, problems):
 
 
 PARAM_UNSAFE = "\x1f__PARAM_UNSAFE__\x1f"
+# A substitution leaves __SUBST__ in the text. One outside double quotes also leaves
+# SPLIT: zsh splits its result into words, so `$(echo rm -rf x)/y` runs rm.
+SPLIT = "\x1f__SPLIT__\x1f"
+SUBST_NAME_REASON = (
+    "the command name comes from a substitution ($(...), backticks, <(...) or =(...)), "
+    "so the guard cannot tell what runs; write the command out")
+LITERAL_COMPONENT = re.compile(r"[A-Za-z0-9_.+-]+")
+
+
+def substituted_name(word):
+    """Whether a command name is built by a substitution the guard cannot read. Only
+    "$(...)"/literal, with the substitution double-quoted and the last path component
+    plain text, is read: that component is then the command."""
+    if "__SUBST__" not in word:
+        return False
+    if SPLIT in word:
+        return True
+    final = word.rpartition("/")[2]
+    return not ("/" in word and "__SUBST__" not in final and LITERAL_COMPONENT.fullmatch(final))
+
+
+def split_substs(text):
+    """Text from inside a substitution's quotes that a shell reads again (bash -c, eval,
+    env -S) is no longer quoted there: its substitutions split."""
+    return re.sub(r"__SUBST__(?!\x1f__SPLIT__\x1f)", "__SUBST__" + SPLIT, text)
+
+
 PARAM_UNSAFE_REASON = (
     "parameter expansion in this position can hide the command or its options, "
     "so the command cannot be judged; write it without the expansion"
@@ -851,6 +904,8 @@ def analyze_text(text, ctx, res, depth=0, bodies=None):
     if depth > MAX_DEPTH:
         res.no("the command nests shells or eval more than %d deep" % MAX_DEPTH)
         return
+    if depth:
+        text = split_substs(text)
     text, own = cut_heredocs(text)
     bodies = (bodies or []) + []
     base = len(bodies)
@@ -1087,7 +1142,7 @@ def unwrap(argv, res, seen=None):
             seen.append(name)
         argv, split = strip_options(name, argv[1:], res)
         if split is not None:
-            argv = shlex.split(split) + argv  # and unwrap what it split, too
+            argv = shlex.split(split_substs(split)) + argv  # and unwrap what it split, too
         if name == "timeout" and argv:
             if PARAM_UNSAFE in argv[0]:
                 res.unsure(PARAM_UNSAFE_REASON)
@@ -1133,6 +1188,9 @@ def analyze_argv(argv, ctx, res, depth, bodies, piped=(), forked=False):
         return
     if PARAM_UNSAFE in argv[0]:
         res.unsure(PARAM_UNSAFE_REASON)
+        return
+    if substituted_name(argv[0]):
+        res.unsure(SUBST_NAME_REASON)
         return
     if argv[0].startswith("{") and len(argv[0]) > 1:
         # zsh reads {touch M} as a brace group when the { is joined to the next
