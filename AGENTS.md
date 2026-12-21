@@ -44,9 +44,8 @@ here, has no lock entry, and is named in
 
 ## The Git hooks are this repository's own
 
-`.githooks/` holds three hooks maintained here. To
-change a rule, change the hook and its rule in
-[`docs/git-guideline/`](docs/git-guideline/) (see the
+`.githooks/` holds three hooks maintained here. To change a rule, change the
+hook and its rule in [`docs/git-guideline/`](docs/git-guideline/) (see the
 [`docs/git.md`](docs/git.md) index) in the same commit, and add a case to
 [`tests/githooks.sh`](tests/githooks.sh). Done when that case fails against the old hook and `bash tests/githooks.sh` reports
 `all … passed`.

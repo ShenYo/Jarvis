@@ -202,8 +202,9 @@ bash ~/.Jarvis/scripts/apply-agent-identity.sh --unapply --codex
    `AGENTS.md`, both as of
    [`a226a64`](https://github.com/ShenYo/Jarvis/blob/a226a64/docs/dispatch/review-loop.md#while-the-machine-account-is-suspended),
    and the matching interim rule in any other repository you maintain that
-   has one. They say how
-   reviews run while nothing can be posted as the agent. Update their dates
+   carried one during the last suspension, restored from that repository's
+   own history. They say how reviews run while nothing can be posted as the
+   agent. Update their dates
    and issue numbers to the new suspension, and replace the section's
    closing "When the account is restored" paragraph with a pointer to
    "Switch back to the machine account" below: its own list is out of date.

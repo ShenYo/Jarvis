@@ -86,8 +86,8 @@ The script now tests for the home and creates `skills/` under it
 ### Skills grouped under a container
 
 2026-09-08. The bridge supports Skills grouped one level deep under a
-container directory that has no `SKILL.md` of its own, because a consumer project groups
-its four git skills that way. A script that assumed one directory per skill
+container directory that has no `SKILL.md` of its own, because a consumer
+project groups its four git skills that way. A script that assumed one directory per skill
 both linked the unloadable container and hid the real skills inside. The link
 name comes from each skill's `name:` frontmatter, so
 `.agents/skills/git/commit/` with `name: git-commit` links as
@@ -222,10 +222,10 @@ three days, by theme. Each number links to its pull request.
   [#28](https://github.com/ShenYo/Jarvis/pull/28),
   [#38](https://github.com/ShenYo/Jarvis/pull/38).
 - **Git hooks and CI.** The hooks took seven new token formats and a
-  pre-push bootstrap fix from a shared baseline repository, were then kept
+  pre-push bootstrap fix from the shared baseline repository, were then kept
   byte-identical to that baseline's hooks, and were finally made this
-  repository's own; CI now runs every check on each
-  pull request from one workflow.
+  repository's own; CI now runs every check on each pull request from one
+  workflow.
   [#6](https://github.com/ShenYo/Jarvis/pull/6),
   [#7](https://github.com/ShenYo/Jarvis/pull/7),
   [#8](https://github.com/ShenYo/Jarvis/pull/8),
@@ -254,9 +254,8 @@ three days, by theme. Each number links to its pull request.
   [#37](https://github.com/ShenYo/Jarvis/pull/37).
 - **Bridge and Skills.** Codex installation is decided by its home; the
   baseline-specific Skill was dropped; the plugin-versus-personal observation
-  was recovered; the managed core was synced to a shared baseline repository
-  twice before the two
-  stopped depending on each other, and the hooks record was renamed for the
+  was recovered; the managed core was synced to the shared baseline
+  repository twice before the two stopped depending on each other, and the hooks record was renamed for the
   hooks with two stale claims corrected.
   [#9](https://github.com/ShenYo/Jarvis/pull/9),
   [#10](https://github.com/ShenYo/Jarvis/pull/10),

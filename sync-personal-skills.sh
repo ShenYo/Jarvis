@@ -91,9 +91,9 @@ fail=0
 
 # What counts as a skill: a directory containing SKILL.md — not merely a
 # directory. Some skills are grouped under a container that holds no SKILL.md
-# of its own (a consumer project keeps four under .agents/skills/git/), and treating
-# every directory as a skill both links the container, which no tool can load,
-# and hides the real skills inside it. Depth 2 covers one level of grouping.
+# of its own (a consumer project keeps four under .agents/skills/git/), and
+# treating every directory as a skill both links the container, which no tool
+# can load, and hides the real skills inside it. Depth 2 covers one level of grouping.
 #
 # The link name comes from the skill's own `name:` frontmatter, because that is
 # what the tools match on; git/commit declares `name: git-commit`. Falling back
