@@ -12,7 +12,9 @@ other request (a title or a quota probe) gets a short text reply.
 Usage: live-hooks-mock.py WORKDIR PORTFILE LOGFILE
   WORKDIR  the throwaway repository the runs start in (Write targets live there)
   PORTFILE the chosen port is written there once the server accepts connections
-  LOGFILE  one line per request: method, path, case, and what the mock answered
+  LOGFILE  one line per request: method, path, case, and what the mock answered;
+           LOGFILE.CASE holds the messages of that case's requests: what the
+           session sent the model, a hook's message included
 """
 import json
 import os
@@ -115,6 +117,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(200, {})
         case, blocks, stop = reply_blocks(body)
         self.note("POST %s stream=%s case=%s -> %s" % (self.path, body.get("stream"), case, stop))
+        if case in CASES:
+            with open("%s.%s" % (logfile, case), "a") as f:
+                f.write(json.dumps([body.get("system"), body.get("messages")]) + "\n")
         model = body.get("model") or "claude-haiku-5-5"
         msg = {"id": "msg_livehooks01", "type": "message", "role": "assistant", "model": model,
                "content": [], "stop_reason": None, "stop_sequence": None,
@@ -154,7 +159,7 @@ class Handler(BaseHTTPRequestHandler):
 def exit_with_parent():
     """The script that started this server stops it; if that script is killed, go too."""
     parent = os.getppid()
-    while os.getppid() == parent:
+    while parent != 1 and os.getppid() == parent:
         time.sleep(0.5)
     os._exit(0)
 

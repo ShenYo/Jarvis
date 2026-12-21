@@ -6,7 +6,7 @@
 # and asserts on the hook events the run reports (--include-hook-events), not
 # on an exit status alone. One line per row:
 #
-#   session-start       SessionStart (startup) hook ran and its output lists the sandbox's handoff file
+#   session-start       SessionStart (startup) hook ran and the agent received its list of the sandbox's handoff
 #   user-prompt         UserPromptSubmit hook entry ran, exit 0 (the call only: the hook has no output
 #                       below its context-size threshold, so there is no message to assert on)
 #   pretooluse-deny     PreToolUse hook answered "deny" to a prohibited command; the session acted on it
@@ -45,9 +45,9 @@
 # (settings.json, claude-guard.applied.json and the three hooks), by SHA-256,
 # not on the whole directory: live sessions write there constantly. That is a
 # departure from #88, which asked for a byte-identical directory. Isolation
-# itself is checked from the other side: the sandbox must have its own
-# .claude.json, and the real one must not name the sandbox path (the file is
-# searched for that path only, never read out).
+# itself is checked from the other side: each session's id must have its state
+# under the sandbox's session-env/. Without a SessionStart hook there is none, so
+# remove=SessionStart fails this row too.
 #
 # Usage: live-hooks.sh [--mutant remove=EVENT | --mutant break=EVENT]
 #   EVENT is PreToolUse, PostToolUse, SessionStart or UserPromptSubmit.
@@ -95,7 +95,6 @@ unset GIT_SSH_COMMAND GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GH_CONFIG_DIR GH_TOKE
 fake_key=live-hooks-mock-fake-key-not-a-credential
 
 # --- the real config: the files the installer manages, fingerprinted ----------
-real_home=$HOME
 real_cfg="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 unset CLAUDE_CONFIG_DIR
 managed=(settings.json claude-guard.applied.json hooks/claude-guard.py hooks/jarvis-session-notes.py
@@ -134,7 +133,7 @@ cleanup() {
 trap cleanup EXIT
 for sig in HUP INT TERM; do trap "trap - $sig; kill -$sig \$\$" "$sig"; done
 root=$(mktemp -d "${TMPDIR:-/tmp}/live-hooks.XXXXXX") && [ -n "$root" ] || exit 2
-root=$(cd "$root" && pwd -P)
+root=$(cd "$root" && pwd -P) || exit 2
 sbhome="$root/home"
 sbcfg="$sbhome/.claude"
 work="$root/work"
@@ -244,6 +243,8 @@ tool_result_text() {
 refused_by_hook() {
   jq -e 'select(.type == "user") | .tool_result_meta[]? | select(.refused_by == "hook")' "$1" >/dev/null 2>&1
 }
+# 0 when what the session sent the model in this case holds the text: the agent received it.
+model_got() { grep -qF -- "$2" "$root/mock.log.$1" 2>/dev/null; }
 short() { printf '%s' "$1" | tr '\n' ' ' | cut -c1-110; }
 
 # A hook entry that ran and exited 0. $5 (optional) is a word the hook's own output must contain.
@@ -264,7 +265,11 @@ session_row() {
     row_ok "$row" "$event hook ran, exit 0 ($n event(s)); this row proves the call only, the hook has no output to check here"
   elif hook_results "$file" "$event" | jq -e --arg w "$word" '
       (.stdout // "") | (fromjson? // {}) | .hookSpecificOutput.additionalContext // "" | contains($w)' >/dev/null 2>&1; then
-    row_ok "$row" "$event hook ran, exit 0, and its output lists the sandbox handoff $word"
+    if model_got deny "$word"; then
+      row_ok "$row" "$event hook ran, exit 0, and the agent received its output, which lists the sandbox handoff $word"
+    else
+      row_fail "$row" "the $event hook listed the sandbox handoff $word, but the session did not pass it to the agent"
+    fi
   else
     row_fail "$row" "the $event hook ran and exited 0 but its output does not list the sandbox handoff $word (an empty or failing hook script looks like this)"
   fi
@@ -337,10 +342,14 @@ posttooluse_row() {
     return
   fi
   if hook_results "$file" PostToolUse | jq -e 'select(.exit_code == 2) |
-      ((.stderr // "") + (.output // "")) | test("does not parse|syntax error")' >/dev/null 2>&1; then
-    row_ok "$row" "PostToolUse hook exited 2 with bash's syntax message for the broken script"
+      (.stderr // "") | test("does not parse|syntax error")' >/dev/null 2>&1; then
+    if model_got write "broken.sh: line"; then
+      row_ok "$row" "PostToolUse hook exited 2 and the agent received bash's syntax message for the broken script"
+    else
+      row_fail "$row" "the PostToolUse hook printed bash's message, but the session did not pass it to the agent"
+    fi
   else
-    row_fail "$row" "the PostToolUse hook ran but did not report the syntax error (exit 2 with bash's message)"
+    row_fail "$row" "the PostToolUse hook ran but did not report the syntax error (exit 2 with bash's message on stderr, the only stream the agent is given)"
   fi
 }
 
@@ -363,18 +372,17 @@ posttooluse_row "$root/write.jsonl"
 
 # --- the real config is untouched, and the sandbox kept its own -----------------
 after=$(fingerprint)
-leak=
-for f in "$real_home/.claude.json" "$real_cfg/.claude.json"; do
-  [ -f "$f" ] && grep -qF -- "$root" "$f" 2>/dev/null && leak=$f
+outside=
+for name in deny ask write failclosed; do
+  id=$(jq -r 'select(.type == "system" and .subtype == "init") | .session_id' "$root/$name.jsonl" 2>/dev/null | head -1)
+  [ -n "$id" ] && [ -e "$sbcfg/session-env/$id" ] || outside="$outside $name"
 done
 if [ "$before" != "$after" ]; then
   row_fail real-config "installer-managed files in $real_cfg changed during the run"
-elif [ -n "$leak" ]; then
-  row_fail real-config "$leak names the sandbox path: a session wrote to the real config"
-elif [ ! -f "$sbhome/.claude.json" ] && [ ! -f "$sbcfg/.claude.json" ]; then
-  row_fail real-config "the sandbox has no .claude.json of its own: the sessions did not use it"
+elif [ -n "$outside" ]; then
+  row_fail real-config "no trace of these sessions in the sandbox config, so they may have used the real one:$outside"
 else
-  row_ok real-config "installer-managed files in $real_cfg unchanged, the real .claude.json does not name the sandbox, and the sandbox has its own"
+  row_ok real-config "installer-managed files in $real_cfg unchanged, and every session kept its state in the sandbox"
 fi
 
 echo "runs: $runs claude run(s) against the mock (no model, no credential)"

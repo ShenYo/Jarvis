@@ -202,13 +202,13 @@ one line per row:
 
 | Row | Proves |
 | --- | --- |
-| `session-start` | the `SessionStart` (startup) hook ran, exited 0, and its output lists the handoff file placed in the sandbox repository |
+| `session-start` | the `SessionStart` (startup) hook ran, exited 0, and its output, which lists the handoff file placed in the sandbox repository, reached the agent |
 | `user-prompt` | the `UserPromptSubmit` entry ran and exited 0. This row proves the call only: the hook says nothing below its context-size threshold, so there is no message to assert on |
 | `pretooluse-deny` | the `PreToolUse` hook answered `deny` (outcome success, exit 0) to a prohibited command (`bash -c 'git clean -fdx ...'`), the session acted on it (the refusal carries the guard's reason and Claude Code attributes it to the hook), and the command did not run |
 | `pretooluse-ask` | the same for a checkpoint command (`bash -c 'git branch -d <missing>; touch ...'`) answered `ask`: the refusal carries the guard's reason, and the command did not run |
 | `pretooluse-failclosed` | a `PreToolUse` command that fails makes Claude Code refuse the call (`blocking because onFailure is "block"`), and a harmless command did not run. It fails when the entry in `guard.json` has no `onFailure: block`, or Claude Code stops honouring it |
-| `posttooluse-syntax` | the `PostToolUse` hook exited 2 with bash's message for a written `.sh` file that does not parse |
-| `real-config` | the real config directory's installer-managed files are unchanged, the real `.claude.json` does not name the sandbox path, and the sandbox has its own `.claude.json` |
+| `posttooluse-syntax` | the `PostToolUse` hook exited 2, and bash's message for a written `.sh` file that does not parse reached the agent |
+| `real-config` | the real config directory's installer-managed files are unchanged, and every session kept its state in the sandbox config directory |
 
 The runs use no model and no credential. A small mock of the Messages API
 ([`tests/live-hooks-mock.py`](../tests/live-hooks-mock.py), `127.0.0.1` only,
@@ -251,9 +251,9 @@ Claude Code refused the call because of onFailure: block`) or let it through
 directory (`settings.json`, `claude-guard.applied.json` and the three hooks) by
 SHA-256 before and after, not the whole directory, which live sessions write
 constantly; #88 asked for a byte-identical directory. The isolation is checked
-from the other side: the real `.claude.json` is searched for the sandbox path
-(never read out), and the sandbox must hold its own `.claude.json`. A pass ends
-with a dated line (`live-hooks: all N row(s) ok on <date> with claude
+from the other side: each session must have left its state under the sandbox's
+`session-env/`. Without a `SessionStart` hook there is none, so
+`remove=SessionStart` fails this row too. A pass ends with a dated line (`live-hooks: all N row(s) ok on <date> with claude
 <version>`); nothing is stored, so `doctor.sh` still prints `live-callback` as
 `UNVERIFIED`.
 
