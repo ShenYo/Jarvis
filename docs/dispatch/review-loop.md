@@ -2,7 +2,7 @@
 
 > **中文摘要**：coding agent 開出 PR，或 owner 要求 review 時，先派一個沒參與實作、也沒繼承作者對話的 fresh reviewer agent 做初步 review。結果以機器帳號留成 PR comment，從不 Approve，也絕不以 owner 的帳號張貼。
 >
-> finding 分 blocker、concern、nit 三級，bot 的 finding 也照同樣三級分類；只有 blocker 擋共識，concern 須修或說明不修。某一輪沒有 blocker 就提早結束（重審的輪次以 `strong` 報告為準），最多 3 輪，round 2 起只看上一輪的 blocker、之後修掉的 bot blocker、回覆與新的 diff。第 3 輪仍有 blocker 就問 owner 是否再跑一輪。這套流程是最低要求：repository 自己的規則可以再多要求，但不能取消它。
+> finding 分 blocker、concern、nit 三級，bot 的 finding 也照同樣三級分類；只有 blocker 擋共識，concern 須修或說明不修。某一輪沒有 blocker 就提早結束（重審的輪次以 `strong` 報告為準），輪數上限依 PR 類型（規則與文件 2 輪，其他 3 輪），非安全類的 PR 從 round 2 起 blocker 門檻提高、小修正可免再審（見 How many rounds），round 2 起只看上一輪的 blocker、之後修掉的 bot blocker、回覆與新的 diff。最後一輪仍有 blocker 就問 owner 是否再跑一輪。這套流程是最低要求：repository 自己的規則可以再多要求，但不能取消它。
 >
 > agent 開的 PR 先開成 draft（不支援時用 `WIP: `；非 agent 開的只留言），在 draft 完成 review、bot 回覆與 check 等待；非 known-flaky 失敗或僅正式 PR 才跑的 required check 留在 draft。否則確認 head 後轉正式、等新 check 並再列 thread、確認 head 後貼結尾留言，最後才在無須 owner 決定且 required check 全過時 arm auto-merge。轉正式後需 push 或新 check 失敗就解除 auto-merge、退回 draft（有 push 或 head 變動才重跑，否則留 draft）；不採納的晚到 bot blocker 解除 auto-merge、維持正式不 arm 並請 owner 決定。
 >
@@ -212,6 +212,36 @@ and probes in a throwaway copy that the brief names, for example a
 `git archive` of the PR's head commit. It restores nothing because it changed
 nothing, and leaves no process running.
 
+## How many rounds
+
+Take the first row that fits what the PR changes:
+
+| Class | The PR changes | Rounds at most |
+| --- | --- | --- |
+| `safety` | A guard, a permission rule, a Git hook, agent identity, or `docs/git-guideline/` | 3 |
+| `rules` | Only rules, Skills or other documents, with or without a test of them | 2 |
+| `code` | Anything else | 3 |
+
+The Commander names the class in the brief and in the closing comment.
+
+- **A higher bar after round 1** (`rules` and `code`): from round 2 on, a
+  finding is a blocker only if its scenario loses someone's data, breaks a
+  safety boundary, or makes the PR fail at its stated purpose. Any other finding
+  is a concern, and the Commander decides it.
+- **A small fix needs no further round** (`rules` and `code`): from round 2 on,
+  when the round's blockers are fixed in at most 20 changed lines outside
+  tests, and each fix is proven by a check that fails without it (for text,
+  the sentence of the source it now matches), treat the round as one with no
+  blocker. The closing comment lists the fix and its proof under "Fixed after
+  the last round, not re-reviewed".
+- **Change the approach** (`safety`): when two fixes of the same kind have each
+  led to a new blocker, do not patch a third time. Choose another approach, or
+  refuse the whole form, and say why in the reply before the next round.
+
+These limits date from 2026-12-21.
+[ShenYo/Jarvis#187](https://github.com/ShenYo/Jarvis/issues/187) holds the
+figures before them and how to compare.
+
 ## How it reports
 
 The reviewer never approves and never requests changes. That holds even where a
@@ -225,7 +255,7 @@ Each finding has one severity:
 
 | Severity | The reviewer gives it when | Effect |
 | --- | --- | --- |
-| `blocker` | It can name a concrete scenario in which the change gives a wrong outcome: wrong behaviour, a broken repository rule or safety boundary, a contradiction of the spec or the owner's decisions, a failing test, a security hole. With no such scenario, the finding is not a blocker. | Blocks consensus until fixed, or declined with a reason the next round (or a `strong` re-review, or the owner for a bot finding) accepts |
+| `blocker` | It can name a concrete scenario in which the change gives a wrong outcome: wrong behaviour, a broken repository rule or safety boundary, a contradiction of the spec or the owner's decisions, a failing test, a security hole. With no such scenario, the finding is not a blocker. After round 1 the bar is higher ([How many rounds](#how-many-rounds)). | Blocks consensus until fixed, or declined with a reason the next round (or a `strong` re-review, or the owner for a bot finding) accepts |
 | `concern` | It has a reasoned improvement but no such scenario: an incomplete explanation, a missing edge-case test, an inconsistency that would lead nobody to act wrongly. | Each one is fixed or declined with a reason; none blocks consensus |
 | `nit` | It is a style preference: wording, wrapping, naming. | The author's call; answer in one line (fixed, or left as is) |
 
@@ -233,7 +263,7 @@ The verdict is `NEEDS WORK` when the report has a blocker, and `NO BLOCKERS`
 otherwise. The report looks like this:
 
 ```markdown
-**Reviewer: fresh <runtime and model>, <tier> tier (did not write this change)**: round <n> of 3 | round <n> (strong re-review) | round <n> (asked by the owner)
+**Reviewer: fresh <runtime and model>, <tier> tier (did not write this change)**: round <n> of <max> | round <n> (strong re-review) | round <n> (asked by the owner)
 
 Verdict: NO BLOCKERS | NEEDS WORK
 
@@ -293,8 +323,9 @@ open thread as "this needs me".
 
 ## How it ends
 
-A round with no reviewer blocker ends the reviewer rounds (up to round 3, or a
-round the owner asked for) and uses the "Ready" closing comment; it is consensus
+A round with no reviewer blocker ends the reviewer rounds (up to the
+last round [How many rounds](#how-many-rounds) allows, or a round the owner
+asked for) and uses the "Ready" closing comment; it is consensus
 unless a declined bot blocker is still open for the owner. Answer that round's
 concerns, nits and remaining bot findings without another round.
 
@@ -438,7 +469,8 @@ The closing comment:
 - Remaining blockers, a declined bot blocker included: none | <list>.
 - The owner must decide: nothing | <list>.
 - Known-flaky checks that failed: none | <list>.
-- Rounds: <n>. Fixed: <list>. Declined, with the reasons in the threads: <list>.
+- Rounds: <n> of <max> (safety | rules | code). Blockers by round: <a, b, …>. Ended by: no blocker | small fix | limit | the owner.
+- Fixed: <list>. Declined, with the reasons in the threads: <list>.
 - Reviewer tier: strong | default (eligibility: <reason>).
 - Fixed after the last round, not re-reviewed: none | <commits>.
 - Open disagreements: none | <list>. A disagreement from a review thread is also
@@ -457,7 +489,8 @@ person's checkpoint until its installed Friday release includes
 where that check passes. An answered owner thread with nothing left to decide
 does not block arming (the merge waits until the owner resolves it).
 
-**If round 3, or a round the owner asked for, still reports a blocker,** stop
+**If the last allowed round, or a round the owner asked for, still reports a
+blocker** that is not a [small fix](#how-many-rounds), stop
 the loop, fix or answer it, run the ending above with the "Stopped" heading and
 remaining blockers listed, ask whether to run another round, and do not arm
 auto-merge. If the loop stops or a resumed PR needs the owner while auto-merge
