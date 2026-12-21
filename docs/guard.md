@@ -224,7 +224,8 @@ The sandbox settings allow `Bash` (the allow rule is added there, never in
 `guard.json`), so that only the hook can stop a command: when a hook is missing,
 the commands of the `PreToolUse` rows really run, and they can reach only the
 throwaway repository in the sandbox. Each run is sent `TERM` after
-`JARVIS_LIVE_TIMEOUT` seconds (default 60) and `KILL` five seconds later. The
+`JARVIS_LIVE_TIMEOUT` seconds (default 60) and `KILL` five seconds later. A run
+that is stopped this way fails the script. The
 mock is stopped when the script exits, by its own pid, and exits by itself when
 the script is gone, `SIGKILL` included (a killed run leaves its sandbox
 directory behind).
@@ -253,9 +254,9 @@ SHA-256 before and after, not the whole directory, which live sessions write
 constantly; #88 asked for a byte-identical directory. The isolation is checked
 from the other side: each session must have left its state under the sandbox's
 `session-env/`. Without a `SessionStart` hook there is none, so
-`remove=SessionStart` fails this row too. A pass ends with a dated line (`live-hooks: all N row(s) ok on <date> with claude
-<version>`); nothing is stored, so `doctor.sh` still prints `live-callback` as
-`UNVERIFIED`.
+`remove=SessionStart` fails this row too. A pass ends with a dated line
+(`live-hooks: all N row(s) ok on <date> with claude <version>`); nothing is
+stored, so `doctor.sh` still prints `live-callback` as `UNVERIFIED`.
 
 ## Codex
 

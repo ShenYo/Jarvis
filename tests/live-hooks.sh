@@ -208,6 +208,7 @@ except subprocess.TimeoutExpired:
 }
 
 runs=0
+timed_out=
 # run_claude NAME TOOLS PERMISSION_MODE PROMPT: events to $root/NAME.jsonl.
 run_claude() {
   local name=$1 tools=$2 mode=$3 prompt=$4
@@ -219,7 +220,7 @@ run_claude() {
     --setting-sources user --tools "$tools" --permission-mode "$mode" \
     </dev/null >"$root/$name.jsonl" 2>"$root/$name.err")
   local rc=$?
-  { [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; } && echo "note: run $name hit the ${limit}s timeout" >&2
+  { [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; } && timed_out="$timed_out $name"
   return 0
 }
 
@@ -384,6 +385,8 @@ elif [ -n "$outside" ]; then
 else
   row_ok real-config "installer-managed files in $real_cfg unchanged, and every session kept its state in the sandbox"
 fi
+
+[ -z "$timed_out" ] || row_fail timeout "these sessions did not end within ${limit}s and were stopped:$timed_out"
 
 echo "runs: $runs claude run(s) against the mock (no model, no credential)"
 if [ "$fails" -gt 0 ]; then
