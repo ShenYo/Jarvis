@@ -218,22 +218,29 @@ Take the first row that fits what the PR changes:
 
 | Class | The PR changes | Rounds at most |
 | --- | --- | --- |
-| `safety` | A guard, a permission rule, a Git hook, agent identity, or `docs/git-guideline/` | 3 |
+| `safety` | Anything that sets or enforces what an agent may do, in any repository: a guard or its installer, a permission rule, a ruleset, a Git hook, agent identity, a Git safety boundary (such as `docs/git-guideline/`), or such a rule in an instruction file | 3 |
 | `rules` | Only rules, Skills or other documents, with or without a test of them | 2 |
 | `code` | Anything else | 3 |
 
-The Commander names the class in the brief and in the closing comment.
+When unsure, take `safety`. The Commander names the class in the brief and in
+the closing comment. The reviewer checks it as a claim, and the reviewer's
+class governs.
 
-- **A higher bar after round 1** (`rules` and `code`): from round 2 on, a
+- **A higher bar after round 1** (`rules` and `code`): from round 2 on, a new
   finding is a blocker only if its scenario loses someone's data, breaks a
-  safety boundary, or makes the PR fail at its stated purpose. Any other finding
-  is a concern, and the Commander decides it.
+  safety boundary (a security hole does), or makes the PR fail at its stated
+  purpose. Any other new finding is a concern, and the Commander decides it. An
+  earlier round's blocker stays a blocker while its fix does not work or the
+  reviewer does not accept the reason for declining it. A `strong` round the
+  owner asks for after a `default`-only loop uses round 1's bar.
 - **A small fix needs no further round** (`rules` and `code`): from round 2 on,
-  when the round's blockers are fixed in at most 20 changed lines outside
-  tests, and each fix is proven by a check that fails without it (for text,
-  the sentence of the source it now matches), treat the round as one with no
-  blocker. The closing comment lists the fix and its proof under "Fixed after
-  the last round, not re-reviewed".
+  when the round's blockers are all fixed in at most 20 changed lines outside
+  tests (`additions + deletions`, for all of them together), and each fix is
+  proven by a check that fails without it (for text, the sentence of the source
+  it now matches), treat the round as one with no blocker. Where a `strong`
+  re-review is due, it comes first. The closing comment lists the fix and its
+  proof under "Fixed after the last round, not re-reviewed"; it does not ask the
+  owner for another round, and does not hold back auto-merge.
 - **Change the approach** (`safety`): when two fixes of the same kind have each
   led to a new blocker, do not patch a third time. Choose another approach, or
   refuse the whole form, and say why in the reply before the next round.
@@ -301,8 +308,9 @@ Answer a nit in one line: fixed, or left as is.
 
 When the round had a blocker and the loop has not hit its stop rule
 ([How it ends](#how-it-ends)), push the fixes, then run the next round, giving
-the reviewer what [Who reviews](#who-reviews) says. When it had none, the loop
-has ended ([How it ends](#how-it-ends)).
+the reviewer what [Who reviews](#who-reviews) says. When it had none, or its
+fixes are a small fix ([How many rounds](#how-many-rounds)), the loop has ended
+([How it ends](#how-it-ends)).
 
 Findings from other review bots, such as Sourcery, get one of the same three
 severities, which the coding agent gives them by the definitions above,
@@ -433,7 +441,8 @@ Run this single linear flow in order:
    the matching template fields), or "Stopped after round `<n>`: needs the
    owner" only for a stopped loop or a PR returned to draft. List commits pushed
    after the last round under "Fixed after the last round, not re-reviewed" (if
-   substantive, add "another review round?" under "The owner must decide"), and
+   substantive and not a small fix by [How many rounds](#how-many-rounds), add
+   "another review round?" under "The owner must decide"), and
    "run it again or merge" there if a known-flaky required check failed.
 
 6. **Arm auto-merge last — only if** nothing needs the owner and every required

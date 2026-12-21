@@ -127,7 +127,8 @@ For each finding: path:line and a one-sentence explanation. Give its severity
 (blocker, concern or nit) and the verdict, exactly as section "How it reports"
 of ~/.Jarvis/docs/dispatch/review-loop.md defines them; a blocker carries its
 concrete failure scenario. Class: <safety | rules | code>, round <n> of <max>;
-section "How many rounds" there sets what counts as a blocker after round 1.
+section "How many rounds" there defines the class and what counts as a blocker
+after round 1. Check the class as a claim; say so if another one fits.
 Name the tier used in the Reviewer header. On the
 default tier, check the Commander's eligibility judgment as a claim and include
 `Unsure blockers: none | <list>` in the report (listing any rule, procedure or
