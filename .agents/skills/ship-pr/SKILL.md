@@ -16,7 +16,7 @@ comments, and start at the first row that fits:
 | The PR shows | Start at |
 | --- | --- |
 | A closing comment, and no round asked for since | Step 8, from the resuming paragraph of "How it ends" |
-| No reviewer report, or the owner asked for a round after the closing comment | Step 4 |
+| No reviewer report, or a round the owner asked for that has no report yet | Step 4 |
 | A last report with a finding not answered, or a fix not pushed | Step 6 |
 | A last report fully answered | Step 7 |
 
@@ -75,7 +75,8 @@ Done when, in a comment separate from the report, every blocker and concern has
 "Fixed in `<commit>`" or "Not taking this" with its reason, and every nit has a
 line; each bot finding has a severity and an answer in its thread; and every
 thread is resolved except the owner's own and those left for the owner. Every
-fix is pushed.
+fix is pushed; on a PR already marked ready, follow **After ready** in "How it
+ends" before you push.
 
 ## 7. Run another round, or go to the ending
 

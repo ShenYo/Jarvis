@@ -94,7 +94,9 @@ missing=$(ruby -e '
   abort "no section is named" if named.empty?
   puts named.reject { |n| doc.match?(/^## #{Regexp.escape(n)}$/) }
   paths = skill.scan(%r{~/\.Jarvis/([^`\s)]+)}).flatten.uniq
-  abort "review-loop.md is not named by its path" unless paths.include?("docs/dispatch/review-loop.md")
+  %w[review-loop prompt-templates].each do |d|
+    abort "#{d}.md is not named by its path" unless paths.include?("docs/dispatch/#{d}.md")
+  end
   puts paths.reject { |p| File.file?(File.join(ARGV[2], p)) }
 ' "$skills/ship-pr/SKILL.md" "$loop_doc" "$repo" 2>&1 || echo "(the check exited $?)")
 if [ -z "$missing" ]; then ok "ship-pr: every document and section it names exists"; else
