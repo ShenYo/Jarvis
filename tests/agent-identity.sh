@@ -2388,7 +2388,9 @@ if [ "$(id -u)" != 0 ]; then
   check "HUP during --require with dead output reader: settings.json is as it was, no record" bash -c "jq -S . '$settings' | cmp -s - <(jq -S . '$dir/settings.orig') && test ! -e '$swrec'"
   check "HUP during --require with dead output reader: the Codex hook is unchanged" cmp -s "$hooks" "$dir/hooks.orig"
 
-  # held-QUIT after apply-codex-guard.sh wrote hooks.json: exit 131, both sides back (reset SIGQUIT from POSIX & SIG_IGN)
+  # held-QUIT after apply-codex-guard.sh wrote hooks.json: exit 131, both sides back. A job started with & has SIGQUIT
+  # ignored (POSIX), and bash cannot trap a signal that was ignored on entry, so python sets SIGQUIT back to its default
+  # before it execs bash.
   rsandbox
   echo after-codex >"$dir/hold"
   XENV="HOLD_FILE=$dir/hold REAL_JQ=$real_jq HOOKS_FILE=$hooks"
@@ -2402,6 +2404,24 @@ if [ "$(id -u)" != 0 ]; then
   check "QUIT after the Codex write: settings.json is as it was, no record" bash -c "jq -S . '$settings' | cmp -s - <(jq -S . '$dir/settings.orig') && test ! -e '$swrec'"
   check "QUIT after the Codex write: the Codex hook is back to the earlier command" bash -c "jq -S . '$hooks' | cmp -s - <(jq -S . '$dir/hooks.orig')"
   check "QUIT after the Codex write: and says it put things back" has "interrupted (QUIT)"
+
+  # held-QUIT during --unrequire, after settings.json was written: the same as the HUP case above, with SIGQUIT back at
+  # its default for the same reason. Without the QUIT handler in do_unrequire the script would die by QUIT and leave
+  # settings.json without the switch.
+  rsandbox
+  run --require >/dev/null 2>&1
+  trust_codex
+  cp "$settings" "$dir/settings.on"; cp "$hooks" "$dir/hooks.on"
+  echo always >"$dir/hold"
+  XENV="HOLD_FILE=$dir/hold REAL_JQ=$real_jq"
+  (cd "$dir" && TEST_PATH="$root/shim:$root/bin:$orig_path" base_env python3 -I -c 'import os, signal, sys; signal.signal(signal.SIGQUIT, signal.SIG_DFL); os.execvp(sys.argv[1], sys.argv[1:])' bash "$apply" --unrequire </dev/null >"$dir/out" 2>&1) &
+  pid=$!
+  for _ in $(seq 1 240); do [ -s "$dir/hold.held" ] && break; sleep 0.5; done
+  kill -QUIT "$(script_pid "$dir/hold.held")" 2>/dev/null; kill -QUIT "$(cat "$dir/hold.held" 2>/dev/null)" 2>/dev/null
+  wait "$pid"; rc=$?
+  check "QUIT during --unrequire, after settings.json was written: exit 131" test "$rc" = 131
+  check "QUIT during --unrequire: the Claude Code side is put back" bash -c "grep -q 'interrupted (QUIT)' '$dir/out' && jq -e '$sw_claude' '$settings' >/dev/null && test -e '$swrec'"
+  check "QUIT during --unrequire: the Codex hook is unchanged" cmp -s "$hooks" "$dir/hooks.on"
   XENV=""
 fi
 
