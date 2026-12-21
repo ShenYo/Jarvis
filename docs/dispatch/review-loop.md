@@ -218,7 +218,7 @@ Take the first row that fits what the PR changes:
 
 | Class | The PR changes | Rounds at most |
 | --- | --- | --- |
-| `safety` | Anything that sets or enforces what an agent may do, in any repository: a guard or its installer, a permission rule, a ruleset, a Git hook, agent identity, a Git safety boundary (such as `docs/git-guideline/`), or such a rule in an instruction file | 3 |
+| `safety` | Anything that sets or enforces what an agent is allowed or forbidden to do, in any repository: a guard or its installer, a permission rule, a ruleset, a Git hook, agent identity, a Git safety boundary (such as `docs/git-guideline/`), when auto-merge may be armed, or such a rule in an instruction file. How to do allowed work is `rules` | 3 |
 | `rules` | Only rules, Skills or other documents, with or without a test of them | 2 |
 | `code` | Anything else | 3 |
 
