@@ -24,12 +24,12 @@ vendored Skill's upstream when that Skill is installed or updated.
 
 ## Most of this repository is not ours to edit
 
-Every Skill under `.agents/skills/` but one is installed by a CLI from an
+Every Skill under `.agents/skills/` but two is installed by a CLI from an
 upstream repository, recorded in
 [`.agents/.skill-lock.json`](./.agents/.skill-lock.json) with the upstream tree
 hash. As of 2026-10-24 every one of them is byte-identical to the tree recorded
-at install time; keep it that way. The exception, `session-notes`, is written
-here, has no lock entry, and is named in
+at install time; keep it that way. The exceptions, `session-notes` and `ship-pr`, are
+written here, have no lock entry, and are named in
 [`scripts/check-skill-lock.sh`](./scripts/check-skill-lock.sh).
 
 - **Do not patch a vendored Skill**, not to fix a bug, not to add a project
