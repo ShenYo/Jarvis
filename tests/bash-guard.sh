@@ -1530,7 +1530,7 @@ TMPDIR="$root" probe deny "rm -r $root/x"
 # A $TMPDIR under /tmp resolves under /private/tmp/ on macOS and /tmp/ on Linux: both ask.
 pt=$(mktemp -d /tmp/bash-guard-pt.XXXXXX)
 TMPDIR="$pt" probe ask "rm -r $pt/x"
-rmdir "$pt"
+rmdir "$pt" && pt=
 # A $TMPDIR this user does not own, such as /private/var/folders/xx above T and C, is not a root.
 vf=$(cd -P "$root" && pwd -P); vf=${vf#/private/var/folders/}
 if [ "$vf" != "$(cd -P "$root" && pwd -P)" ]; then
