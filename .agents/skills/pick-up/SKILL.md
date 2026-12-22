@@ -1,6 +1,6 @@
 ---
 name: pick-up
-description: "Continue work from where it stopped: read this session's notes or the task's handoff, check what has changed since, and report where things stand before acting. Use when the owner says 'continue' or 'pick up', or after a compaction, a usage limit, or at the start of a new session that continues a task."
+description: "Continue work from where it stopped: read this session's notes or the task's handoff, check what has changed since, and report where things stand before acting. Use when the owner asks to pick up or resume earlier work: after a compaction, a usage limit or a restart, or in a new session that continues a task. Not for a plain 'continue' while the work is still in context."
 ---
 
 # Pick up
@@ -26,8 +26,9 @@ Done when you have read a record, or the owner has been asked.
 
 ## 2. Check what it names
 
-A record is a claim made earlier. Check each thing it names against the
-source, with `git`, `gh` and the process list:
+A record is a claim made earlier. Check each thing it says is still open or in
+progress against the source, with `git`, `gh` and the process list; leave out
+what it lists as done:
 
 - pull requests and issues: state, checks, new comments;
 - branches and worktrees: they exist, their head, whether they are clean;
@@ -35,8 +36,8 @@ source, with `git`, `gh` and the process list:
 - Claude Code only: the 5-hour figure in `/tmp/claude/statusline-usage-cache.json`
   (`five_hour.utilization`), when the file is there; report the figure as it is.
 
-Done when every PR, issue, branch, worktree and task the record names has a
-state read just now, or is marked unchecked with the reason.
+Done when every PR, issue, branch, worktree and task the record says is open
+has a state read just now, or is marked unchecked with the reason.
 
 ## 3. Report, then act
 

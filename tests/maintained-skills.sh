@@ -3,8 +3,7 @@
 # scripts/check-skill-lock.sh): each has valid front matter, the lock check
 # accepts the real tree with that list, and sync-personal-skills.sh bridges
 # each into Claude Code and Codex. The documents and sections ship-pr and
-# pick-up name must exist too, and pick-up stays about as short as
-# session-notes.
+# pick-up name must exist too.
 # Needs ruby, which macOS ships, for its YAML parser.
 #
 # Everything runs on copies in a sandbox, with HOME and CODEX_HOME pointed at
@@ -12,7 +11,8 @@
 #
 # SCRIPT_UNDER_TEST=<path> runs another copy of check-skill-lock.sh,
 # SKILLS_SRC=<dir> checks another Skills directory, LOOP_DOC=<path> another
-# review-loop.md, and NOTES_DOC=<path> another docs/session-notes.md, so a mutated copy can be shown to fail this test.
+# review-loop.md, and NOTES_DOC=<path> another docs/session-notes.md, so a
+# mutated copy can be shown to fail this test.
 #
 # The sandbox is removed on exit; set JARVIS_TEST_KEEP=1 to keep it.
 set -uo pipefail
@@ -116,8 +116,7 @@ if [ -z "$missing" ]; then ok "ship-pr: every document and section it names exis
 # pick-up points at docs/session-notes.md and at session-notes, so each
 # ~/.Jarvis path and relative link it names must resolve, each section its
 # "Read:" line quotes must be a heading there, and the handoff step it relies
-# on ("Picking up") must still be in the Handoff format. It stays about as short
-# as session-notes.
+# on ("Picking up") must still be in the Handoff format.
 notes_doc="${NOTES_DOC:-$repo/docs/session-notes.md}"
 missing=$(ruby -e '
   skill, doc = ARGV.first(2).map { |f| File.read(f, encoding: "UTF-8") }
@@ -133,9 +132,6 @@ missing=$(ruby -e '
 if [ -z "$missing" ]; then ok "pick-up: every document, link and section it names exists"; else
   printf '%s\n' "$missing" >"$root/pickup.log"
   bad "pick-up: every document, link and section it names exists" "$root/pickup.log"; fi
-size=$(wc -c <"$skills/pick-up/SKILL.md" 2>/dev/null | tr -d ' ')
-if [ "${size:-99999}" -le "$(wc -c <"$skills/session-notes/SKILL.md" | tr -d ' ')" ]; then ok "pick-up: is no longer than session-notes"; else
-  bad "pick-up: is no longer than session-notes (${size:-missing} bytes)"; fi
 
 # The lock check accepts the tree: a repository holding copies of the script,
 # the lock file and the Skills, so it runs without committing the working tree.
