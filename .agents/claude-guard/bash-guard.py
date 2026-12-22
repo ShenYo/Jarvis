@@ -1208,8 +1208,11 @@ KEYWORDS = {"then", "do", "else", "elif", "if", "while", "until", "time", "!", "
 OPERATORS = sorted(SEPARATORS | REDIRECTS | {"<<<"}, key=len, reverse=True)
 
 
+# A shell reads these as reserved words only where a command can start; anywhere else they are
+# arguments, as in `find . ! -name x -delete`.
+RESERVED = {"{", "}", "!"}
 # The operators that end a command, so none of them can be a redirection's target.
-ENDS = SEPARATORS - {"{", "}", "!"}
+ENDS = SEPARATORS - RESERVED
 STDIN_WORDS = {"<": "__STDIN_FILE__", "<<<": "__HERESTRING__"}
 
 # shlex drops quotes, after which ">" and > would be the same token. Each operator character
@@ -1225,6 +1228,20 @@ STAND_IN = re.compile("[\ufdd0-\ufdd6]")
 # also reads the command with its quotes dropped, and takes the stricter of the two.
 AS_WORDS = True
 TWO_WAYS = False
+
+# The guard ends a command at { } ! wherever they stand. Where one follows a word that is no
+# keyword (ARGUMENT_SEEN), decide() also reads the command with it kept as a word
+# (KEEP_RESERVED) and takes the stricter answer. That reading does not work out where a command
+# can start: each word so kept may also begin one.
+KEEP_RESERVED = False
+ARGUMENT_SEEN = False
+MAX_KEPT = 16  # in one command, each being another command to judge
+TOO_MANY_KEPT_REASON = (
+    "too many !, { or } arguments for the guard to read the command every way; split the "
+    "command up")
+KEPT_OUT_OF_TIME_REASON = (
+    "the guard ran out of time reading the command with its !, { or } arguments; split the "
+    "command up")
 
 
 def split_operators(tokens):
@@ -1246,12 +1263,13 @@ FORKS = ("|", "|&", "&")
 
 
 def segments(text):
-    """Split into simple commands. Yields (operator before it, words, forked),
+    """Split into simple commands. Yields (operator before it, words, forked, tails),
     where forked says it is part of a pipeline or behind &, alone or in a
-    { } or ( ) group, so zsh may run it in a subshell; a subshell's
-    parentheses come through as their own ("(", None, False) and
-    (")", None, False) so the caller can scope a cd inside one."""
-    global TWO_WAYS
+    { } or ( ) group, so zsh may run it in a subshell, and tails are the ends of the
+    words that may be commands of their own (KEEP_RESERVED); a subshell's parentheses
+    come through as their own ("(", None, False, []) and (")", None, False, []) so
+    the caller can scope a cd inside one."""
+    global TWO_WAYS, ARGUMENT_SEEN
     if AS_WORDS:
         text = QUOTING.sub(lambda m: m.group().translate(MARKS), text)
     lex = shlex.shlex(text, posix=True, punctuation_chars=";&|()<>")
@@ -1266,20 +1284,26 @@ def segments(text):
             tokens.append(t)  # a word, whatever it holds
             if not plain.strip(";&|()<>"):
                 TWO_WAYS = True
-    seg, op, out = [], None, []
+    seg, starts, op, out = [], [], None, []
     groups, closed, last = [], None, None  # open groups; the group just closed; the last separator
     k = 0
     while k < len(tokens):
         t = tokens[k]
         nxt = tokens[k + 1] if k + 1 < len(tokens) else None
-        if t in SEPARATORS:
+        argument = t in RESERVED and any(w not in KEYWORDS for w in seg)
+        ARGUMENT_SEEN = ARGUMENT_SEEN or argument
+        if argument and KEEP_RESERVED:
+            seg.append(t)
+            if len(starts) <= MAX_KEPT:  # one more than the limit is refused; each costs a copy
+                starts.append(len(seg))
+        elif t in SEPARATORS:
             if seg:
-                out.append([op, seg, op in FORKS or t in FORKS])
+                out.append([op, seg, op in FORKS or t in FORKS, [seg[k:] for k in starts]])
                 closed = None
             elif t in FORKS and closed:
                 for e in out[closed[0]:closed[1]]:
                     e[2] = True
-            seg = []
+            seg, starts = [], []
             if t in ("{", "("):
                 groups.append((len(out), last in FORKS))
             elif t in ("}", ")") and groups:
@@ -1297,7 +1321,7 @@ def segments(text):
                 closed = None
             last = t
             if t in ("(", ")"):
-                out.append([t, None, False])
+                out.append([t, None, False, []])
                 op = None
             else:
                 op = t
@@ -1315,7 +1339,7 @@ def segments(text):
             last = None
         k += 1
     if seg:
-        out.append([op, seg, op in FORKS])
+        out.append([op, seg, op in FORKS, [seg[k:] for k in starts]])
     return [tuple(e) for e in out]
 
 
@@ -1348,7 +1372,7 @@ def analyze_text(text, ctx, res, depth=0, bodies=None):
     for sub in subs:
         analyze_text(sub, ctx.copy(), res, depth + 1, bodies)
     outer, prev = [], None
-    for op, seg, forked in segments(text):
+    for op, seg, forked, tails in segments(text):
         if op == "(":
             outer.append(ctx)
             ctx, prev = ctx.copy(), None
@@ -1358,6 +1382,14 @@ def analyze_text(text, ctx, res, depth=0, bodies=None):
             continue
         piped = piped_text(prev, ctx, bodies) if op in ("|", "|&") and prev else []
         analyze_argv(seg, ctx, res, depth, bodies, piped, forked)
+        if len(tails) > MAX_KEPT:
+            res.unsure(TOO_MANY_KEPT_REASON)
+            tails = []
+        for tail in tails:
+            if time.monotonic() > DEADLINE:  # an eval in each of them multiplies the work
+                res.unsure(KEPT_OUT_OF_TIME_REASON)
+                break
+            analyze_argv(tail, ctx.copy(), res, depth, bodies, piped, forked)
         prev = seg
 
 
@@ -2913,13 +2945,16 @@ SUSPECT = re.compile(r"\b(git|gh|rm|find|eval|xargs|bash|sh|zsh|python[0-9.]*|no
 
 
 def decide(command, cwd):
-    """The answer with quoted operators read as words and, where that can differ, the stricter
-    of it and the answer with the quotes dropped."""
-    global AS_WORDS, TWO_WAYS
-    AS_WORDS, TWO_WAYS = True, False
+    """The answer with quoted operators read as words and { } ! as ending a command wherever they
+    stand. Where another reading can differ, the stricter answer: with the quotes dropped, or
+    with a { } ! argument kept as a word."""
+    global AS_WORDS, TWO_WAYS, KEEP_RESERVED, ARGUMENT_SEEN
+    AS_WORDS, TWO_WAYS, KEEP_RESERVED, ARGUMENT_SEEN = True, False, False, False
     worst = _every_reading(command, cwd)
-    if TWO_WAYS and not worst.refuses():
-        AS_WORDS = False
+    others = [(False, False)] * TWO_WAYS + [(True, True)] * ARGUMENT_SEEN
+    for AS_WORDS, KEEP_RESERVED in others:
+        if worst.refuses():
+            break
         res = _every_reading(command, cwd)
         if res.refuses() or (res.ask and not worst.ask):
             worst = res
