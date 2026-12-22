@@ -2,16 +2,17 @@
 # Tests for the Skills written in this repository (the `maintained=` list in
 # scripts/check-skill-lock.sh): each has valid front matter, the lock check
 # accepts the real tree with that list, and sync-personal-skills.sh bridges
-# each into Claude Code and Codex. The documents and sections ship-pr names
-# must exist too.
+# each into Claude Code and Codex. The documents and sections ship-pr and
+# pick-up name must exist too, and pick-up stays about as short as
+# session-notes.
 # Needs ruby, which macOS ships, for its YAML parser.
 #
 # Everything runs on copies in a sandbox, with HOME and CODEX_HOME pointed at
 # it, so nothing reads or writes the real ~/.claude, ~/.codex or ~/.agents.
 #
 # SCRIPT_UNDER_TEST=<path> runs another copy of check-skill-lock.sh,
-# SKILLS_SRC=<dir> checks another Skills directory, and LOOP_DOC=<path> another
-# review-loop.md, so a mutated copy can be shown to fail this test.
+# SKILLS_SRC=<dir> checks another Skills directory, LOOP_DOC=<path> another
+# review-loop.md, and NOTES_DOC=<path> another docs/session-notes.md, so a mutated copy can be shown to fail this test.
 #
 # The sandbox is removed on exit; set JARVIS_TEST_KEEP=1 to keep it.
 set -uo pipefail
@@ -78,6 +79,15 @@ front_matter_error() {
   ' "$1" "$2" 2>&1 || echo "(the check exited $?)"
 }
 
+# Every Skill written here is named in the list; the per-Skill cases below read
+# that list, so one missing from it would otherwise drop out of them silently.
+for name in session-notes ship-pr pick-up; do
+  case " $maintained " in
+    *" $name "*) ok "$name: is in the maintained list" ;;
+    *) bad "$name: is in the maintained list" ;;
+  esac
+done
+
 for name in $maintained; do
   err=$(front_matter_error "$skills/$name/SKILL.md" "$name")
   if [ -z "$err" ]; then ok "$name: front matter is valid"; else
@@ -102,6 +112,30 @@ missing=$(ruby -e '
 if [ -z "$missing" ]; then ok "ship-pr: every document and section it names exists"; else
   printf '%s\n' "$missing" >"$root/sections.log"
   bad "ship-pr: every document and section it names exists" "$root/sections.log"; fi
+
+# pick-up points at docs/session-notes.md and at session-notes, so each
+# ~/.Jarvis path and relative link it names must resolve, each section its
+# "Read:" line quotes must be a heading there, and the handoff step it relies
+# on ("Picking up") must still be in the Handoff format. It stays about as short
+# as session-notes.
+notes_doc="${NOTES_DOC:-$repo/docs/session-notes.md}"
+missing=$(ruby -e '
+  skill, doc = ARGV.first(2).map { |f| File.read(f, encoding: "UTF-8") }
+  named = skill.scan(/^Read: .*?(?=\n\n)/m).flat_map { |r| r.gsub("\n", " ").scan(/"([^"]+)"/) }.flatten.uniq
+  abort "no section is named" if named.empty?
+  puts named.reject { |n| doc.match?(/^\#{2,3} #{Regexp.escape(n)}$/) }
+  abort "the handoff format has no Picking up step" unless doc.match?(/^- \*\*Picking up\.\*\*/)
+  paths = skill.scan(%r{~/\.Jarvis/([^`\s)]+)}).flatten.uniq
+  abort "docs/session-notes.md is not named by its path" unless paths.include?("docs/session-notes.md")
+  puts paths.reject { |p| File.file?(File.join(ARGV[2], p)) }
+  puts skill.scan(%r{\]\((\.\./[^)#]+)}).flatten.uniq.reject { |l| File.file?(File.join(ARGV[3], l)) }
+' "$skills/pick-up/SKILL.md" "$notes_doc" "$repo" "$skills/pick-up" 2>&1 || echo "(the check exited $?)")
+if [ -z "$missing" ]; then ok "pick-up: every document, link and section it names exists"; else
+  printf '%s\n' "$missing" >"$root/pickup.log"
+  bad "pick-up: every document, link and section it names exists" "$root/pickup.log"; fi
+size=$(wc -c <"$skills/pick-up/SKILL.md" 2>/dev/null | tr -d ' ')
+if [ "${size:-99999}" -le "$(wc -c <"$skills/session-notes/SKILL.md" | tr -d ' ')" ]; then ok "pick-up: is no longer than session-notes"; else
+  bad "pick-up: is no longer than session-notes (${size:-missing} bytes)"; fi
 
 # The lock check accepts the tree: a repository holding copies of the script,
 # the lock file and the Skills, so it runs without committing the working tree.

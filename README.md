@@ -135,11 +135,12 @@ are in [`docs/history.md`](./docs/history.md).
 
 ## Current inventory
 
-This checkout has 34 canonical `SKILL.md` files, 34 Claude bridge links, 34
+This checkout has 35 canonical `SKILL.md` files, 35 Claude bridge links, 35
 Codex bridge links, and 32 lock entries. Every canonical Skill but
-`session-notes` and `ship-pr`, which are written here, is CLI-managed, and all
-are reachable from Claude Code and Codex through the bridge, and from agy
-natively. The last command below prints those two and nothing else.
+`session-notes`, `ship-pr` and `pick-up`, which are written here, is
+CLI-managed, and all are reachable from Claude Code and Codex through the
+bridge, and from agy natively. The last command below prints those three and
+nothing else.
 
 The `skills` CLI writes the canonical copy and the lock entry but does not
 create the bridge, so a Skill it installs stays invisible to Claude Code and
