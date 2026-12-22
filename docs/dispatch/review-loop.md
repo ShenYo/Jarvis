@@ -60,7 +60,9 @@ with no closing comment; otherwise it stays a draft and you tell the owner.
   [a review on demand](https://docs.sourcery.ai/Code-Review/Code-Reviews-on-Pull-Requests/Interacting-with-Sourcery/).
   On [#160](https://github.com/ShenYo/Jarvis/pull/160) it reviewed the draft
   after that comment. If no review has come when the loop ends, list that under
-  "Not verified".
+  "Not verified". Out of its monthly quota, Sourcery comments that it didn't
+  review and its check shows `skipping`: that is no review either, so list it
+  there too.
 - **Where GitHub refuses `--draft`,** mark the PR with a `draft` label instead.
   Create the label first if `gh label list -R <owner/repo> --search draft` does
   not show it, then open the PR with it:
@@ -298,7 +300,9 @@ repository's own rules would let a reviewing agent approve, because only the
 owner's approval counts here. The coding agent posts each reviewer report
 **verbatim**, as one PR comment per report (a re-reviewed round has two),
 through the machine account. It puts its own replies in a separate comment,
-never under the reviewer's label.
+never under the reviewer's label. Post each report as soon as its round ends,
+before answering it, and check that every round's report is on the PR
+(`gh pr view <n> -R <owner/repo> --json comments`) before the closing comment.
 
 Each finding has one severity:
 
@@ -438,6 +442,13 @@ Run this single linear flow in order:
    list any skipped required check under "Not verified" in the closing comment.
    Known-flaky checks named in the repo's docs count as passed and are listed. A
    repo with no checks has nothing to wait for.
+
+   **No runner took the job:** a GitHub Actions job that ended `cancelled` with
+   no steps (`gh run view <run-id> -R <owner/repo> --json jobs`), and whose run
+   says it "was not acquired by Runner", tested nothing. macOS runners run short
+   at times. Re-run it without asking
+   (`gh run rerun <run-id> --failed -R <owner/repo>`) and keep waiting, up to
+   the same bound; if no runner has taken it by then, it counts as failed.
 
 2. **List review threads again (still a draft):**
 
