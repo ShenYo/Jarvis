@@ -43,7 +43,7 @@ ID is what that CLI's model flag accepts.
 | `fast` | `haiku`, effort `medium` | `gpt-6-luna`, effort `medium` | `Gemini Hydrogen (Medium)` |
 | `default` | `sonnet`, effort `medium` | `gpt-6.1-terra`, effort `medium`, TODO | `Gemini Hydrogen (Medium)` |
 | `strong` | `opus`, effort `high` | `gpt-6.2-sol`, effort `high`, TODO | `Gemini Neon (High)` |
-| `escalation` | `fable`, effort chosen with the user | `gpt-6.2-astra`, effort `high`, TODO | `Gemini Carbon (High)` |
+| `escalation` | `fable`, effort chosen with the user | `gpt-6.3-astra`, effort `high`, TODO | `Gemini Carbon (High)` |
 <!-- routing-table:end -->
 
 1. **Claude Code** aliases follow the newest model of each family, so
