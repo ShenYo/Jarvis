@@ -57,7 +57,7 @@ it for two events, `SessionStart` with two matchers; [`apply-agy-guard.sh`](../s
 | --- | --- |
 | `UserPromptSubmit`, once the context passes 300k tokens | How large the context is, and how old the notes are. At the next boundary it updates the notes and suggests `/compact`. Mid-task, it carries on. |
 | `SessionStart` after a compaction | Where the notes are, so it reads them before continuing. |
-| `SessionStart` at startup or resume (Claude Code), or startup (agy) | The repository's handoffs, under `<main-root>/docs/temp/handoff/`: task files `*.md` and the older per-worktree `*/handoff.md`, each with its newest `## YYYY-MM-DD` date (the file's modification date when there is none) and the size of its newest section. Active ones come first, then flagged ones: `done`; `no status` (no `Status: active` or `Status: done` line in the header); `stale` (newest date older than 14 days); `oversized` (newest section over 8 KB, or a file over 1 MB, which is not read and dated by its modification time). At most 10 lines, then "and N more". An entry for the session's own worktree is marked `← this worktree` and comes first ([This worktree's handoff](#this-worktrees-handoff)). Nothing when the directory is absent, empty, not ignored by Git, or outside a repository. agy's hook finds the repository from the session's `cwd`, or, when that leads to none, from its first workspace path. agy fires `SessionStart` only when a new session starts, not on `--resume`; on a resumed agy session, the user asks the agent to read `docs/temp/handoff/`. See [Handoff format](#handoff-format). |
+| `SessionStart` at startup or resume (Claude Code), or startup (agy) | The repository's handoffs, under `<main-root>/docs/temp/handoff/`: task files `*.md` and the older per-worktree `*/handoff.md`, each with its newest `## YYYY-MM-DD` date (the file's modification date when there is none) and the size of its newest section. Active ones come first, then flagged ones: `done`; `no status` (no `Status: active` or `Status: done` line in the header); `stale` (newest date older than 14 days); `oversized` (newest section over 8 KB, or a file over 1 MB, which is not read and dated by its modification time). At most 10 lines, then "and N more". An entry for the session's own worktree is marked `← this worktree` and comes first ([This worktree's handoff](#this-worktrees-handoff)). Nothing when the directory is absent, empty, not ignored by Git, or outside a repository. agy's hook finds the repository from the session's `cwd`, or, when that leads to none, from its first workspace path. agy fires `SessionStart` only when a new session starts, not on `--resume`; on a resumed agy session, the user calls the [`pick-up`](../.agents/skills/pick-up/SKILL.md) Skill. See [Handoff format](#handoff-format). |
 
 The hook reads the context size from the end of the session's transcript. It
 only advises: on any error it says nothing, and the prompt goes through.
@@ -247,6 +247,6 @@ finds the session id in `$CODEX_THREAD_ID`.
 Codex does not list handoffs at session start either: its `SessionStart` hook
 exists, but registering it with its trust hash is deferred
 ([#154](https://github.com/ShenYo/Jarvis/issues/154)). At the start of a
-Codex session that continues a task, list `docs/temp/handoff/` under the main
-checkout and read the newest section of each `active` handoff that concerns the
-work.
+Codex session that continues a task, call the
+[`pick-up`](../.agents/skills/pick-up/SKILL.md) Skill: it lists the handoffs and
+reads the one that concerns the work.
