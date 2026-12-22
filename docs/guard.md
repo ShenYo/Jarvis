@@ -162,12 +162,15 @@ prohibited. When it cannot parse the command at all, it refuses it if it names
   is refused too: neither hides anything from zsh there, so `(( '$(cmd)' ))`
   runs `cmd`. Move the value into a variable first. Two nested subshells written
   `((cmd) )` are read as subshells; write `( (cmd) )` when in doubt.
-  A `<<word` starts a heredoc only where it can be nothing but a redirection.
-  Inside quotes, a comment, `((…))`, `$((…))`, `$[…]`, `${…}` or `[…]`, and
-  after a backslash, the lines that follow are read as commands (`echo
-  $((1<<n))` hides nothing). After a quote inside a `${…}` in double quotes, on
-  which the shells disagree, every later heredoc is read that way, so its body
-  is judged as commands.
+  Where a `<<word` can be nothing but a redirection, it starts a heredoc. In
+  quotes, a comment, `((…))`, `$((…))`, `$[…]`, `${…}` or `[…]`, after a
+  backslash, and after a quote inside a `${…}` in double quotes, the guard reads
+  the command both ways, with the heredoc and without it, and refuses if either
+  reading does (`echo $((1<<n))` hides nothing). A `#` after an escaped or
+  continued blank is read both ways too. So a real heredoc in such a place may be
+  refused for what its body says: put the heredoc in a command of its own. A
+  command with more such places than 16 readings cover (four or so) is refused:
+  split it up.
   A command name holding a brace expansion (`rm{,} -rf x`, `r{m,} x`) is
   refused: write the command out.
   A `$`, `<`, `>` or `=` followed by a backslash-newline and then `(` is

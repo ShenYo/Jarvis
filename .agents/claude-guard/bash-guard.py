@@ -358,6 +358,9 @@ class Result:
         self.not_rm = False    # the line runs a simple command other than rm
         self.unreadable = []   # denials because the guard cannot tell what zsh will run
 
+    def refuses(self):
+        return bool(self.deny or self.unset or self.hijack)
+
     def github_write(self, what):
         if what not in self.writes:
             self.writes.append(what)
@@ -445,6 +448,41 @@ class Ctx:
 # --- reading the command --------------------------------------------------
 
 HEREDOC = re.compile(r"<<(-?)[ \t]*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2")
+
+
+# The most readings of one command: four doubtful spots, each read both ways.
+MAX_READINGS = 16
+TOO_MANY_READINGS_REASON = (
+    "too many << or # in places where they may or may not start a heredoc or a comment, so the "
+    "guard cannot try every reading; split the command up")
+
+
+class _Readings:
+    """Where a `<<` or a `#` can be read two ways, the guard reads the command both ways. A
+    reading is the list of choices made at those spots, in the order met; the first one takes
+    none of the alternatives, so it reads a heredoc or a comment wherever the other could."""
+
+    def __init__(self):
+        self.taken, self.at = [], 0
+
+    def other(self):
+        """Whether this reading takes the alternative at the doubtful spot it is at."""
+        if self.at == len(self.taken):
+            self.taken.append(False)
+        self.at += 1
+        return self.taken[self.at - 1]
+
+    def advance(self):
+        """Move to the next reading; False when every one has been made."""
+        while self.taken and self.taken[-1]:
+            self.taken.pop()
+        if not self.taken:
+            return False
+        self.taken[-1], self.at = True, 0
+        return True
+
+
+READINGS = _Readings()
 
 
 class _Position:
@@ -568,8 +606,8 @@ ARITH_SKIPPED_REASON = (
 
 def cut_heredocs(text):
     """Replace each heredoc with a placeholder word; return the text, the bodies and whether
-    arithmetic holds text the guard would skip. A `<<` is a heredoc only where it can be
-    nothing but a redirection; anywhere else the lines after it are read as commands."""
+    arithmetic holds text the guard would skip. Where a `<<` can be nothing but a redirection it
+    is a heredoc; anywhere else it is read both as one and as ordinary text (READINGS)."""
     lines = text.split("\n")
     out, bodies = [], []
     seen = _Position()
@@ -581,7 +619,7 @@ def cut_heredocs(text):
         for m in re.finditer(r"(?<!<)" + HEREDOC.pattern, line):
             seen.feed(line[fed:m.start()])
             fed = m.start()
-            if not seen.redirects():
+            if not seen.redirects() and READINGS.other():
                 continue
             pending.append((m.group(1) == "-", m.group(3)))
             pieces.append(line[kept:m.start()])
@@ -665,23 +703,16 @@ def _scan_paren_sub(text, start, problems=None):
     elsewhere (a `case` command, a comment or a $'...' holding characters that
     count) adds a reason to `problems`."""
     depth, j, q, n = 1, start, None, len(text)
-    quoted_at = []  # the depths of the $( opened inside double quotes
     odd = []
     while j < n and depth:
         ch = text[j]
-        if q == "'":
+        if q:
             if ch == q:
                 q = None
-        elif ch == "\\":
-            j += 1
+            elif ch == "\\" and q == '"':
+                j += 1
         elif text.startswith("$$", j):
             j += 1
-        elif q == '"':
-            if ch == q:
-                q = None
-            elif text.startswith("$(", j):
-                quoted_at.append(depth)
-                depth, q, j = depth + 1, None, j + 1
         elif text.startswith("$'", j):
             end = text.find("'", j + 2)
             head = text[j + 2:end] if end >= 0 else ""
@@ -689,6 +720,8 @@ def _scan_paren_sub(text, start, problems=None):
                 odd.append(ANSI_QUOTE_IN_SUBST_REASON)
         elif ch in "'\"":
             q = ch
+        elif ch == "\\":
+            j += 1
         elif ch == "#" and COMMENT_START.match(text, j):
             rest = text[j:].split("\n", 1)[0]
             if any(c in rest for c in "'\"\\`()"):
@@ -697,9 +730,6 @@ def _scan_paren_sub(text, start, problems=None):
             depth += 1
         elif ch == ")":
             depth -= 1
-            if quoted_at and quoted_at[-1] == depth:
-                quoted_at.pop()
-                q = '"'
         j += 1
     if problems is not None:
         if _holds_case(text[start:j]):
@@ -1008,9 +1038,10 @@ def cut_substitutions(text, subs, problems, depth=0):
             out.append(" ; ")
             i += 1
             continue
-        # An escaped or continued blank joins the # to the word before it: no comment.
-        if (c == "#" and quote is None
-                and (i == 0 or text[i - 1] in " \t\n;&|(" and text[i - 2:i - 1] != "\\")):
+        # After an escaped or continued blank the # may join the word before it, so that one
+        # is read both as a comment and as text (READINGS).
+        if (c == "#" and quote is None and (i == 0 or text[i - 1] in " \t\n;&|(")
+                and not (text[i - 2:i - 1] == "\\" and READINGS.other())):
             j = text.find("\n", i)
             i = n if j < 0 else j
             continue
@@ -2741,6 +2772,22 @@ SUSPECT = re.compile(r"\b(git|gh|rm|find|eval|xargs|bash|sh|zsh|python[0-9.]*|no
 
 
 def decide(command, cwd):
+    """Judge every reading of the command and return the strictest: one that refuses, else one
+    that asks."""
+    global READINGS
+    READINGS = _Readings()
+    worst, count = _judge(command, cwd), 1
+    while not worst.refuses() and READINGS.advance():
+        if count == MAX_READINGS:
+            worst.unsure(TOO_MANY_READINGS_REASON)
+            break
+        res, count = _judge(command, cwd), count + 1
+        if res.refuses() or (res.ask and not worst.ask):
+            worst = res
+    return worst
+
+
+def _judge(command, cwd):
     res = Result()
     res.command = command
     try:
