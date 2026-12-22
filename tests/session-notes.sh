@@ -539,18 +539,29 @@ run_agy "$(agy_start "" "$(ws "$wb")")"
 check "agy cwd a repository without handoffs: silent, not another repository's" \
   test "${we_silent:-n}:$(agy_has b-task.md && echo y)" = "y:y"
 
-# Trying two paths must not double the git time: with a git that takes 1 s a
-# call (inside the per-call limit), the seven calls would all finish and print a
-# listing after 7 s; the shared 6 s budget stops them first.
+# Trying two paths must not double the git time: the seven calls take 7 s, and the
+# shared 6 s budget cuts off the seventh. The hook's clock and the time git takes
+# are faked, so load cannot move the result: each call takes 1 s of that clock
+# (inside the per-call limit), and one given less than that is cut off.
 open_a="$root/agy-open"; mkdir -p "$open_a"; git -C "$open_a" init -q
-mkdir -p "$root/shim-agy"
-printf '#!/bin/sh\nsleep 1 >/dev/null 2>&1\nexec "%s" "$@"\n' "$real_git" >"$root/shim-agy/git"
-chmod +x "$root/shim-agy/git"
-now() { python3 -c 'import time; print(time.time())'; }
-t0=$(now)
-out=$(PATH="$root/shim-agy:$PATH" python3 -I "$hook" --agy <<<"$(agy_start "$open_a" "$(ws "$wb")")" 2>/dev/null); rc=$?
-spent=$(python3 -c 'import sys; print(float(sys.argv[2]) - float(sys.argv[1]))' "$t0" "$(now)")
-in_budget() { no_out && python3 -c 'import sys; sys.exit(not 4 < float(sys.argv[1]) < 9)' "$spent"; }
+cat >"$root/clock.py" <<'PYEOF'
+import runpy, subprocess, sys, time
+hook, log = sys.argv[1], sys.argv[2]
+now, real_run = [0.0], subprocess.run
+def run(*args, timeout=None, **kwargs):
+    cut = timeout is not None and timeout < 1
+    now[0] += timeout if cut else 1
+    with open(log, "a") as f:
+        f.write("cut " if cut else "ran ")
+    if cut:
+        raise subprocess.TimeoutExpired(args[0], timeout)
+    return real_run(*args, **kwargs)
+time.monotonic, subprocess.run = lambda: now[0], run
+sys.argv = [hook, "--agy"]
+runpy.run_path(hook, run_name="__main__")
+PYEOF
+out=$(python3 -I "$root/clock.py" "$hook" "$root/clock-calls" <<<"$(agy_start "$open_a" "$(ws "$wb")")" 2>/dev/null); rc=$?
+in_budget() { no_out && test "$(cat "$root/clock-calls")" = "ran ran ran ran ran ran cut "; }
 check "agy slow git over both paths: ends within the git budget" in_budget
 
 # Names and the directory path come from the repository: they are shown as data,
@@ -1009,6 +1020,24 @@ if [ -s "$root/cut-pid" ]; then kill "$(cat "$root/cut-pid")" 2>/dev/null; fi
 run "$(cat "$root/k7.json")"
 check "usage: a run cut off before it spoke leaves the warning for the next one" \
   test "$cut" = 0 -a ! -s "$root/k7.out" -a "$(spoke && echo y)" = y
+# The same for a cut inside the context hint, which is computed after the usage hint: the
+# run dies as it opens the transcript, so no timing is involved.
+cat >"$root/cut.py" <<'PYEOF'
+import builtins, os, runpy, sys
+hook, transcript, real_open = sys.argv[1], sys.argv[2], builtins.open
+def cut(file, *args, **kwargs):
+    if file == transcript:
+        os._exit(9)
+    return real_open(file, *args, **kwargs)
+builtins.open = cut
+sys.argv = [hook]
+runpy.run_path(hook, run_name="__main__")
+PYEOF
+uf 95 $R5; prompt k8 >"$root/k8.json"
+"$py" -I "$root/cut.py" "$hook" "$tpath" <"$root/k8.json" >"$root/k8.out" 2>/dev/null; cut=$?
+run "$(cat "$root/k8.json")"
+check "usage: a run cut off inside the context hint leaves the warning for the next one" \
+  test "$cut" = 9 -a ! -s "$root/k8.out" -a "$(ctx_has 'Stop at the next safe point now' && echo y)" = y
 rm -f "$CLAUDE_USAGE_CACHE_FILE"
 
 if [ "$fails" = 0 ]; then echo "all passed"; else echo "$fails failure(s)"; exit 1; fi
