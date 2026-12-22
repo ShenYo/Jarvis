@@ -457,6 +457,10 @@ TOO_MANY_READINGS_REASON = (
     "too many << or # in places where they may or may not start a heredoc or a comment, so the "
     "guard cannot try every reading; split the command up")
 
+DOUBT_REASON = (
+    "a << or # here may or may not start a heredoc or a comment, and if it does not: %s. If it is "
+    "a heredoc, put it in a command of its own")
+
 OUT_OF_TIME_REASON = (
     "the command has << or # that can be read two ways, and the guard ran out of time before "
     "reading it every way; split the command up")
@@ -505,9 +509,10 @@ PLAIN_REDIRECT = re.compile(r"<<<|<<-?[ \t]*(['\"]?)[A-Za-z_][A-Za-z0-9_]*\1(?![
 class _Plain:
     """Says whether a `<<` is certainly a heredoc: everything before it (heredoc bodies left
     out) is made of plain forms. It lists what it accepts: ordinary words and operators,
-    '...', "..." without a backtick, balanced (...) and $(...), $name, a plain ${...}, the [ of a
-    test, a comment on a line of its own and a heredoc with a plain word. Anything else leaves this `<<` and every later
-    one in doubt."""
+    '...', "..." without a backtick, a balanced $(...), an empty (), $name, a plain ${...}, the
+    [ of a test, a comment on a line of its own and a heredoc with a plain word. Anything else
+    leaves this `<<` and every later one in doubt. A ( of its own is not on the list: it may open
+    a subshell, but also a regex, a glob, an array value or a subscript, where `<<` is text."""
 
     def __init__(self):
         self.open = []      # the " ' ( # still open
@@ -549,8 +554,6 @@ class _Plain:
                 if m:
                     return m.end() - i
                 self.doubt = True
-            elif after == "$":
-                return 2  # a $$'...' with a backslash is refused where it is read
             elif after in ("(", "[") or after in ("'", '"') and top != '"':
                 self.doubt = True  # $((, $$', $[, $'...' and $"..."
         elif top == '"':
@@ -568,14 +571,14 @@ class _Plain:
             if m:
                 return m.end() - i
             self.doubt = True
-        elif c == "\\" or (c == "(" and after == "("):
+        elif c == "(" and after == ")":
+            return 2
+        elif c in "\\(":
             self.doubt = True
-        elif c in "'\"(":
-            # a( is the ( of an array value: no << in it is certain, since [ 1<<n ]= there
-            # is a subscript.
-            self.open.append("a(" if c == "(" and t[i - 1:i] == "=" else c)
+        elif c in "'\"":
+            self.open.append(c)
         elif c == ")":
-            if top in ("(", "a("):
+            if top == "(":
                 self.open.pop()
             else:
                 self.doubt = True
@@ -588,8 +591,16 @@ class _Plain:
 
 
 ARITH_SKIPPED_REASON = (
-    "a ((...)) or $[...] holds a single quote, a # after a blank or a (, or a bracket in double "
-    "quotes: the guard cannot tell what zsh runs there; move the value into a variable first")
+    "a ((...)) or $[...] holds a single quote, a # after a blank or a (, a bracket in double "
+    "quotes, or a ${...} with a quote, backslash, brace or bracket: the guard cannot tell what zsh "
+    "runs there; move the value into a variable first")
+
+# The ${...} the arithmetic reader steps over, by the bracket it counts. The shells disagree on
+# whether a bracket in there counts, so any other ${...} is refused.
+ARITH_EXPANSION = {
+    "(": re.compile(r"\$\{[^{}()'\"`\\]*\}"),
+    "[": re.compile(r"\$\{[^{}()\[\]'\"`\\]*\}"),
+}
 
 
 def _next_char(text, i):
@@ -602,7 +613,8 @@ def _next_char(text, i):
 def _scan_arithmetic(text, i, depth, left, right):
     """Read arithmetic from `i` until its own `left`/`right` brackets balance. Returns where
     that is and whether it holds text the guard would skip or could end elsewhere: a single
-    quote, a comment, or a bracket inside double quotes. Nested substitutions read as usual."""
+    quote, a comment, a bracket inside double quotes or a ${...} that is not simple. Nested
+    substitutions read as usual."""
     n, last = len(text), left
     while i < n and depth:
         ch, i = _next_char(text, i)
@@ -616,6 +628,12 @@ def _scan_arithmetic(text, i, depth, left, right):
             continue
         if ch == "$" and text[i + 1:i + 2] == "(" and text[i + 2:i + 3] != "(":
             i, last = _scan_paren_sub(text, i + 2)[1], ")"
+            continue
+        if ch == "$" and text[i + 1:i + 2] == "{":
+            m = ARITH_EXPANSION[left].match(text, i)
+            if not m:
+                return i, True
+            i, last = m.end(), "}"
             continue
         if ch == '"':
             end = i + 1
@@ -645,8 +663,9 @@ def _arithmetic_at(text, i):
 
 def cut_heredocs(text):
     """Replace each heredoc with a placeholder word; return text and bodies. Where a `<<` is
-    certainly a heredoc it is read as one; anywhere else, if a later line exists for it to hide,
-    it is read both as a heredoc and as ordinary text (READINGS)."""
+    certainly a heredoc it is read as one; anywhere else it is read both as a heredoc and as
+    ordinary text (READINGS). On the last line it can hide nothing, unless its word runs on:
+    the placeholder ends the word, so the # of `<<n#` would then start a comment."""
     lines = text.split("\n")
     out, bodies = [], []
     seen = _Plain()
@@ -659,7 +678,8 @@ def cut_heredocs(text):
         for m in re.finditer(r"(?<!<)" + HEREDOC.pattern, line):
             seen.feed(line[fed:m.start()])
             fed = m.start()
-            if i < last and not seen.redirects() and READINGS.other():
+            certain = PLAIN_REDIRECT.match(line, m.start()) and (i >= last or seen.redirects())
+            if not certain and READINGS.other():
                 continue
             pending.append((m.group(1) == "-", m.group(3)))
             pieces.append(line[kept:m.start()])
@@ -2867,6 +2887,11 @@ def decide(command, cwd):
             worst.unsure(TOO_MANY_READINGS_REASON if count == MAX_READINGS else OUT_OF_TIME_REASON)
             break
         res, count = _judge(command, cwd), count + 1
+        if res.deny:
+            # The command may be fine in the other reading: say what to change, not that it is
+            # prohibited.
+            why, res.deny, res.unreadable = "; ".join(res.deny), [], []
+            res.unsure(DOUBT_REASON % why)
         if res.refuses() or (res.ask and not worst.ask):
             worst = res
     return worst
