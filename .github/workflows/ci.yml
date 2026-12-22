@@ -13,6 +13,13 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request cancels the run it replaces, so that run stops
+# holding a runner (an account may run only 5 macOS jobs at once). A run on
+# main is grouped by its commit, so every merged commit keeps its own result.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
 jobs:
   tests:
     strategy:
