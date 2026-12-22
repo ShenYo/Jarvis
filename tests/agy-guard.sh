@@ -322,6 +322,11 @@ probe_cmd deny $'cat <<\\EOF\n\'\nEOF\ngit push --force origin feat\n\''
 probe_cmd deny $'echo $(cat <<EOF)\ngit push --force origin feat\nEOF'
 probe_cmd deny $'cat <<EOF\n$(git push --force origin feat)\nEOF'
 probe_cmd allow $'cat <<\'EOF\'\n$(git push --force origin feat)\nEOF'
+probe_cmd deny $'cat <<EOF\n$(cat <<X\n1) a\nX\ngit push --force origin feat\n)\nEOF'
+probe_cmd deny $'cat <<EOF\n`echo \\"; git push --force origin feat; echo \\"`\nEOF'
+probe_cmd deny '((env <<n: git push --force origin feat))'
+probe_cmd deny $'echo \\<<<\\EOF\n\'\nEOF\ngit push --force origin feat\n: \''
+probe_cmd deny 'python3 -c '\''import os; os.system("<< n: git push --force origin feat")'\'''
 probe_cmd deny "git reset --hard HEAD~1"
 probe_cmd deny "rm -rf /tmp/something"
 probe_cmd deny "git branch -d old"

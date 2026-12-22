@@ -679,11 +679,57 @@ HEREDOC_EARLY_END_REASON = (
 HEREDOC_JOINED_END_REASON = (
     "a backslash-newline in an unquoted heredoc joins two lines into its terminator; quote the "
     "word (<<'EOF') or remove the backslash")
+BODY_SUB_HEREDOC_REASON = (
+    "a substitution in an unquoted heredoc holds a <<, so the guard cannot tell where the "
+    "substitution ends; quote the word (<<'EOF'), or run it before the heredoc and use a variable")
+BODY_BACKTICK_REASON = (
+    "an unquoted heredoc holds \\\" after a backtick, where the shells keep the backslash; use "
+    "$(...), or quote the word (<<'EOF')")
 
 
-# A string in a script is read as shell though it may be code, where << is a shift.
+# A string in a script is read as shell though it may be code, where << is a shift. It is read
+# as written and again with each such << and its word taken out, as a shell would run it.
 CODE_STRING = False
-CODE_SHIFT = re.compile(r"<<[ \t=0-9]")
+CODE_SHIFT = re.compile(r"<<(?=[ \t=0-9])[ \t]*[^ \t\n;&|<>()]*")
+# The word a shell would take for a heredoc where the guard takes << for a shift.
+SHIFT_WORD = re.compile(r"<<-?[ \t]*([^ \t\n;&|<>()]*)")
+# In $[...] or ((...)) a << is a shift only where its right operand is a ( or ends the
+# arithmetic: a shell that reads a heredoc there instead (dash) then finds no words to run.
+SHIFT_OPERAND = re.compile(
+    r"<<=?[ \t]*(?:(\()|(?:\$\{[A-Za-z0-9_]+\}|\$?[A-Za-z0-9_]+)[ \t]*)")
+# In a substitution of an unquoted body: the arithmetic and here-strings whose << opens nothing.
+ARITH_SPAN = re.compile(r"\$\(\([A-Za-z0-9_$ \t+\-*/%<>=!&|^~,?:]*\)\)")
+HERE_STRING = re.compile(r"(?<![^ \t\n])<<<(?!<)")
+# A plain subscript, allowed in the arithmetic of an unquoted body.
+PLAIN_SUBSCRIPT = re.compile(r"(?<=[A-Za-z0-9_])\[[0-9]+\]")
+
+
+def _ends_arithmetic(text, i, closers):
+    m = SHIFT_OPERAND.match(text, i)
+    return bool(m and (m.group(1) or (m.end() < len(text) and text[m.end()] in closers)))
+
+
+def _shift_hides_nothing(word, lines):
+    """Whether a shell that reads `<<word` as a heredoc could skip nothing the guard reads: the
+    word is bare, and no line could end its body."""
+    return not re.search(r"['\"\\`]", word) and (not word or word not in lines)
+
+
+def _body_sub_opens(sub_text):
+    rest = ARITH_SPAN.sub(" ", sub_text.replace("\\\n", ""))
+    return "<<" in HERE_STRING.sub(" ", rest)
+
+
+def _body_backtick_quote(body):
+    """Whether an unquoted body holds \\" after a backtick: the shells keep that backslash,
+    and the reading of the substitution drops it."""
+    seen = False
+    for m in re.finditer(r"\\.|`", body, re.S):
+        if m.group() == "`":
+            seen = True
+        elif seen and m.group() == '\\"':
+            return True
+    return False
 # All that can start something in a heredoc body; the rest is skipped.
 BODY_STOP = re.compile(r"[$`\\]")
 
@@ -721,19 +767,24 @@ def cut_heredocs(text, expanded, problems):
         out.append("".join(pieces) + line[kept:])
         i += 1
         for strip_tabs, word, quoted, inside in pending:
-            body, joined = [], ""
+            body, joined, continued = [], "", False
             while i < len(lines):
                 raw = lines[i]
                 i += 1
                 if (raw.lstrip("\t") if strip_tabs else raw) == word:
+                    if continued:  # an unquoted body: the shell reads on, this is no terminator
+                        problems.append(HEREDOC_JOINED_END_REASON)
                     break
                 body.append(raw)
                 if inside and ")" in raw and raw.lstrip(" \t").startswith(word):
                     problems.append(HEREDOC_EARLY_END_REASON)
                 if not quoted:
-                    if joined and (joined + raw).replace("\t" if strip_tabs else "", "") == word:
+                    text_so_far = joined + (raw.replace("\t", "") if strip_tabs else raw)
+                    if continued and text_so_far == word:
                         problems.append(HEREDOC_JOINED_END_REASON)
-                    joined = (joined + raw)[:-1] if raw.endswith("\\") else ""
+                    continued = (len(raw) - len(raw.rstrip("\\"))) % 2 == 1
+                    # Longer than the word, it can no longer be the word.
+                    joined = text_so_far[:-1][:len(word) + 1] if continued else ""
             bodies.append("\n".join(body))
             if not quoted:
                 expanded.append(bodies[-1])
@@ -910,13 +961,13 @@ def _continued_opener(text, i):
     j = i + 1
     while text.startswith("\\\n", j):
         j += 2
-    openers = ("(", "{", "'", '"') if text[i] == "$" else ("(",)
+    openers = ("(", "{", "'", '"') if text[i] == "$" else ("(", "<") if text[i] == "<" else ("(",)
     return text[j:j + 1] in openers
 
 
 CONTINUED_OPENER_REASON = (
-    "a backslash-newline between $ and ( { ' \", or between < > = and (, lets zsh join the lines into a "
-    "substitution or expansion the guard does not see; write it on one line")
+    "a backslash-newline between $ and ( { ' \", between < > = and (, or between < and <, lets the "
+    "shell join the lines into something the guard does not see; write it on one line")
 
 
 SAFE_PARAM_RE = re.compile(
@@ -1088,6 +1139,8 @@ def cut_substitutions(text, subs, problems, depth=0, in_body=False):
     i, n = 0, len(text)
     quote = '"' if in_body else None
     arithmetic_end = 0  # an opener before this is inside arithmetic already read
+    closers = ""  # what may follow a shift in the arithmetic being read
+    lines = None
     while i < n:
         c = text[i]
         if in_body and c not in "$`\\":
@@ -1109,17 +1162,28 @@ def cut_substitutions(text, subs, problems, depth=0, in_body=False):
             continue
         if _continued_opener(text, i):
             problems.append(CONTINUED_OPENER_REASON)
-        if (c == "<" and quote is None and i >= arithmetic_end and text.startswith("<<", i)
-                and text[i - 1:i] != "<"  # the second < of a <<<
-                and not PLAIN_REDIRECT.match(text, i)
-                and not (CODE_STRING and CODE_SHIFT.match(text, i))):
-            problems.append(HEREDOC_WORD_REASON)
+        if c == "<" and quote is None and text.startswith("<<", i):
+            after_lt = text[i - 1:i] == "<"  # an escaped <, or one too many
+            if text.startswith("<<<", i):  # a here-string, read where it stands
+                out.append("<<")
+                i += 2
+                continue
+            shift = False
+            if not PLAIN_REDIRECT.match(text, i):
+                if (CODE_STRING and CODE_SHIFT.match(text, i)) or (
+                        i < arithmetic_end and _ends_arithmetic(text, i, closers)):
+                    if lines is None:
+                        lines = {line.lstrip("\t") for line in text.split("\n")}
+                    shift = _shift_hides_nothing(SHIFT_WORD.match(text, i).group(1), lines)
+            if after_lt or not (shift or PLAIN_REDIRECT.match(text, i)):
+                problems.append(HEREDOC_WORD_REASON)
         if quote is None and i >= arithmetic_end:
             found = _arithmetic_at(text, i + text.startswith("$$[", i))
             if found:
                 arithmetic_end = found[0]
                 if found[1]:
                     problems.append(ARITH_SKIPPED_REASON)
+                closers = ");" if c == "(" else "]"
         if text.startswith("$$", i):
             if quote is None and _pid_quote_hides(text, i):
                 problems.append(PID_QUOTE_REASON)
@@ -1160,6 +1224,8 @@ def cut_substitutions(text, subs, problems, depth=0, in_body=False):
         if text.startswith("$((", i):
             sub_text, k = _scan_paren_sub(text, i + 2, problems)
             plain, nested, balanced = _read_arithmetic(sub_text)
+            if in_body and not plain:
+                plain = _read_arithmetic(PLAIN_SUBSCRIPT.sub("", sub_text))[0]
             if balanced or not plain:
                 # $((...)) is arithmetic: only a substitution inside it runs anything. Plain
                 # but unbalanced text is a $( ( ...) ) and is read as commands below.
@@ -1419,7 +1485,12 @@ def analyze_text(text, ctx, res, depth=0, bodies=None):
     in_bodies = []
     for body in expanded:  # its substitutions run whatever reads the body
         cut_substitutions(body, in_bodies, problems, in_body=True)
-    subs.extend(dict.fromkeys(in_bodies))  # each once: a body may repeat one thousands of times
+        if _body_backtick_quote(body):
+            problems.append(BODY_BACKTICK_REASON)
+    in_bodies = list(dict.fromkeys(in_bodies))  # each once: a body may repeat one thousands of times
+    if any(map(_body_sub_opens, in_bodies)):
+        problems.append(BODY_SUB_HEREDOC_REASON)
+    subs.extend(in_bodies)
     for why in problems:
         res.unsure(why)
     # A quoted or escaped ]] would end the test early for the guard but not for zsh.
@@ -1880,9 +1951,11 @@ def analyze_code(code, ctx, res, depth):
         if re.search(r"\b(git|gh|rm|find)\b", s):
             outer, CODE_STRING = CODE_STRING, True
             try:
-                analyze_text(s, ctx, res, depth + 1)
-            except ValueError:
-                pass
+                for reading in dict.fromkeys((s, CODE_SHIFT.sub(" ", s))):
+                    try:
+                        analyze_text(reading, ctx, res, depth + 1)
+                    except ValueError:
+                        pass
             finally:
                 CODE_STRING = outer
 

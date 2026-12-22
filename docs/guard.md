@@ -189,14 +189,26 @@ prohibited. When it cannot parse the command at all, it refuses it if it names
   starts with a letter or `_`, bare or wholly in quotes, followed by a blank, a
   newline or one of `; & | < > ( )`. Every other word is refused (`<<n:`,
   `<<\EOF`, `<<'E F'`, `<<E"O"F`, `<<1`), since the guard cannot tell where the
-  heredoc ends: write `<<EOF` or `<<'EOF'`. In a string of a script, which may be
-  code, `<<` followed by a blank, `=` or a digit is taken for a shift. A heredoc in a substitution needs its
+  heredoc ends: write `<<EOF` or `<<'EOF'`. A `<<<` is a here-string where it
+  stands, not when it follows an escaped `<`. In `((…))` and `$[…]`, which not
+  every shell has, a `<<` is taken for a shift only where its right operand is a
+  `(` or ends the arithmetic (`(( x <<= 2 ))`, `(( x = 1 << (n - 1) ))`,
+  `$[1<<2]`), so `((1<<n-1))` and `((a << 8 | b))` are refused: add parentheses
+  or use `$((…))`. In a string of a script, which may be code, a `<<` followed
+  by a blank, `=` or a digit is taken for a shift unless its word is quoted or
+  escaped or a line of the string equals it, and the string is judged again
+  with that `<<` and its word taken out. A heredoc in a substitution needs its
   closing `)` on a line after the terminator: `$(cat <<EOF)` on one line is
   refused, as is a heredoc in backticks, and a body line there that starts with
-  the word and holds a `)`, which bash takes for the end. In an unquoted heredoc
-  the shell runs `$(…)` and backticks, so the guard judges them as commands, and
-  refuses a backslash-newline that joins two lines into the terminator. To keep a
-  body as text, quote the word (`<<'EOF'`).
+  the word and holds a `)`, which bash takes for the end.
+  In an unquoted heredoc the shell runs `$(…)` and backticks, so the guard
+  judges them as commands. It refuses there a `<<` inside such a substitution
+  (a `<<<` or a shift in `$((…))` without parentheses aside) and a `\"` after a
+  backtick. It also refuses a terminator that a backslash-newline joins to the
+  line before it, or makes out of two lines. To keep a body as text, quote the
+  word (`<<'EOF'`). Some text that is no heredoc is refused with these: a YAML
+  merge key `<<: *git` in a string of a script, a `case` or a quoted `<<` in a
+  body's `$(…)`.
   A command name holding a brace expansion (`rm{,} -rf x`, `r{m,} x`) is
   refused: write the command out. In an array value (`files=(src/{a,b}.ts)`)
   braces are ordinary.
