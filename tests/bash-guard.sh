@@ -2323,6 +2323,48 @@ probe allow 'echo $(( 1111111111111111111111111111111111111111 ))'
 # a long body that does not match costs one pass, not a hang
 probe deny "echo \$(( $(printf '1%.0s' $(seq 1 5000))# ))"
 
+# round 3: the ) of a case pattern ends a substitution early for the guard (B9)
+probe deny 'echo $((1+$(case a in a) : & rm -rf ~/x & esac)))'
+probe deny 'echo $((1+$(case a in a) : & git push --force origin main & esac)))'
+probe deny 'x=$((1+$(case a in a) : & rm -rf ~/x & esac)))'
+probe deny 'echo "$((1+$(case a in a) : & rm -rf ~/x & esac)))"'
+probe deny 'echo $(case a in a) rm -rf ~/x;; esac)'
+probe deny 'echo "$(case a in a) rm -rf ~/x;; esac)"'
+probe deny 'cat <(case a in a) rm -rf ~/x;; esac)'
+probe deny 'tee >(case a in a) rm -rf ~/x;; esac)'
+probe deny 'cat =(case a in a) rm -rf ~/x;; esac)'
+probe deny 'echo "${x:-$(case a in a) rm -rf ~/x;; esac)}"'
+probe deny 'echo "$(echo "$(case a in a) rm -rf ~/x;; esac)")"'
+probe deny 'echo "$(case a { a) rm -rf ~/x;; })"'
+probe deny $'echo "$(ca\\\nse a in a) rm -rf ~/x;; esac)"'
+probe deny $'echo "$(case a i\\\nn a) rm -rf ~/x;; esac)"'
+probe deny $'echo "$(case a\nin a) rm -rf ~/x;; esac)"'
+probe deny 'echo "$(true;case a in a) rm -rf ~/x;; esac)"'
+probe deny 'echo "$({case a in a) rm -rf ~/x;; esac})"'
+probe deny 'echo "$(echo `case a in a) rm -rf ~/x;; esac`)"'
+probe deny $'echo "$(case a # )\\nin a) rm -rf ~/x;; esac)"'
+# balanced parentheses read as arithmetic, and the case rule still applies
+probe deny 'echo $((case a in (a) : & rm -rf ~/x & esac))'
+# the balanced form is refused too
+probe deny 'x=$(case a in (a) echo hi;; esac)'
+probe allow 'echo $(grep case notes.txt)'
+probe allow 'echo "$(git log --grep "use case")"'
+probe allow 'echo $(basename "$case")'
+probe allow 'echo $(grep -i --ignore-case foo in.txt)'
+probe allow 'echo $(cat test-case in.txt)'
+probe allow 'echo $(ls case.txt in.txt)'
+probe allow 'case $1 in a) echo "$(date)";; esac'
+probe allow $'git commit -m "$(cat <<\'EOF\'\nin case a in b) breaks\nEOF\n)"'
+reason_is "a case in a substitution is refused as unreadable" '*cannot be sure what zsh will run*' 'echo "$(case a in a) rm -rf ~/x;; esac)"'
+reason_is "a case in a substitution says to run it outside" '*run the case outside*' 'echo "$(case a in a) rm -rf ~/x;; esac)"'
+
+# process substitution characters in an arithmetic body (C8); =( is ordinary there
+probe deny 'echo $(( 1 <(rm -rf ~/x) ))'
+probe deny 'echo $(( 1 >(rm -rf ~/x) ))'
+probe deny 'echo "${y#$(( 1 <(rm -rf ~/x) ))}"'
+probe allow 'echo $(( n=(a+b) ))'
+probe allow 'echo $(( a < (b+1) ))'
+
 echo "-- the same rules in Codex mode"
 hook_args="--codex"
 probe deny 'echo $((rm -rf ~/x; echo ]))'
@@ -2339,6 +2381,10 @@ probe deny 'echo $((echo ${x%(} & case a in a) rm -rf ~/x & esac))'
 probe deny "echo \$((##')); rm -rf ~/x; echo \$((##'))"
 probe deny "echo \$(( '\$(rm -rf ~/x)' \${x%)} ))"
 probe deny "echo \$(( '\$(rm -rf ~/x)' ))"
+probe deny 'echo $((1+$(case a in a) : & rm -rf ~/x & esac)))'
+probe deny 'echo $((1+$(case a in a) : & git push --force origin main & esac)))'
+probe deny 'echo $(case a in a) rm -rf ~/x;; esac)'
+probe deny 'echo "$(case a in a) rm -rf ~/x;; esac)"'
 probe allow 'echo $(( total + ${n:-0} ))'
 hook_args=""
 
@@ -2392,6 +2438,10 @@ probe_agy deny 'echo $((echo ${x%(} & case a in a) rm -rf ~/x & esac))'
 probe_agy deny "echo \$((##')); rm -rf ~/x; echo \$((##'))"
 probe_agy deny "echo \$(( '\$(rm -rf ~/x)' \${x%)} ))"
 probe_agy deny "echo \$(( '\$(rm -rf ~/x)' ))"
+probe_agy deny 'echo $((1+$(case a in a) : & rm -rf ~/x & esac)))'
+probe_agy deny 'echo $((1+$(case a in a) : & git push --force origin main & esac)))'
+probe_agy deny 'echo $(case a in a) rm -rf ~/x;; esac)'
+probe_agy deny 'echo "$(case a in a) rm -rf ~/x;; esac)"'
 probe_agy allow 'echo $(( total + ${n:-0} ))'
 # --require-identity stays OFF for agy even when JARVIS_REQUIRE_AGENT_IDENTITY=1 or ~/.claude/agent-identity.require.json is set (Antigravity IDE shares hooks.json).
 JARVIS_REQUIRE_AGENT_IDENTITY=1 probe_agy allow "git push origin feat/x" "$feat"

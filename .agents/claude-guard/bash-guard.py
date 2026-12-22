@@ -503,9 +503,28 @@ def _scan_backtick(text, start, in_dquote):
     return "".join(out), n
 
 
-def _scan_paren_sub(text, start):
+# The word `case` where a shell can read the keyword; CASE_BODY_RE is the `in`, or the `{`
+# zsh also takes, that makes it a command, or a `#`: a `)` in a comment before the `in`
+# would end the text first.
+CASE_WORD_RE = re.compile(r"(?:^|(?<=[ \t\n;&|(){}`!]))case(?=[ \t\n;&|()<>]|$)")
+CASE_BODY_RE = re.compile(r"(?<![A-Za-z0-9_])in(?![A-Za-z0-9_])|[{#]")
+CASE_IN_SUBST_REASON = (
+    "a $(...), <(...), >(...) or =(...) holds a case command: the ) of a case pattern ends "
+    "it early for the guard, which cannot tell where zsh ends it; run the case outside the "
+    "substitution and use a variable it sets")
+
+
+def _holds_case(sub_text):
+    joined = sub_text.replace("\\\n", "")
+    word = CASE_WORD_RE.search(joined)
+    return bool(word and CASE_BODY_RE.search(joined, word.end()))
+
+
+def _scan_paren_sub(text, start, problems=None):
     """Scan a balanced $(...), <(...) or >(...) starting at `start` (right
-    after the two-char opener); return (inner_text, next_index)."""
+    after the two-char opener); return (inner_text, next_index). The end is
+    found by counting parentheses, so text holding a `case` command adds a
+    reason to `problems`."""
     depth, j, q, n = 1, start, None, len(text)
     while j < n and depth:
         ch = text[j]
@@ -523,6 +542,8 @@ def _scan_paren_sub(text, start):
         elif ch == ")":
             depth -= 1
         j += 1
+    if problems is not None and _holds_case(text[start:j]):
+        problems.append(CASE_IN_SUBST_REASON)
     return text[start:j - 1], j
 
 
@@ -530,7 +551,8 @@ def _scan_paren_sub(text, start):
 # ${name}, a ${name:-N} default with a plain decimal N, blanks, arithmetic operators, commas
 # and parentheses. The shells disagree on how other text ends or reads (quotes, # ; [ ], a
 # ${x%(}), so the list says what is accepted, and a feature not on it is refused. Each branch
-# starts differently, so a long body that does not match costs one pass.
+# starts differently, so a long body that does not match costs one pass. `<(` and `>(` are
+# listed characters that open a process substitution elsewhere, so they are refused apart.
 ARITH_PLAIN_RE = re.compile(
     r"(?:"
     r"[A-Za-z0-9_ \t+\-*/%<>=!&|^~,?:()]"
@@ -539,8 +561,8 @@ ARITH_PLAIN_RE = re.compile(
     r")*")
 ARITH_UNREADABLE_REASON = (
     "a $((...)) holds something other than plain arithmetic (names, numbers, $name, ${name}, "
-    "${name:-N}, operators and parentheses), so the guard cannot tell whether zsh runs it as "
-    "arithmetic or as commands; move the value into a variable first")
+    "${name:-N}, operators and parentheses, with no <( or >( ), so the guard cannot tell "
+    "whether zsh runs it as arithmetic or as commands; move the value into a variable first")
 
 
 def _read_arithmetic(sub_text):
@@ -563,7 +585,8 @@ def _read_arithmetic(sub_text):
         nested.append(body[i:end])
         i = last = end
     rest.append(body[last:])
-    plain = all(ARITH_PLAIN_RE.fullmatch(part) for part in rest)
+    plain = all(ARITH_PLAIN_RE.fullmatch(part) and "<(" not in part and ">(" not in part
+                for part in rest)
     depth = 0
     for ch in "".join(rest):
         depth += (ch == "(") - (ch == ")")
@@ -688,7 +711,7 @@ def scan_param_expansion(text, start, outer_quote, subs, problems, slash_op=Fals
                 and not _read_arithmetic(_scan_paren_sub(text, j + 2)[0])[0]):
             problems.append(ARITH_UNREADABLE_REASON)
         if text.startswith("$(", j):
-            sub_text, j = _scan_paren_sub(text, j + 2)
+            sub_text, j = _scan_paren_sub(text, j + 2, problems)
             if "/" in sub_text and may_split():
                 problems.append(SLASH_IN_SUBST)
             subs.append(sub_text)
@@ -793,7 +816,7 @@ def cut_substitutions(text, subs, problems, depth=0):
             out.append(rep)
             continue
         if text.startswith("$((", i):
-            sub_text, k = _scan_paren_sub(text, i + 2)
+            sub_text, k = _scan_paren_sub(text, i + 2, problems)
             plain, nested, balanced = _read_arithmetic(sub_text)
             if balanced or not plain:
                 # $((...)) is arithmetic: only a substitution inside it runs anything. Plain
@@ -811,7 +834,7 @@ def cut_substitutions(text, subs, problems, depth=0):
         opener = text[i:i + 2]
         if opener == "$(" or (quote is None and (opener in ("<(", ">(") or (
                 opener == "=(" and (i == 0 or text[i - 1] in " \t\n;&|(<>{")))):
-            sub_text, i = _scan_paren_sub(text, i + 2)
+            sub_text, i = _scan_paren_sub(text, i + 2, problems)
             subs.append(sub_text)
             out.append("__SUBST__" + (SPLIT if quote is None else ""))
             continue

@@ -131,20 +131,29 @@ prohibited. When it cannot parse the command at all, it refuses it if it names
   outside its nested `$(…)` and backtick substitutions is on this list: names
   and numbers (`0x1f` too), `$name`, `${name}`, a default with a plain decimal
   number (`${n:-0}`, `${n-0}`, `${n:=0}`, `${n=0}`), spaces and tabs, the
-  arithmetic operators, `,`, `?`, `:` and parentheses. Anything else is refused
-  as unreadable, whether or not the parentheses balance: the shells disagree on
-  where such text ends and on whether it runs (`echo $((rm -rf ~/x; echo ]))`
-  runs the `rm` in zsh), so move the value into a variable first. That refuses
-  quotes, `#`, `;`, `[ ]`, newlines, floating-point numbers, `16#ff`, `$1`,
-  `$#`, `$?`, array and length forms (`n=${#a[@]}; echo $(( i + n ))`) and any
-  other `${…}`, such as `${n:-x}` or `${n:+1}`. It also refuses a `$((…); (…))`
-  command substitution holding such text; write it as `$( (…); (…) )`, with a
-  space. A body of listed text whose parentheses do not balance
-  (`$((true) | (rm -rf ~/x))`, which zsh runs) is read as commands. `$((…))` nested more than six deep is refused, like
-  every other nesting. A `$`, `<`, `>` or `=` followed by a backslash-newline
-  and then `(` is refused too, as is a `$` followed so by `{` or a quote
-  (`$\<newline>(echo rm)` is `$(echo rm)` once zsh joins the lines): write it
-  on one line. Also
+  arithmetic operators, `,`, `?`, `:` and parentheses. The same list applies
+  to a `$((…))` inside `${…}`. Anything else is refused as unreadable, whether
+  or not the parentheses balance: the shells disagree on where such text ends
+  and on whether it runs (`echo $((rm -rf ~/x; echo ]))` runs the `rm` in
+  zsh), so move the value into a variable first. That refuses quotes, `#`,
+  `;`, `[ ]`, newlines, floating-point numbers, `16#ff`, `$1`, `$#`, `$?`,
+  array and length forms (`n=${#a[@]}; echo $(( i + n ))`), any other `${…}`,
+  such as `${n:-x}` or `${n:+1}`, and `<(` or `>(` (write `a < (b)` with the
+  space). It also refuses a `$((…); (…))` command substitution holding such
+  text; write it as `$( (…); (…) )`, with a space. A body of listed text whose
+  parentheses do not balance (`$((true) | (rm -rf ~/x))`, which zsh runs) is
+  read as commands. `$((…))` nested more than six deep is refused, like every
+  other nesting.
+  A substitution (`$(…)`, `<(…)`, `>(…)`, `=(…)`) that holds a `case` command
+  is refused as unreadable: the guard finds where a substitution ends by
+  counting parentheses, and the `)` of a case pattern ends it early, so what
+  follows (`echo "$(case a in a) rm -rf ~/x;; esac)"`) would be hidden. The
+  word `case` followed later by `in`, `{` or `#` counts, also inside quotes or
+  with balanced `(a)` patterns. Run the `case` outside the substitution and use a
+  variable it sets: `case $1 in a) d=x;; esac; echo "$(ls "$d")"`.
+  A `$`, `<`, `>` or `=` followed by a backslash-newline and then `(` is
+  refused too, as is a `$` followed so by `{` or a quote (`$\<newline>(echo rm)`
+  is `$(echo rm)` once zsh joins the lines): write it on one line. Also
   refused, since a `(…)` group and its words are read as commands: an array
   assignment such as `files=( $(ls) )`, `(( $(date +%s) > n ))`, and
   `eval "$(brew shellenv)"`. More forms that are refused, each with a way to
