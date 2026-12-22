@@ -447,22 +447,148 @@ class Ctx:
 HEREDOC = re.compile(r"<<(-?)[ \t]*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2")
 
 
+class _Position:
+    """Reads a command far enough to say where a `<<` stands, fed everything but heredoc
+    bodies. Frames are the open " ' $' # ( ` ${ [ and the arithmetic (( and $[. A quote or
+    comment inside arithmetic marks its frame: zsh runs a substitution in it, and the guard
+    would skip that as quoted text."""
+
+    def __init__(self):
+        self.tail = ""        # the last two characters fed, for the look-behind
+        self.skip = 0         # characters of the next feed that a backslash escapes
+        self.open = []        # [kind, holds a quote or a comment]
+        self.lost = False     # a quote whose meaning the shells disagree on
+        self.hidden = False   # an arithmetic frame closed with its mark
+
+    def redirects(self):
+        """Whether a `<<` here can only be a redirection: in no quote, comment, arithmetic,
+        ${...} or [...]."""
+        kinds = [frame[0] for frame in self.open]
+        return (not self.lost and not self.skip and all(k in ("(", "`", '"') for k in kinds)
+                and kinds[-1:] != ['"'])
+
+    def skips_in_arithmetic(self):
+        return self.hidden or any(frame[1] for frame in self.open)
+
+    def _mark(self):
+        for frame in reversed(self.open):
+            if frame[0] in ("(", "`"):
+                return
+            if frame[0] in ("((", "$["):
+                frame[1] = True
+                return
+
+    def _close(self):
+        self.hidden = self.open.pop()[1] or self.hidden
+
+    def feed(self, more):
+        t = self.tail + more
+        i, n = len(self.tail) + self.skip, len(t)
+        while i < n:
+            c, two = t[i], t[i:i + 2]
+            top = self.open[-1][0] if self.open else None
+            step = 1
+            if top == "#":
+                if c == "\n":
+                    self.open.pop()
+                    continue
+            elif top == "'":
+                if c == "'":
+                    self.open.pop()
+            elif c == "\\":
+                step = 2
+            elif top == "$'":
+                if c == "'":
+                    self.open.pop()
+            elif two == "$$":
+                step = 2
+            elif c == "`":
+                if top == "`":
+                    self.open.pop()
+                else:
+                    self.open.append(["`", False])
+            elif two == "${":
+                self.open.append(["${", False])
+                step = 2
+            elif two == "$[":
+                self.open.append(["$[", False])
+                step = 2
+            elif t.startswith("$((", i):
+                self.open.append(["((", False])
+                step = 3
+            elif two == "$(":
+                self.open.append(["(", False])
+                step = 2
+            elif c == '"':
+                if top == '"':
+                    self.open.pop()
+                else:
+                    self.open.append(['"', False])
+            elif top == '"':
+                pass
+            elif c == "'" or two == "$'":
+                self._mark()
+                if top == "${" and any(frame[0] == '"' for frame in self.open):
+                    self.lost = True
+                step = 2 if two == "$'" else 1
+                self.open.append(["$'" if two == "$'" else "'", False])
+            elif c == "#" and (i == 0 or t[i - 1] in " \t\n;&|("):
+                if top in ("((", "$[", "a(", "${", "["):
+                    self._mark()
+                elif i == 0 or t[i - 2:i - 1] != "\\":
+                    self.open.append(["#", False])
+            elif two == "((":
+                self.open.append(["((", False])
+                step = 2
+            elif c == "(":
+                self.open.append(["a(" if top in ("((", "a(") else "(", False])
+            elif c == ")":
+                if two == "))" and top == "((":
+                    self._close()
+                    step = 2
+                elif top == "((":
+                    self.open[-1][0] = "("  # ((cmd) ): two subshells, not arithmetic
+                elif top in ("(", "a("):
+                    self.open.pop()
+            elif c == "[":
+                self.open.append(["[", False])
+            elif c == "]" and top in ("[", "$["):
+                self._close()
+            elif c == "}" and top == "${":
+                self.open.pop()
+            i += step
+        self.skip = max(i - n, 0)
+        self.tail = t[-2:]
+
+
+ARITH_SKIPPED_REASON = (
+    "a ((...)) or $[...] holds a single quote or a # after a blank: neither hides anything "
+    "from zsh there, so the guard cannot tell what runs; move the value into a variable first")
+
+
 def cut_heredocs(text):
-    """Replace each heredoc with a placeholder word; return text and bodies."""
+    """Replace each heredoc with a placeholder word; return the text, the bodies and whether
+    arithmetic holds text the guard would skip. A `<<` is a heredoc only where it can be
+    nothing but a redirection; anywhere else the lines after it are read as commands."""
     lines = text.split("\n")
     out, bodies = [], []
+    seen = _Position()
     i = 0
     while i < len(lines):
         line = lines[i]
-        pending = []
-
-        def mark(m):
-            pending.append((m.group(1) == "-", m.group(3)))
-            return " __HEREDOC_%d__ " % (len(bodies) + len(pending) - 1)
-
+        pending, pieces, fed, kept = [], [], 0, 0
         # A `<<<` here-string is not a heredoc.
-        line = re.sub(r"(?<!<)" + HEREDOC.pattern, mark, line)
-        out.append(line)
+        for m in re.finditer(r"(?<!<)" + HEREDOC.pattern, line):
+            seen.feed(line[fed:m.start()])
+            fed = m.start()
+            if not seen.redirects():
+                continue
+            pending.append((m.group(1) == "-", m.group(3)))
+            pieces.append(line[kept:m.start()])
+            pieces.append(" __HEREDOC_%d__ " % (len(bodies) + len(pending) - 1))
+            kept = m.end()
+        seen.feed(line[fed:] + "\n")
+        out.append("".join(pieces) + line[kept:])
         i += 1
         for strip_tabs, word in pending:
             body = []
@@ -473,7 +599,7 @@ def cut_heredocs(text):
                     break
                 body.append(lines[i - 1])
             bodies.append("\n".join(body))
-    return "\n".join(out), bodies
+    return "\n".join(out), bodies, seen.skips_in_arithmetic()
 
 
 def _scan_backtick(text, start, in_dquote):
@@ -520,30 +646,65 @@ def _holds_case(sub_text):
     return bool(word and CASE_BODY_RE.search(joined, word.end()))
 
 
+# Where a shell may read `#` as a comment, erring towards more places; `${#x}` and `$#` are
+# none. A `{#` that starts a group is refused by the rule for a `{` joined to a word.
+COMMENT_START = re.compile(r"(?:^|(?<=[ \t\n;&|()<>`}]))#")
+COMMENT_IN_SUBST_REASON = (
+    "a comment inside a $(...), <(...), >(...) or =(...) holds a quote, a backslash, a "
+    "backtick or a parenthesis, which can move where the substitution ends; write the comment "
+    "without them, or above the command")
+ANSI_QUOTE_IN_SUBST_REASON = (
+    "a $'...' inside a $(...), <(...), >(...) or =(...) holds \\', which can move where the "
+    "substitution ends; use double quotes, or set a variable outside the substitution")
+
+
 def _scan_paren_sub(text, start, problems=None):
     """Scan a balanced $(...), <(...) or >(...) starting at `start` (right
     after the two-char opener); return (inner_text, next_index). The end is
-    found by counting parentheses, so text holding a `case` command adds a
-    reason to `problems`."""
+    found by counting parentheses, so text that could make a shell end it
+    elsewhere (a `case` command, a comment or a $'...' holding characters that
+    count) adds a reason to `problems`."""
     depth, j, q, n = 1, start, None, len(text)
+    quoted_at = []  # the depths of the $( opened inside double quotes
+    odd = []
     while j < n and depth:
         ch = text[j]
-        if q:
+        if q == "'":
             if ch == q:
                 q = None
-            elif ch == "\\" and q == '"':
-                j += 1
-        elif ch in "'\"":
-            q = ch
         elif ch == "\\":
             j += 1
+        elif text.startswith("$$", j):
+            j += 1
+        elif q == '"':
+            if ch == q:
+                q = None
+            elif text.startswith("$(", j):
+                quoted_at.append(depth)
+                depth, q, j = depth + 1, None, j + 1
+        elif text.startswith("$'", j):
+            end = text.find("'", j + 2)
+            head = text[j + 2:end] if end >= 0 else ""
+            if (len(head) - len(head.rstrip("\\"))) % 2:
+                odd.append(ANSI_QUOTE_IN_SUBST_REASON)
+        elif ch in "'\"":
+            q = ch
+        elif ch == "#" and COMMENT_START.match(text, j):
+            rest = text[j:].split("\n", 1)[0]
+            if any(c in rest for c in "'\"\\`()"):
+                odd.append(COMMENT_IN_SUBST_REASON)
         elif ch == "(":
             depth += 1
         elif ch == ")":
             depth -= 1
+            if quoted_at and quoted_at[-1] == depth:
+                quoted_at.pop()
+                q = '"'
         j += 1
-    if problems is not None and _holds_case(text[start:j]):
-        problems.append(CASE_IN_SUBST_REASON)
+    if problems is not None:
+        if _holds_case(text[start:j]):
+            problems.append(CASE_IN_SUBST_REASON)
+        problems.extend(odd)
     return text[start:j - 1], j
 
 
@@ -847,7 +1008,9 @@ def cut_substitutions(text, subs, problems, depth=0):
             out.append(" ; ")
             i += 1
             continue
-        if c == "#" and quote is None and (i == 0 or text[i - 1] in " \t\n;&|("):
+        # An escaped or continued blank joins the # to the word before it: no comment.
+        if (c == "#" and quote is None
+                and (i == 0 or text[i - 1] in " \t\n;&|(" and text[i - 2:i - 1] != "\\")):
             j = text.find("\n", i)
             i = n if j < 0 else j
             continue
@@ -993,7 +1156,9 @@ def analyze_text(text, ctx, res, depth=0, bodies=None):
         return
     if depth:
         text = split_substs(text)
-    text, own = cut_heredocs(text)
+    text, own, skipped = cut_heredocs(text)
+    if skipped:
+        res.unsure(ARITH_SKIPPED_REASON)
     bodies = (bodies or []) + []
     base = len(bodies)
     if own:
@@ -1239,6 +1404,9 @@ def unwrap(argv, res, seen=None):
     return argv
 
 
+BRACE_EXPANSION = re.compile(r"\{.*(?:,|\.\.).*\}", re.S)
+
+
 def analyze_argv(argv, ctx, res, depth, bodies, piped=(), forked=False):
     wrappers = []
     while argv and (argv[0] in KEYWORDS or argv[0] in ("repeat", "coproc", "[[")):
@@ -1294,6 +1462,10 @@ def analyze_argv(argv, ctx, res, depth, bodies, piped=(), forked=False):
         res.unsure("a { directly followed by a word starts a brace group in zsh (`{rm -rf x}` "
                    "runs rm), which the guard does not read; write `{ cmd; }` with a space "
                    "and a `;`")
+        return
+    if BRACE_EXPANSION.search(re.sub(r"\$\{[^{}]*\}", "$", argv[0])):
+        res.unsure("the command name holds a brace expansion (rm{,} runs rm), so the guard "
+                   "cannot tell what runs; write the command out")
         return
     args = argv[1:]
 

@@ -151,6 +151,25 @@ prohibited. When it cannot parse the command at all, it refuses it if it names
   word `case` followed later by `in`, `{` or `#` counts, also inside quotes or
   with balanced `(a)` patterns. Run the `case` outside the substitution and use a
   variable it sets: `case $1 in a) d=x;; esac; echo "$(ls "$d")"`.
+  Other text that moves where a substitution ends is refused the same way. A
+  comment inside it may not hold a quote, a backslash, a backtick or a
+  parenthesis (`# don't`, `# step (2)`): write the comment without them, or above
+  the command. A `$'…'` inside it may not hold `\'`: use double quotes, or set
+  a variable outside the substitution. A `#` after a blank, `;`, `&`, `|`, `(`,
+  `)`, `<`, `>`, a backtick or `}` counts as a comment here, also where a shell
+  would not read one.
+  A `((…))` or `$[…]` that holds a single quote, or a `#` after a blank or `(`,
+  is refused too: neither hides anything from zsh there, so `(( '$(cmd)' ))`
+  runs `cmd`. Move the value into a variable first. Two nested subshells written
+  `((cmd) )` are read as subshells; write `( (cmd) )` when in doubt.
+  A `<<word` starts a heredoc only where it can be nothing but a redirection.
+  Inside quotes, a comment, `((…))`, `$((…))`, `$[…]`, `${…}` or `[…]`, and
+  after a backslash, the lines that follow are read as commands (`echo
+  $((1<<n))` hides nothing). After a quote inside a `${…}` in double quotes, on
+  which the shells disagree, every later heredoc is read that way, so its body
+  is judged as commands.
+  A command name holding a brace expansion (`rm{,} -rf x`, `r{m,} x`) is
+  refused: write the command out.
   A `$`, `<`, `>` or `=` followed by a backslash-newline and then `(` is
   refused too, as is a `$` followed so by `{` or a quote (`$\<newline>(echo rm)`
   is `$(echo rm)` once zsh joins the lines): write it on one line. Also

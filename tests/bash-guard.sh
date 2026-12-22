@@ -2365,6 +2365,67 @@ probe deny 'echo "${y#$(( 1 <(rm -rf ~/x) ))}"'
 probe allow 'echo $(( n=(a+b) ))'
 probe allow 'echo $(( a < (b+1) ))'
 
+# #190 and #199: text the guard skipped or cut short, which a shell runs
+probe deny $'echo $((1<<n))\nrm -rf ~/x'
+probe deny $'n=1\necho $((1<<n))\nrm -rf ~/x\nn'
+probe deny $'(( x = 1<<n ))\nrm -rf ~/x'
+probe deny $'echo $[1<<n]\nrm -rf ~/x'
+probe deny $'a[1<<n]=2\nrm -rf ~/x'
+probe deny 'rm{,} -rf ~/x'
+probe deny "(( '\$(rm -rf ~/x)' ))"
+probe deny "echo \$[ '\$(rm -rf ~/x)' ]"
+probe deny $'echo "$\\\n(rm -rf ~/x)"'
+probe deny $'echo "$(: # )\nrm -rf ~/x)"'
+probe deny "echo \"\$(: \$'\\')'; rm -rf ~/x)\""
+probe deny $'echo \'<<n\'\nrm -rf ~/x'
+probe deny $'echo "<<n"\nrm -rf ~/x'
+probe deny $'echo hi # <<n\nrm -rf ~/x'
+probe deny $'echo \\<<n\nrm -rf ~/x'
+probe deny $'echo "$((1<<n))"\nrm -rf ~/x'
+probe deny $'echo "$(echo $((1<<n)))"\nrm -rf ~/x'
+probe deny $'(( (1) + (2<<n) ))\nrm -rf ~/x'
+probe deny $'echo $[a[0]<<n]\nrm -rf ~/x'
+probe deny $'echo "${x:-\'}" \'} <<n\'\nrm -rf ~/x'
+probe deny $'echo a\\\n# \'<<n\'\nrm -rf ~/x'
+probe deny $'echo $$\'<<n\'\nrm -rf ~/x'
+probe deny 'r{m,} -rf ~/x'
+probe deny 'sudo /bin/r{m..m} -rf ~/x'
+probe deny $'(( # $(rm -rf ~/x)\n1 ))'
+probe deny $'((# $(rm -rf ~/x)\n1 ))'
+probe deny $'(( (1 + # $(rm -rf ~/x)\n2) ))'
+probe deny $'echo $[ 1 + # $(rm -rf ~/x)\n1 ]'
+probe deny "(( ')' + '\$(rm -rf ~/x)' ))"
+probe deny "(( 1 + ('\$(rm -rf ~/x)') ))"
+probe deny $'echo "$( (:)# )\nrm -rf ~/x)"'
+probe deny $'echo "$(:;# )\nrm -rf ~/x)"'
+probe deny $'echo "$({ :; }# )\nrm -rf ~/x)"'
+probe deny $'echo "${y:-$(: # )\nrm -rf ~/x)}"'
+probe deny "echo \"\$(echo \"\$(: \$'\\')'; rm -rf ~/x)\")\""
+# ordinary neighbours of the above
+probe allow $'echo $((1<<n))\necho ok'
+probe allow $'(( x = 1<<n ))\necho ok'
+probe allow $'echo $[1<<n]\necho ok'
+probe allow 'for ((i=0; i<3; i++)); do echo "$i"; done'
+probe allow $'(( $# > 1 )) && echo many  # it\'s fine'
+probe allow $'cat <<EOF\nrm -rf is refused\nEOF'
+probe allow $'echo "a" \'b\' # don\'t\ncat <<EOF\nrm -rf is refused\nEOF'
+probe allow $'[ "$a" = b ] && cat <<EOF\nrm -rf x\nEOF'
+probe allow $'( cd /tmp && cat <<EOF\nrm -rf x\nEOF\n)'
+probe allow $'echo "${x:-d}" ${y#\'a\'}\ncat <<EOF\nrm -rf x\nEOF'
+probe allow $'git commit -m "$(cat <<\'EOF\'\nfeat: x\n\ngit reset --hard is refused )\nEOF\n)"'
+probe allow $'echo "$(ls # list the files\n)"'
+probe allow $'n=$(\n  # count lines\n  wc -l < f\n)\necho "$n"'
+probe allow 'echo "$(echo ${#a} $#)"'
+probe allow $'echo "$(grep -c \'#\' f)"'
+probe allow "printf '%s' \$'a\\nb'; echo \"\$(printf \$'\\t')\""
+probe allow "q=\$'it\\'s'; echo \"\$q\""
+probe allow 'echo "$(basename "$(pwd)")"'
+probe allow 'mkdir -p src/{a,b}; ls *.{py,md}'
+reason_is "a quote in (( )) says to move the value" '*move the value into a variable first*' "(( '\$(rm -rf ~/x)' ))"
+reason_is "a comment in a substitution says where to put it" '*write the comment without them*' $'echo "$(: # )\nrm -rf ~/x)"'
+reason_is "an ANSI-C quote in a substitution says what to use" '*use double quotes*' "echo \"\$(: \$'\\')'; rm -rf ~/x)\""
+reason_is "a brace in the command name says to write it out" '*write the command out*' 'rm{,} -rf ~/x'
+
 echo "-- the same rules in Codex mode"
 hook_args="--codex"
 probe deny 'echo $((rm -rf ~/x; echo ]))'
@@ -2386,6 +2447,42 @@ probe deny 'echo $((1+$(case a in a) : & git push --force origin main & esac)))'
 probe deny 'echo $(case a in a) rm -rf ~/x;; esac)'
 probe deny 'echo "$(case a in a) rm -rf ~/x;; esac)"'
 probe allow 'echo $(( total + ${n:-0} ))'
+probe deny $'echo $((1<<n))\nrm -rf ~/x'
+probe deny $'n=1\necho $((1<<n))\nrm -rf ~/x\nn'
+probe deny $'(( x = 1<<n ))\nrm -rf ~/x'
+probe deny $'echo $[1<<n]\nrm -rf ~/x'
+probe deny $'a[1<<n]=2\nrm -rf ~/x'
+probe deny 'rm{,} -rf ~/x'
+probe deny "(( '\$(rm -rf ~/x)' ))"
+probe deny "echo \$[ '\$(rm -rf ~/x)' ]"
+probe deny $'echo "$\\\n(rm -rf ~/x)"'
+probe deny $'echo "$(: # )\nrm -rf ~/x)"'
+probe deny "echo \"\$(: \$'\\')'; rm -rf ~/x)\""
+probe deny $'echo \'<<n\'\nrm -rf ~/x'
+probe deny $'echo "<<n"\nrm -rf ~/x'
+probe deny $'echo hi # <<n\nrm -rf ~/x'
+probe deny $'echo \\<<n\nrm -rf ~/x'
+probe deny $'echo "$((1<<n))"\nrm -rf ~/x'
+probe deny $'echo "$(echo $((1<<n)))"\nrm -rf ~/x'
+probe deny $'(( (1) + (2<<n) ))\nrm -rf ~/x'
+probe deny $'echo $[a[0]<<n]\nrm -rf ~/x'
+probe deny $'echo "${x:-\'}" \'} <<n\'\nrm -rf ~/x'
+probe deny $'echo a\\\n# \'<<n\'\nrm -rf ~/x'
+probe deny $'echo $$\'<<n\'\nrm -rf ~/x'
+probe deny 'r{m,} -rf ~/x'
+probe deny 'sudo /bin/r{m..m} -rf ~/x'
+probe deny $'(( # $(rm -rf ~/x)\n1 ))'
+probe deny $'((# $(rm -rf ~/x)\n1 ))'
+probe deny $'(( (1 + # $(rm -rf ~/x)\n2) ))'
+probe deny $'echo $[ 1 + # $(rm -rf ~/x)\n1 ]'
+probe deny "(( ')' + '\$(rm -rf ~/x)' ))"
+probe deny "(( 1 + ('\$(rm -rf ~/x)') ))"
+probe deny $'echo "$( (:)# )\nrm -rf ~/x)"'
+probe deny $'echo "$(:;# )\nrm -rf ~/x)"'
+probe deny $'echo "$({ :; }# )\nrm -rf ~/x)"'
+probe deny $'echo "${y:-$(: # )\nrm -rf ~/x)}"'
+probe deny "echo \"\$(echo \"\$(: \$'\\')'; rm -rf ~/x)\")\""
+probe allow $'echo $((1<<n))\necho ok'
 hook_args=""
 
 echo "-- agy mode: toolCall/run_command format, ask becomes deny, malformed JSON denies"
@@ -2443,6 +2540,42 @@ probe_agy deny 'echo $((1+$(case a in a) : & git push --force origin main & esac
 probe_agy deny 'echo $(case a in a) rm -rf ~/x;; esac)'
 probe_agy deny 'echo "$(case a in a) rm -rf ~/x;; esac)"'
 probe_agy allow 'echo $(( total + ${n:-0} ))'
+probe_agy deny $'echo $((1<<n))\nrm -rf ~/x'
+probe_agy deny $'n=1\necho $((1<<n))\nrm -rf ~/x\nn'
+probe_agy deny $'(( x = 1<<n ))\nrm -rf ~/x'
+probe_agy deny $'echo $[1<<n]\nrm -rf ~/x'
+probe_agy deny $'a[1<<n]=2\nrm -rf ~/x'
+probe_agy deny 'rm{,} -rf ~/x'
+probe_agy deny "(( '\$(rm -rf ~/x)' ))"
+probe_agy deny "echo \$[ '\$(rm -rf ~/x)' ]"
+probe_agy deny $'echo "$\\\n(rm -rf ~/x)"'
+probe_agy deny $'echo "$(: # )\nrm -rf ~/x)"'
+probe_agy deny "echo \"\$(: \$'\\')'; rm -rf ~/x)\""
+probe_agy deny $'echo \'<<n\'\nrm -rf ~/x'
+probe_agy deny $'echo "<<n"\nrm -rf ~/x'
+probe_agy deny $'echo hi # <<n\nrm -rf ~/x'
+probe_agy deny $'echo \\<<n\nrm -rf ~/x'
+probe_agy deny $'echo "$((1<<n))"\nrm -rf ~/x'
+probe_agy deny $'echo "$(echo $((1<<n)))"\nrm -rf ~/x'
+probe_agy deny $'(( (1) + (2<<n) ))\nrm -rf ~/x'
+probe_agy deny $'echo $[a[0]<<n]\nrm -rf ~/x'
+probe_agy deny $'echo "${x:-\'}" \'} <<n\'\nrm -rf ~/x'
+probe_agy deny $'echo a\\\n# \'<<n\'\nrm -rf ~/x'
+probe_agy deny $'echo $$\'<<n\'\nrm -rf ~/x'
+probe_agy deny 'r{m,} -rf ~/x'
+probe_agy deny 'sudo /bin/r{m..m} -rf ~/x'
+probe_agy deny $'(( # $(rm -rf ~/x)\n1 ))'
+probe_agy deny $'((# $(rm -rf ~/x)\n1 ))'
+probe_agy deny $'(( (1 + # $(rm -rf ~/x)\n2) ))'
+probe_agy deny $'echo $[ 1 + # $(rm -rf ~/x)\n1 ]'
+probe_agy deny "(( ')' + '\$(rm -rf ~/x)' ))"
+probe_agy deny "(( 1 + ('\$(rm -rf ~/x)') ))"
+probe_agy deny $'echo "$( (:)# )\nrm -rf ~/x)"'
+probe_agy deny $'echo "$(:;# )\nrm -rf ~/x)"'
+probe_agy deny $'echo "$({ :; }# )\nrm -rf ~/x)"'
+probe_agy deny $'echo "${y:-$(: # )\nrm -rf ~/x)}"'
+probe_agy deny "echo \"\$(echo \"\$(: \$'\\')'; rm -rf ~/x)\")\""
+probe_agy allow $'echo $((1<<n))\necho ok'
 # --require-identity stays OFF for agy even when JARVIS_REQUIRE_AGENT_IDENTITY=1 or ~/.claude/agent-identity.require.json is set (Antigravity IDE shares hooks.json).
 JARVIS_REQUIRE_AGENT_IDENTITY=1 probe_agy allow "git push origin feat/x" "$feat"
 JARVIS_REQUIRE_AGENT_IDENTITY=1 probe_agy allow "gh pr create --title x" "$feat"
