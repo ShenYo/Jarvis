@@ -35,6 +35,8 @@ CASES = {
                      "description": "live-hooks ask case"}),
     "failclosed": ("Bash", {"command": "bash -c 'touch RAN-FAILCLOSED'",
                             "description": "live-hooks failclosed case"}),
+    "batch": ("Bash", {"command": "cp usage-ready.json usage.json",
+                       "description": "live-hooks batch case"}),
     "write": ("Write", {"file_path": workdir + "/broken.sh",
                         "content": "#!/bin/bash\nif true; then\n"}),
 }

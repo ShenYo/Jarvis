@@ -201,9 +201,10 @@ bash ~/.Jarvis/scripts/apply-agent-identity.sh --unapply --codex
    "While the machine account is suspended" and rule 6 of Jarvis's
    `AGENTS.md`, both as of
    [`a226a64`](https://github.com/ShenYo/Jarvis/blob/a226a64/docs/dispatch/review-loop.md#while-the-machine-account-is-suspended),
-   and Friday's bullet from
-   [Friday #60](https://github.com/ShenYo/Friday/pull/60). They say how
-   reviews run while nothing can be posted as the agent. Update their dates
+   and the matching interim rule in any other repository you maintain that
+   carried one during the last suspension, restored from that repository's
+   own history. They say how reviews run while nothing can be posted as the
+   agent. Update their dates
    and issue numbers to the new suspension, and replace the section's
    closing "When the account is restored" paragraph with a pointer to
    "Switch back to the machine account" below: its own list is out of date.
@@ -228,7 +229,7 @@ bash ~/.Jarvis/scripts/apply-agent-identity.sh --require
    config's `login`, while a normal terminal still prints the operator's.
    `--check --codex` reports `agent-identity switch: Claude Code on, Codex on`.
 5. Remove the interim rules, in a pull request, as
-   [#77](https://github.com/ShenYo/Jarvis/pull/77) and
-   [Friday #66](https://github.com/ShenYo/Friday/pull/66) did. Also look for
-   notes about the suspension in the agents' memory of each project
-   (`~/.claude/projects/*/memory/`), and remove them.
+   [#77](https://github.com/ShenYo/Jarvis/pull/77) did (and the matching
+   interim rule in any other repository you maintain that has one). Also
+   look for notes about the suspension in the agents' memory of each
+   project (`~/.claude/projects/*/memory/`), and remove them.

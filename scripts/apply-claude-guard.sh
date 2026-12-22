@@ -96,7 +96,8 @@ result=$(jq -n \
   def lists: [["permissions","deny"], ["permissions","ask"],
               ["autoMode","hard_deny"], ["autoMode","soft_deny"],
               ["hooks","PreToolUse"], ["hooks","UserPromptSubmit"],
-              ["hooks","SessionStart"], ["hooks","PostToolUse"]];
+              ["hooks","SessionStart"], ["hooks","PostToolUse"],
+              ["hooks","PostToolBatch"]];
   def has_e($a; $e): ($a | index([$e])) != null;
   def owned_before($p):
     if ($prev | has("owned")) then ($prev.owned[$p | join(".")] // [])

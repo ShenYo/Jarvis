@@ -2,7 +2,7 @@
 
 > **中文摘要**：這份清單列出 Jarvis 裡只有 Codex 自己才能驗證或驗收的項目，給 Codex 在新的 session 裡讀取並逐項實測。每一項都寫了目的、步驟、預期結果和完成條件。
 >
-> 結果寫進 [`codex.md`](./codex.md)，並回頭更新這份清單的狀態，再開 PR，由 owner 以 ShenYo Approve。Friday 的項目在 Friday 自己的清單，見文末。
+> 結果寫進 [`codex.md`](./codex.md)，並回頭更新這份清單的狀態，再開 PR，由 owner 以 ShenYo Approve。
 
 You are Codex, on the owner's machine, in `~/.Jarvis`. Each item below is
 something only Codex can check, because it depends on how Codex itself loads,
@@ -147,9 +147,3 @@ Stop and report instead of working around anything the guard refuses.
 - **Status:** PASS for the fresh CLI run (2026-11-04, codex-cli 0.166.0): trust, identity, hook denial, normal read and normal write passed. The continuing-session probe separately failed to receive a hook refusal and reached `gh`; its cause remains unknown. Fresh CLI stderr confirms a PreToolUse denial before tool execution. Normal-write identity passed on [PR #65](https://github.com/ShenYo/Jarvis/pull/65). See [verification](./codex.md#verification-20261104-2324-codex-cli-01660).
 
 See the dated results in [`codex.md`](./codex.md#verification-20261104-2324-codex-cli-01660).
-
-## Friday
-
-Friday's own Codex items, about the shared guard's hooks in consumer projects,
-are in Friday's list:
-[`ShenYo/Friday: docs/codex-pending-action-items.md`](https://github.com/ShenYo/Friday/blob/main/docs/codex-pending-action-items.md).

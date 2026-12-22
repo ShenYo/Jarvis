@@ -44,12 +44,12 @@ Jarvis 處理四個相關情境：
 | Layer | Owns | Does not own |
 | --- | --- | --- |
 | **Jarvis** | 這台機器的 canonical 個人 Skills、bridge script，以及個人 Skill 的 provenance；以 `~/.claude/CLAUDE.md`、`~/.codex/AGENTS.md` 與 `~/.gemini/config/AGENTS.md` 連結的個人指示；複製進 `~/.claude/settings.json` 的 [Claude Code guard](./docs/guard.md#claude-code-guard) | 某個專案的 `.agents/`、專案政策，或其他任何個人設定 |
-| **Friday** | 一份經審查、consumer 可以 pin 並採用的共享 baseline | 這台機器的個人目錄，或某個 consumer 的衝突處理 |
-| **Consumer project** | 它自己的 `.agents/` seed、overlays、整合、測試，以及已記錄的 Friday provenance | Jarvis 的個人 Skills，或 Friday 的 vendor payload |
+| **Shared baseline** | 一份經審查、consumer 可以 pin 並採用的共享基線 | 這台機器的個人目錄，或某個 consumer 的衝突處理 |
+| **Consumer project** | 它自己的 `.agents/` seed、overlays、整合、測試，以及已記錄的基線 provenance | Jarvis 的個人 Skills，或共享基線的 vendor payload |
 
 Consumer 專案必須在一台完全沒有個人層的機器上 build、測試並通過 CI —— CI
 runner 或別人的筆電上沒有這個 repository 的副本。因此專案所需的一切，屬於該專案
-本身或它所採用的 Friday 基線，不屬於這裡。Jarvis 可以協助 agent 在專案上工作，
+本身或它所採用的共享基線，不屬於這裡。Jarvis 可以協助 agent 在專案上工作，
 但絕不能成為專案隱性的依賴。[TDD](./.agents/skills/tdd/) 或
 [Wayfinder](./.agents/skills/wayfinder/) 這類個人輔助工具可以幫忙，但專案必需的成果
 要放在該專案自己的文件、測試或自動化裡，缺少某個輔助工具也不能擋住它。
@@ -98,7 +98,8 @@ runner 或別人的筆電上沒有這個 repository 的副本。因此專案所�
   [Agent identity](./docs/agent-identity.md)。
 - **Session notes。** 壓縮之前，
   [`session-notes`](./.agents/skills/session-notes/SKILL.md) Skill 會把 session 的工作狀態
-  存進每個 session 一個的檔案，兩個 Claude Code hook 則告訴 agent 什麼時候更新、什麼時候讀回來；
+  存進每個 session 一個的檔案，Claude Code hook 則告訴 agent 什麼時候更新、什麼時候讀回來
+  （用量額度快用完時也會提醒，需要 status line 寫出用量檔）；
   session 開始或 resume 時，同一個 hook 會列出該 repository 進行中與被標記的 task handoff；
   agy 的新 session（resume 不會）也會拿到同一份清單
   （[Session notes](./docs/session-notes.md)）。
@@ -114,10 +115,10 @@ runner 或別人的筆電上沒有這個 repository 的副本。因此專案所�
 
 ## 目前盤點
 
-這個 checkout 有 34 個 canonical `SKILL.md` 檔案、34 個 Claude bridge links、34 個
-Codex bridge links，以及 32 筆 lock entries。除了在這裡撰寫的 `session-notes` 與 `ship-pr`，每個
+這個 checkout 有 35 個 canonical `SKILL.md` 檔案、35 個 Claude bridge links、35 個
+Codex bridge links，以及 32 筆 lock entries。除了在這裡撰寫的 `session-notes`、`ship-pr` 與 `pick-up`，每個
 canonical Skill 都是 CLI-managed，而且全部可由 Claude Code 與 Codex 經由 bridge、由
-agy 原生讀取。下面最後一個指令只會印出這兩個。
+agy 原生讀取。下面最後一個指令只會印出這三個。
 
 `skills` CLI 會寫入 canonical 副本與 lock entry，但不會建立 bridge，因此它安裝的
 Skill 在 [`sync-personal-skills.sh`](./sync-personal-skills.sh) 執行之前，對 Claude

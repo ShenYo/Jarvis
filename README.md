@@ -49,13 +49,13 @@ Jarvis addresses four related scenarios:
 | Layer | Owns | Does not own |
 | --- | --- | --- |
 | **Jarvis** | This machine's canonical personal Skills, bridge script, and personal Skill provenance; the personal instructions linked as `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md` and `~/.gemini/config/AGENTS.md`; the [Claude Code guard](./docs/guard.md#claude-code-guard) it copies into `~/.claude/settings.json` | A project's `.agents/`, project policy, or any other personal setting |
-| **Friday** | A reviewed shared baseline that a consumer may pin and adopt | This machine's personal catalog or a consumer's conflict resolution |
-| **Consumer project** | Its `.agents/` seed, overlays, integrations, tests, and recorded Friday provenance | Jarvis's personal Skills or Friday's vendor payload |
+| **Shared baseline** | A reviewed baseline that a consumer may pin and adopt | This machine's personal catalog or a consumer's conflict resolution |
+| **Consumer project** | Its `.agents/` seed, overlays, integrations, tests, and recorded baseline provenance | Jarvis's personal Skills or a shared baseline's vendor payload |
 
 A consumer project must build, test, and pass CI on a machine that has no
 personal layer at all -- a CI runner or another person's laptop has no copy of
 this repository. So whatever a project requires belongs in that project or in
-the Friday baseline it adopted, never here. Jarvis can help an agent work on a
+a shared baseline it adopted, never here. Jarvis can help an agent work on a
 project; it must not become a hidden project dependency. Personal helpers such
 as [TDD](./.agents/skills/tdd/) or [Wayfinder](./.agents/skills/wayfinder/) may
 assist, but a project-required outcome lives in that project's own
@@ -118,8 +118,9 @@ In place:
   stays on the owner's identity. See [Agent identity](./docs/agent-identity.md).
 - **Session notes.** Before a compaction, the
   [`session-notes`](./.agents/skills/session-notes/SKILL.md) Skill saves the
-  session's working state to one file per session, and two Claude Code hooks
-  tell the agent when to update it and when to read it back; at startup or
+  session's working state to one file per session, and Claude Code hooks
+  tell the agent when to update it and when to read it back (and warn it when the
+  usage limit is close, if a status line writes the usage file); at startup or
   resume, the same hook lists the repository's active and flagged task handoffs,
   and a new agy session (not a resumed one) gets the same list
   ([Session notes](./docs/session-notes.md)).
@@ -135,11 +136,12 @@ are in [`docs/history.md`](./docs/history.md).
 
 ## Current inventory
 
-This checkout has 34 canonical `SKILL.md` files, 34 Claude bridge links, 34
+This checkout has 35 canonical `SKILL.md` files, 35 Claude bridge links, 35
 Codex bridge links, and 32 lock entries. Every canonical Skill but
-`session-notes` and `ship-pr`, which are written here, is CLI-managed, and all
-are reachable from Claude Code and Codex through the bridge, and from agy
-natively. The last command below prints those two and nothing else.
+`session-notes`, `ship-pr` and `pick-up`, which are written here, is
+CLI-managed, and all are reachable from Claude Code and Codex through the
+bridge, and from agy natively. The last command below prints those three and
+nothing else.
 
 The `skills` CLI writes the canonical copy and the lock entry but does not
 create the bridge, so a Skill it installs stays invisible to Claude Code and

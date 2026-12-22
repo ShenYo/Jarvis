@@ -35,6 +35,8 @@ cleanup() {
 trap cleanup EXIT
 for sig in HUP INT TERM; do trap "trap - $sig; kill -$sig \$\$" "$sig"; done
 root=$(mktemp -d "${TMPDIR:-/tmp}/claude-guard-test.XXXXXX") && [ -n "$root" ] || exit 1
+# The real usage file must never affect a result.
+export CLAUDE_USAGE_CACHE_FILE="$root/no-usage.json"
 echo "sandboxes: $root"
 
 fails=0
@@ -78,6 +80,7 @@ check "fresh: hook installed" cmp -s "$repo/.agents/claude-guard/bash-guard.py" 
 check "fresh: hook entry fails closed" q '.hooks.PreToolUse[-1].matcher == "Bash" and .hooks.PreToolUse[-1].hooks[0].onFailure == "block"'
 check "fresh: session-notes hook installed" cmp -s "$repo/.agents/claude-guard/session-notes.py" "$dir/hooks/jarvis-session-notes.py"
 check "fresh: session-notes hook runs on every prompt" q '.hooks.UserPromptSubmit[-1].hooks[0].command | contains("hooks/jarvis-session-notes.py")'
+check "fresh: session-notes hook runs after every tool batch" q '[.hooks.PostToolBatch[] | select((.matcher // "") == "" and (.hooks[0].command | contains("hooks/jarvis-session-notes.py")) and .hooks[0].timeout == 10)] | length == 1'
 check "fresh: session-notes hook runs after a compaction" q '[.hooks.SessionStart[] | select(.matcher == "compact" and (.hooks[0].command | contains("hooks/jarvis-session-notes.py")))] | length == 1'
 check "fresh: session-notes hook lists handoffs at startup and resume" q '[.hooks.SessionStart[] | select(.matcher == "startup|resume" and (.hooks[0].command | contains("hooks/jarvis-session-notes.py")) and .hooks[0].timeout == 10)] | length == 1'
 # A UserPromptSubmit hook that exits 2 refuses the prompt, so a missing hook
@@ -90,7 +93,7 @@ notes_groups() { # event -> "index<TAB>matcher" of each session-notes group
 }
 check "fresh: session-notes groups are UserPromptSubmit, SessionStart compact and startup|resume" test \
   "$( { notes_groups UserPromptSubmit; notes_groups SessionStart; } | cut -f2 | tr '\n' ,)" = ",compact,startup|resume,"
-for ev in UserPromptSubmit SessionStart; do
+for ev in UserPromptSubmit PostToolBatch SessionStart; do
   while IFS=$'\t' read -r i m; do
     cmd=$(jq -r --arg ev "$ev" --argjson i "$i" '.hooks[$ev][$i].hooks[0].command' "$s")
     out=$(echo '{}' | CLAUDE_CONFIG_DIR="$root/no-such-dir" bash -c "$cmd" 2>&1); rc=$?
@@ -120,6 +123,17 @@ for ev in UserPromptSubmit SessionStart; do
     check "installed $ev ${m:-(all)} command runs the hook" names_notes "$ev" "$want"
   done < <(notes_groups "$ev")
 done
+# PostToolBatch has no source or transcript: it speaks only for the usage hint,
+# so give it a usage file inside the sandbox (never the real one).
+mkdir -p "$dir/tmp"
+jq -nc --argjson r "$(( $(date +%s) + 3600 ))" '{five_hour:{utilization:96,resets_at:$r}}' >"$dir/usage.json"
+while IFS=$'\t' read -r i m; do
+  cmd=$(jq -r --argjson i "$i" '.hooks.PostToolBatch[$i].hooks[0].command' "$s")
+  event=$(jq -nc --arg c "$p" '{hook_event_name:"PostToolBatch",session_id:"s1",cwd:$c}')
+  out=$(echo "$event" | CLAUDE_CONFIG_DIR="$dir" CLAUDE_PROJECT_DIR="$p" CLAUDE_USAGE_CACHE_FILE="$dir/usage.json" TMPDIR="$dir/tmp" bash -c "$cmd" 2>/dev/null); rc=$?
+  check "installed PostToolBatch command exits 0" test "$rc" = 0
+  check "installed PostToolBatch command runs the hook" jq -e '.hookSpecificOutput.hookEventName == "PostToolBatch" and (.hookSpecificOutput.additionalContext | contains("usage limit"))' <<<"$out"
+done < <(notes_groups PostToolBatch)
 check "fresh: shell-syntax hook installed" cmp -s "$repo/.agents/claude-guard/shell-syntax.py" "$dir/hooks/jarvis-shell-syntax.py"
 check "fresh: shell-syntax hook runs after Edit and Write" q '.hooks.PostToolUse[-1].matcher == "Edit|Write" and .hooks.PostToolUse[-1].hooks[0].timeout == 10'
 # Exit 2 from a PostToolUse hook is shown to the agent as a problem, so a

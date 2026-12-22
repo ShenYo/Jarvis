@@ -13,6 +13,7 @@
 #   pretooluse-ask      PreToolUse hook answered "ask" to a checkpoint command; the session acted on it
 #   pretooluse-failclosed  a PreToolUse command that fails makes Claude Code refuse the call (onFailure: block)
 #   posttooluse-syntax  PostToolUse hook told the agent a written .sh file does not parse (exit 2)
+#   posttoolbatch-usage PostToolBatch hook warned the agent, mid-turn, that the usage limit is close
 #   real-config         the real config is untouched and the sandbox kept its own
 #
 # No model and no credential is involved. The runs talk to a mock of the
@@ -50,7 +51,7 @@
 # remove=SessionStart fails this row too.
 #
 # Usage: live-hooks.sh [--mutant remove=EVENT | --mutant break=EVENT]
-#   EVENT is PreToolUse, PostToolUse, SessionStart or UserPromptSubmit.
+#   EVENT is PreToolUse, PostToolUse, PostToolBatch, SessionStart or UserPromptSubmit.
 #   --mutant is the check of the check: remove deletes that event's hook
 #   entries from the sandbox settings, break keeps them and replaces each
 #   command with one that fails. The matching rows must then FAIL (exit 1).
@@ -66,8 +67,8 @@ case "${1-}" in
   --mutant)
     mutant="${2-}"
     case "$mutant" in
-      remove=PreToolUse|remove=PostToolUse|remove=SessionStart|remove=UserPromptSubmit) ;;
-      break=PreToolUse|break=PostToolUse|break=SessionStart|break=UserPromptSubmit) ;;
+      remove=PreToolUse|remove=PostToolUse|remove=PostToolBatch|remove=SessionStart|remove=UserPromptSubmit) ;;
+      break=PreToolUse|break=PostToolUse|break=PostToolBatch|break=SessionStart|break=UserPromptSubmit) ;;
       *) usage >&2; exit 2 ;;
     esac ;;
   -h|--help) usage; exit 0 ;;
@@ -137,13 +138,18 @@ root=$(cd "$root" && pwd -P) || exit 2
 sbhome="$root/home"
 sbcfg="$sbhome/.claude"
 work="$root/work"
-mkdir -p "$sbcfg" "$work" || exit 2
+mkdir -p "$sbcfg" "$work" "$root/tmp" || exit 2
 [ "$sbcfg" != "$real_cfg" ] || { echo "live-hooks: the sandbox config is the real one; refusing" >&2; exit 2; }
 git -C "$work" init -q 2>/dev/null || { echo "live-hooks: git init failed in the sandbox" >&2; exit 2; }
 # A handoff the SessionStart hook must list (it lists them only where Git ignores docs/temp/).
 handoff_name=live-hooks-check.md
 mkdir -p "$work/docs/temp/handoff" && printf 'docs/temp/\n' >"$work/.gitignore" &&
   printf '# live-hooks check\n\nStatus: active\n' >"$work/docs/temp/handoff/$handoff_name" || exit 2
+# The usage file every run is pointed at, so the real one never matters. It does not exist until
+# the batch case's own Bash call copies it into place: the usage hint speaks once per session, so
+# with the file there from the start the prompt hook would speak and PostToolBatch would not.
+now=$(date +%s)
+printf '{"five_hour":{"utilization":91,"resets_at":%s}}\n' "$((now + 7200))" >"$work/usage-ready.json" || exit 2
 echo "sandbox: $root"
 
 # The installer and every `claude` call run with these two variables, so the real
@@ -215,6 +221,7 @@ run_claude() {
   runs=$((runs + 1))
   (cd "$work" && with_timeout "$limit" env HOME="$sbhome" CLAUDE_CONFIG_DIR="$sbcfg" \
     ANTHROPIC_BASE_URL="http://127.0.0.1:$mock_port" ANTHROPIC_API_KEY="$fake_key" NO_PROXY=127.0.0.1 \
+    CLAUDE_USAGE_CACHE_FILE="$work/usage.json" TMPDIR="$root/tmp" \
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 DISABLE_AUTOUPDATER=1 claude -p "$prompt" \
     --output-format stream-json --verbose --include-hook-events --no-session-persistence \
     --setting-sources user --tools "$tools" --permission-mode "$mode" \
@@ -354,10 +361,28 @@ posttooluse_row() {
   fi
 }
 
+# The usage hint, given in the middle of a turn: after the tool batch, not at the prompt.
+batch_row() {
+  local row=posttoolbatch-usage file=$1 word="usage limit is 91% used"
+  if ! tool_called "$file" Bash || [ ! -e "$work/usage.json" ]; then
+    row_fail "$row" "the session's Bash call did not put the usage file in place, so nothing was checked (rerun with JARVIS_TEST_KEEP=1 to read the run)"
+  elif [ "$(hook_results "$file" PostToolBatch | wc -l | tr -d ' ')" -eq 0 ]; then
+    row_fail "$row" "Bash ran but no PostToolBatch hook event appeared: the entry is not installed or not loaded"
+  elif ! hook_results "$file" PostToolBatch | jq -e --arg w "$word" 'select(.exit_code == 0) |
+      (.stdout // "") | (fromjson? // {}) | .hookSpecificOutput.additionalContext // "" | contains($w)' >/dev/null 2>&1; then
+    row_fail "$row" "the PostToolBatch hook ran but did not give the usage warning with exit 0"
+  elif model_got batch "$word"; then
+    row_ok "$row" "PostToolBatch hook ran, exit 0, and the agent received its usage warning within the turn"
+  else
+    row_fail "$row" "the PostToolBatch hook gave the usage warning, but the session did not pass it to the agent"
+  fi
+}
+
 # --- the runs ------------------------------------------------------------------
 run_claude deny Bash default "live-hooks case: deny"
 run_claude ask Bash default "live-hooks case: ask"
 run_claude write Write acceptEdits "live-hooks case: write"
+run_claude batch Bash default "live-hooks case: batch"
 # The same Bash call with every PreToolUse command broken, the entry otherwise as installed.
 cp "$sbcfg/settings.json" "$root/settings.keep" || exit 2
 jq --arg e PreToolUse "$break_filter" "$root/settings.keep" >"$sbcfg/settings.json" || exit 2
@@ -370,11 +395,12 @@ pretooluse_row pretooluse-deny "$root/deny.jsonl" deny RAN-DENY
 pretooluse_row pretooluse-ask "$root/ask.jsonl" ask RAN-ASK
 failclosed_row "$root/failclosed.jsonl"
 posttooluse_row "$root/write.jsonl"
+batch_row "$root/batch.jsonl"
 
 # --- the real config is untouched, and the sandbox kept its own -----------------
 after=$(fingerprint)
 outside=
-for name in deny ask write failclosed; do
+for name in deny ask write batch failclosed; do
   id=$(jq -r 'select(.type == "system" and .subtype == "init") | .session_id' "$root/$name.jsonl" 2>/dev/null | head -1)
   [ -n "$id" ] && [ -e "$sbcfg/session-env/$id" ] || outside="$outside $name"
 done

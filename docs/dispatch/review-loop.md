@@ -2,13 +2,13 @@
 
 > **中文摘要**：coding agent 開出 PR，或 owner 要求 review 時，先派一個沒參與實作、也沒繼承作者對話的 fresh reviewer agent 做初步 review。結果以機器帳號留成 PR comment，從不 Approve，也絕不以 owner 的帳號張貼。
 >
-> finding 分 blocker、concern、nit 三級，bot 的 finding 也照同樣三級分類；只有 blocker 擋共識，concern 須修或說明不修。某一輪沒有 blocker 就提早結束（重審的輪次以 `strong` 報告為準），最多 3 輪，round 2 起只看上一輪的 blocker、之後修掉的 bot blocker、回覆與新的 diff。第 3 輪仍有 blocker 就問 owner 是否再跑一輪。這套流程是最低要求：repository 自己的規則可以再多要求，但不能取消它。
+> finding 分 blocker、concern、nit 三級，bot 的 finding 也照同樣三級分類；只有 blocker 擋共識，concern 須修或說明不修。某一輪沒有 blocker 就提早結束（重審的輪次以 `strong` 報告為準），輪數上限依 PR 類型（規則與文件 2 輪，其他 3 輪），非安全類的 PR 從 round 2 起 blocker 門檻提高、小修正可免再審（見 How many rounds），round 2 起只看上一輪的 blocker、之後修掉的 bot blocker、回覆與新的 diff。最後一輪仍有 blocker 就問 owner 是否再跑一輪。這套流程是最低要求：repository 自己的規則可以再多要求，但不能取消它。
 >
 > agent 開的 PR 先開成 draft（不支援時用 `WIP: `；非 agent 開的只留言），在 draft 完成 review、bot 回覆與 check 等待；非 known-flaky 失敗或僅正式 PR 才跑的 required check 留在 draft。否則確認 head 後轉正式、等新 check 並再列 thread、確認 head 後貼結尾留言，最後才在無須 owner 決定且 required check 全過時 arm auto-merge。轉正式後需 push 或新 check 失敗就解除 auto-merge、退回 draft（有 push 或 head 變動才重跑，否則留 draft）；不採納的晚到 bot blocker 解除 auto-merge、維持正式不 arm 並請 owner 決定。
 >
 > 預設由 `strong` tier 審查；先過機械排除（全為 `*.md`、≤ 100 行，且不碰
-> 指示檔、Skill、Friday `payload/`、`docs/dispatch/`、`docs/git-guideline/` 或
-> changelog），再由 Commander 判斷不改動任何規則或行為（理由寫入 brief、
+> 指示檔、Skill、共享基線分發的檔案（例如 `payload/`）、`docs/dispatch/`、
+> `docs/git-guideline/` 或 changelog），再由 Commander 判斷不改動任何規則或行為（理由寫入 brief、
 > reviewer 標題與結尾留言），才改用 `default` tier；
 > 不確定、owner 事前要求或 PR 自述改變行為時直接用 `strong`。`default`
 > reviewer 回報不確定的 blocker 或 owner 於流程中要求時，將 `default` 報告與
@@ -98,8 +98,8 @@ Size the review to what the PR changes:
 | Configuration or rules | The change checked against every rule it touches. |
 
 Whatever the row, check the PR against the repository's own rules: its
-`AGENTS.md` and `docs/git-guideline/`, and in a Friday consumer also the rules
-Friday installs (`.agents/docs/`, among them the Git safety boundary).
+`AGENTS.md` and `docs/git-guideline/`, and any rules it has installed
+(for example under `.agents/docs/`, among them its Git safety boundary).
 
 ## Who reviews
 
@@ -118,8 +118,9 @@ author cannot argue past, and then the Commander's judgment below:
 - no changed file is an instruction file loaded by location (any `AGENTS.md`,
   `CLAUDE.md` or `GEMINI.md` at any level and in any letter case, or anything
   under `.agents/`, `.claude/`, `.codex/`, `.gemini/` or `.github/`), a Skill
-  (`SKILL.md`, a Skill's directory, or anything under `skills/`), a Friday
-  `payload/` file, anything under `docs/dispatch/` or `docs/git-guideline/`,
+  (`SKILL.md`, a Skill's directory, or anything under `skills/`), a file a
+  shared baseline ships to other repositories (for example under `payload/`),
+  anything under `docs/dispatch/` or `docs/git-guideline/`,
   or a release changelog (`CHANGELOG.md`, `docs/changelog/**`). A renamed
   file is judged by both its old and new paths
   (`git diff --name-status --no-renames <base>...<head>` shows both).
@@ -212,6 +213,43 @@ and probes in a throwaway copy that the brief names, for example a
 `git archive` of the PR's head commit. It restores nothing because it changed
 nothing, and leaves no process running.
 
+## How many rounds
+
+Take the first row that fits what the PR changes:
+
+| Class | The PR changes | Rounds at most |
+| --- | --- | --- |
+| `safety` | Anything that sets or enforces what an agent is allowed or forbidden to do, in any repository: a guard or its installer, a permission rule, a ruleset, a Git hook, agent identity, a Git safety boundary (such as `docs/git-guideline/`), when auto-merge may be armed, or such a rule in an instruction file. How to do allowed work is `rules` | 3 |
+| `rules` | Only rules, Skills or other documents, with or without a test of them | 2 |
+| `code` | Anything else | 3 |
+
+When unsure, take `safety`. The Commander names the class in the brief and in
+the closing comment. The reviewer checks it as a claim, and the reviewer's
+class governs.
+
+- **A higher bar after round 1** (`rules` and `code`): from round 2 on, a new
+  finding is a blocker only if its scenario loses someone's data, breaks a
+  safety boundary (a security hole does), or makes the PR fail at its stated
+  purpose. Any other new finding is a concern, and the Commander decides it. An
+  earlier round's blocker stays a blocker while its fix does not work or the
+  reviewer does not accept the reason for declining it. A `strong` round the
+  owner asks for after a `default`-only loop uses round 1's bar.
+- **A small fix needs no further round** (`rules` and `code`): from round 2 on,
+  when the round's blockers are all fixed in at most 20 changed lines outside
+  tests (`additions + deletions`, for all of them together), and each fix is
+  proven by a check that fails without it (for text, the sentence of the source
+  it now matches), treat the round as one with no blocker. Where a `strong`
+  re-review is due, it comes first. The closing comment lists the fix and its
+  proof under "Fixed after the last round, not re-reviewed"; it does not ask the
+  owner for another round, and does not hold back auto-merge.
+- **Change the approach** (`safety`): when two fixes of the same kind have each
+  led to a new blocker, do not patch a third time. Choose another approach, or
+  refuse the whole form, and say why in the reply before the next round.
+
+These limits date from 2026-12-21.
+[ShenYo/Jarvis#187](https://github.com/ShenYo/Jarvis/issues/187) holds the
+figures before them and how to compare.
+
 ## How it reports
 
 The reviewer never approves and never requests changes. That holds even where a
@@ -225,7 +263,7 @@ Each finding has one severity:
 
 | Severity | The reviewer gives it when | Effect |
 | --- | --- | --- |
-| `blocker` | It can name a concrete scenario in which the change gives a wrong outcome: wrong behaviour, a broken repository rule or safety boundary, a contradiction of the spec or the owner's decisions, a failing test, a security hole. With no such scenario, the finding is not a blocker. | Blocks consensus until fixed, or declined with a reason the next round (or a `strong` re-review, or the owner for a bot finding) accepts |
+| `blocker` | It can name a concrete scenario in which the change gives a wrong outcome: wrong behaviour, a broken repository rule or safety boundary, a contradiction of the spec or the owner's decisions, a failing test, a security hole. With no such scenario, the finding is not a blocker. After round 1 the bar is higher ([How many rounds](#how-many-rounds)). | Blocks consensus until fixed, or declined with a reason the next round (or a `strong` re-review, or the owner for a bot finding) accepts |
 | `concern` | It has a reasoned improvement but no such scenario: an incomplete explanation, a missing edge-case test, an inconsistency that would lead nobody to act wrongly. | Each one is fixed or declined with a reason; none blocks consensus |
 | `nit` | It is a style preference: wording, wrapping, naming. | The author's call; answer in one line (fixed, or left as is) |
 
@@ -233,7 +271,7 @@ The verdict is `NEEDS WORK` when the report has a blocker, and `NO BLOCKERS`
 otherwise. The report looks like this:
 
 ```markdown
-**Reviewer: fresh <runtime and model>, <tier> tier (did not write this change)**: round <n> of 3 | round <n> (strong re-review) | round <n> (asked by the owner)
+**Reviewer: fresh <runtime and model>, <tier> tier (did not write this change)**: round <n> of <max> | round <n> (strong re-review) | round <n> (asked by the owner)
 
 Verdict: NO BLOCKERS | NEEDS WORK
 
@@ -271,8 +309,9 @@ Answer a nit in one line: fixed, or left as is.
 
 When the round had a blocker and the loop has not hit its stop rule
 ([How it ends](#how-it-ends)), push the fixes, then run the next round, giving
-the reviewer what [Who reviews](#who-reviews) says. When it had none, the loop
-has ended ([How it ends](#how-it-ends)).
+the reviewer what [Who reviews](#who-reviews) says. When it had none, or its
+fixes are a small fix ([How many rounds](#how-many-rounds)), the loop has ended
+([How it ends](#how-it-ends)).
 
 Findings from other review bots, such as Sourcery, get one of the same three
 severities, which the coding agent gives them by the definitions above,
@@ -293,8 +332,9 @@ open thread as "this needs me".
 
 ## How it ends
 
-A round with no reviewer blocker ends the reviewer rounds (up to round 3, or a
-round the owner asked for) and uses the "Ready" closing comment; it is consensus
+A round with no reviewer blocker ends the reviewer rounds (up to the
+last round [How many rounds](#how-many-rounds) allows, or a round the owner
+asked for) and uses the "Ready" closing comment; it is consensus
 unless a declined bot blocker is still open for the owner. Answer that round's
 concerns, nits and remaining bot findings without another round.
 
@@ -402,7 +442,8 @@ Run this single linear flow in order:
    the matching template fields), or "Stopped after round `<n>`: needs the
    owner" only for a stopped loop or a PR returned to draft. List commits pushed
    after the last round under "Fixed after the last round, not re-reviewed" (if
-   substantive, add "another review round?" under "The owner must decide"), and
+   substantive and not a small fix by [How many rounds](#how-many-rounds), add
+   "another review round?" under "The owner must decide"), and
    "run it again or merge" there if a known-flaky required check failed.
 
 6. **Arm auto-merge last — only if** nothing needs the owner and every required
@@ -438,7 +479,8 @@ The closing comment:
 - Remaining blockers, a declined bot blocker included: none | <list>.
 - The owner must decide: nothing | <list>.
 - Known-flaky checks that failed: none | <list>.
-- Rounds: <n>. Fixed: <list>. Declined, with the reasons in the threads: <list>.
+- Rounds: <n> of <max> (safety | rules | code). Blockers by round: <a, b, …>. Ended by: no blocker | small fix | limit | the owner.
+- Fixed: <list>. Declined, with the reasons in the threads: <list>.
 - Reviewer tier: strong | default (eligibility: <reason>).
 - Fixed after the last round, not re-reviewed: none | <commits>.
 - Open disagreements: none | <list>. A disagreement from a review thread is also
@@ -447,17 +489,15 @@ The closing comment:
 - Not verified, and why: <list>.
 ```
 
-**Arming auto-merge:** where the repo's Git rules allow it (or
-[`docs/git-guideline/safety-boundary.md`](../git-guideline/safety-boundary.md)
+**Arming auto-merge:** where the repo's Git rules, installed ones included,
+allow it (or [`docs/git-guideline/safety-boundary.md`](../git-guideline/safety-boundary.md)
 where it has none), run `gh pr merge <n> --auto --squash -R <owner/repo>`, only
 where the base branch requires the code owner's approval (verified by the
-guard). A Friday consumer's shipped safety boundary still makes auto-merge a
-person's checkpoint until its installed Friday release includes
-[ShenYo/Friday#96](https://github.com/ShenYo/Friday/issues/96); after that, only
-where that check passes. An answered owner thread with nothing left to decide
-does not block arming (the merge waits until the owner resolves it).
+guard). An answered owner thread with nothing left to decide does not block
+arming (the merge waits until the owner resolves it).
 
-**If round 3, or a round the owner asked for, still reports a blocker,** stop
+**If the last allowed round, or a round the owner asked for, still reports a
+blocker** that is not a [small fix](#how-many-rounds), stop
 the loop, fix or answer it, run the ending above with the "Stopped" heading and
 remaining blockers listed, ask whether to run another round, and do not arm
 auto-merge. If the loop stops or a resumed PR needs the owner while auto-merge

@@ -125,8 +125,9 @@ an installation look different. A missing lock entry means the CLI did not
 record that Skill; it does not make a canonical Skill invalid.
 
 Every Skill here is CLI-managed except
-[`session-notes`](../.agents/skills/session-notes/SKILL.md) and
-[`ship-pr`](../.agents/skills/ship-pr/SKILL.md), which are written
+[`session-notes`](../.agents/skills/session-notes/SKILL.md),
+[`ship-pr`](../.agents/skills/ship-pr/SKILL.md) and
+[`pick-up`](../.agents/skills/pick-up/SKILL.md), which are written
 here and have no lock entry;
 [`check-skill-lock.sh`](../scripts/check-skill-lock.sh) names them. What else is
 locally maintained is the bridge script, the personal instructions, the Claude Code guard, the Git hooks and
