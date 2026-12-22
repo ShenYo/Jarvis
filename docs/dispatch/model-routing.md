@@ -34,22 +34,22 @@ or a fresh verifier gets the tier of the task it is given, in section 3.
 ## 2. Tier → model
 
 <!-- PERSONAL: the owner's preference; a fork replaces this. -->
-Checked 2026-12-06: Claude Code 2.1.337, codex-cli 0.174.0, agy 1.5.25. Each
+Checked 2026-12-22: Claude Code 2.1.354, codex-cli 0.179.0, agy 1.6.1. Each
 ID is what that CLI's model flag accepts.
 
 <!-- routing-table:begin -->
 | Tier | Claude Code | Codex CLI | agy |
 | --- | --- | --- | --- |
-| `fast` | `haiku`, effort `medium` | `gpt-6-luna`, effort `medium` | `Gemini 4 Hydrogen (Medium)` |
-| `default` | `sonnet`, effort `medium` | `gpt-6.1-terra`, effort `medium`, TODO | `Gemini 4 Hydrogen (Medium)` |
-| `strong` | `opus`, effort `high` | `gpt-6.2-sol`, effort `high`, TODO | `Gemini 4 Neon (High)` |
-| `escalation` | `fable`, effort chosen with the user | `gpt-6.2-astra`, effort `high`, TODO | `Gemini 4 Carbon (High)` |
+| `fast` | `haiku`, effort `medium` | `gpt-6-luna`, effort `medium` | `Gemini Hydrogen (Medium)` |
+| `default` | `sonnet`, effort `medium` | `gpt-6.1-terra`, effort `medium`, TODO | `Gemini Hydrogen (Medium)` |
+| `strong` | `opus`, effort `high` | `gpt-6.2-sol`, effort `high`, TODO | `Gemini Neon (High)` |
+| `escalation` | `fable`, effort chosen with the user | `gpt-6.2-astra`, effort `high`, TODO | `Gemini Carbon (High)` |
 <!-- routing-table:end -->
 
 1. **Claude Code** aliases follow the newest model of each family (on
-   2026-12-06: `claude-haiku-5-5`, `claude-sonnet-5-5`, `claude-opus-5-5`,
-   `claude-fable-5-2`). The Agent tool's `effort` takes
-   `low|medium|high|xhigh|max`.
+   2026-12-22: `claude-haiku-5-5`, `claude-sonnet-5-6`, `claude-opus-5-6`;
+   `fable` answered only that Fable 5.2 requires usage credits). The Agent
+   tool's `effort` takes `low|medium|high|xhigh|max`.
 2. **agy** families map to Claude by the owner's table: Hydrogen ≈ Sonnet,
    Neon ≈ Opus, Carbon ≈ Fable (or Opus at high effort). agy has no
    Haiku-class model, so `fast` and `default` are the same model.
