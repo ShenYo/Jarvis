@@ -98,7 +98,7 @@ for p in "$claude_home/claude-guard.applied.json" "$claude_home/agent-identity.a
          "$claude_home/agent-identity.require.json" \
          "$HOME/.claude/agent-identity.require.json" \
          "$claude_home/hooks/claude-guard.py" "$claude_home/hooks/jarvis-session-notes.py" \
-         "$claude_home/hooks/jarvis-shell-syntax.py" \
+         "$claude_home/hooks/jarvis-shell-syntax.py" "$claude_home/hooks/jarvis-review-round.py" \
          "$HOME/.gemini/config/hooks/jarvis-guard.py" \
          "$HOME/.gemini/config/hooks/jarvis-session-notes.py"; do
   { [ -e "$p" ] || [ -L "$p" ]; } && installed=1
@@ -118,7 +118,7 @@ if [ "$installed" = 0 ]; then
 fi
 if [ "$installed" = 0 ] && [ -f "$claude_home/settings.json" ]; then
   jq -e '(.env.JARVIS_REQUIRE_AGENT_IDENTITY == "1") or
-         ([.. | strings | select(test("hooks/(claude-guard|jarvis-session-notes|jarvis-shell-syntax)\\.py"))] | length > 0)' \
+         ([.. | strings | select(test("hooks/(claude-guard|jarvis-session-notes|jarvis-shell-syntax|jarvis-review-round)\\.py"))] | length > 0)' \
     "$claude_home/settings.json" >/dev/null 2>&1 && installed=1
 fi
 if [ "$installed" = 0 ] && [ -e "$codex_home/hooks.json" ] && [ "$(jq -r '

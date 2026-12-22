@@ -260,6 +260,34 @@ class governs.
   to ask for a round. For a blocker you declined, answer question 1 for the
   blocker itself; 2 and 3 do not apply. The owner decides either way.
 
+  In Claude Code, the guard's
+  [`review-round.py`](../../.agents/claude-guard/review-round.py) hook reads
+  what `Agent` and `SendMessage` send. It looks for a class written as
+  `class <name>` (`Class: safety`, "class is `rules`") with a `round <n>` close
+  to it, and takes the limit from the class, not from `<max>`. The round is the
+  one in the text's last `Class: <class>, round <n>`, else its first round
+  number, so do not quote another round's `Class:` line after your own. On the
+  last round it shows you the check. It refuses a round over the limit unless
+  the same text also has these four lines, each answered on its own line:
+
+  ```text
+  Round check 1: <harm that could remain, and whether ordinary use reaches it>
+  Round check 2: <size of the fix, and whether each part has a check that fails without it>
+  Round check 3: <behaviour changed beyond the reported problem>
+  Owner approval: <the owner's words approving this round>
+  ```
+
+  For a blocker you declined, answer 2 and 3 with "does not apply". So too for
+  a round the owner asks for with no fix to judge, such as a `strong` round
+  after a `default`-only loop: answer 1 about what the PR changes, and give the
+  owner's request as the approval.
+
+  The hook proves the check was written, not that the judgment is right. It
+  sees nothing in a text that names no class or has no round number near it,
+  nor in anything sent through Bash (`hc send`, `codex exec`), so put the
+  `Class:` line in the prompt or message itself, not only in a brief file.
+  Codex and agy have the rule only.
+
 These limits date from 2026-12-21.
 [ShenYo/Jarvis#187](https://github.com/ShenYo/Jarvis/issues/187) holds the
 figures before them and how to compare.
@@ -454,13 +482,13 @@ Run this single linear flow in order:
    owner's final check" when reviewer rounds ended with no reviewer blocker
    (including a declined bot blocker, listed under "The owner must decide" and
    the matching template fields) or the owner chose to close, or "Stopped after
-   round `<n>`: needs the owner" only for a stopped loop or a PR returned to draft. List commits pushed
-   after the last round under "Fixed after the last round, not re-reviewed" (if
-   substantive and not a small fix by [How many rounds](#how-many-rounds), add
-   "another review round?" under "The owner must decide", with the
-   [round check](#how-many-rounds), unless the owner already chose to close with
-   those commits in place), and "run it again or merge" under the same field if
-   a known-flaky required check failed.
+   round `<n>`: needs the owner" only for a stopped loop or a PR returned to
+   draft. List commits pushed after the last round under "Fixed after the last
+   round, not re-reviewed" (if substantive and not a small fix by
+   [How many rounds](#how-many-rounds), add "another review round?" under "The
+   owner must decide", with the [round check](#how-many-rounds), unless the
+   owner already chose to close with those commits in place), and "run it again
+   or merge" under the same field if a known-flaky required check failed.
 
 6. **Arm auto-merge last — only if** nothing needs the owner and every required
    check passed (a failed known-flaky required check still blocks merge).
@@ -521,8 +549,10 @@ auto-merge.
 
 **If the owner chooses to close** when asked about another round, that question
 is settled for the commits they were asked about: run the ending again with the
-"Ready" heading and "Ended by: the owner". List the fix under "Fixed after the
-last round, not re-reviewed", and a blocker you declined under "Declined": the
+"Ready" heading. Where the loop had stopped with a blocker, "Ended by:" is "the
+owner"; where the rounds had already ended without one and the question came
+from step 5, it stays as it was. List the fix under "Fixed after the last
+round, not re-reviewed", and a blocker you declined under "Declined": the
 choice accepts it, so it no longer remains. Step 6 then applies as usual. A
 later substantive commit raises the question again.
 

@@ -58,7 +58,8 @@ alt_guard() {
   mkdir -p "$alt/scripts" "$alt/.agents/claude-guard"
   cp "$apply" "$alt/scripts/"
   cp "$repo/.agents/claude-guard/bash-guard.py" "$repo/.agents/claude-guard/session-notes.py" \
-     "$repo/.agents/claude-guard/shell-syntax.py" "$alt/.agents/claude-guard/"
+     "$repo/.agents/claude-guard/shell-syntax.py" "$repo/.agents/claude-guard/review-round.py" \
+     "$alt/.agents/claude-guard/"
   jq "$1" "$guard" >"$alt/.agents/claude-guard/guard.json"
   echo "$alt/scripts/apply-claude-guard.sh"
 }
@@ -145,6 +146,14 @@ printf 'if true; then\n' >"$dir/broken.sh"
 event=$(jq -nc --arg f "$dir/broken.sh" '{hook_event_name:"PostToolUse",tool_name:"Write",tool_input:{file_path:$f}}')
 out=$(echo "$event" | CLAUDE_CONFIG_DIR="$dir" bash -c "$cmd" 2>&1); rc=$?
 check "installed PostToolUse command runs the hook" test "$rc" = 2 -a -n "$out"
+check "fresh: review-round hook installed" cmp -s "$repo/.agents/claude-guard/review-round.py" "$dir/hooks/jarvis-review-round.py"
+check "fresh: review-round hook runs before Agent and SendMessage, and never blocks by failing" q '[.hooks.PreToolUse[] | select(.matcher == "Agent|SendMessage" and (.hooks[0].command | contains("hooks/jarvis-review-round.py")) and .hooks[0].timeout == 10 and (.hooks[0] | has("onFailure") | not))] | length == 1'
+cmd=$(jq -r '.hooks.PreToolUse[] | select(.matcher == "Agent|SendMessage") | .hooks[0].command' "$s")
+out=$(echo '{}' | CLAUDE_CONFIG_DIR="$root/no-such-dir" bash -c "$cmd" 2>&1); rc=$?
+check "missing review-round hook file: command exits 0 silently" test "$rc:$out" = "0:"
+event=$(jq -nc '{hook_event_name:"PreToolUse",tool_name:"Agent",tool_input:{prompt:"Class: safety, round 4 of 4"}}')
+out=$(echo "$event" | CLAUDE_CONFIG_DIR="$dir" bash -c "$cmd" 2>/dev/null); rc=$?
+check "installed review-round command runs the hook" jq -e '.hookSpecificOutput.permissionDecision == "deny"' <<<"$out"
 check "fresh: record lists the guard's deny rules as its own" q_file "(.owned[\"permissions.deny\"] | sort) == ($(jq -c '.permissions.deny | sort' "$guard"))" "$r"
 
 # 2. Existing settings: everything the person wrote survives.
@@ -163,7 +172,7 @@ cat >"$s" <<'EOF'
 EOF
 run
 check "keep: unrelated keys untouched" q '.model == "opus" and .hooks.Stop[0].hooks[0].command == "true" and .permissions.defaultMode == "auto"'
-check "keep: another tool's PreToolUse hook stays first" q '.hooks.PreToolUse[0].hooks[0].command == "other-tool" and (.hooks.PreToolUse | length) == 2'
+check "keep: another tool's PreToolUse hook stays first" q '.hooks.PreToolUse[0].hooks[0].command == "other-tool" and (.hooks.PreToolUse | length) == 3'
 check "keep: another tool's PostToolUse hook stays first" q '.hooks.PostToolUse[0].hooks[0].command == "other-post" and (.hooks.PostToolUse | length) == 2'
 check "keep: another tool's SessionStart hook stays first" q '.hooks.SessionStart[0].hooks[0].command == "other-start" and (.hooks.SessionStart | length) == 3'
 check "keep: person's deny and allow rules stay" q '(.permissions.deny | index("Bash(user-rule *)")) != null and .permissions.allow == ["Bash(npm test)"]'
@@ -209,9 +218,14 @@ run --check; rc=$?
 check "shell-syntax hook drift: --check exit 1" test "$rc" = 1
 run
 check "shell-syntax hook drift: run restores it" cmp -s "$repo/.agents/claude-guard/shell-syntax.py" "$dir/hooks/jarvis-shell-syntax.py"
+echo "# edited" >>"$dir/hooks/jarvis-review-round.py"
+run --check; rc=$?
+check "review-round hook drift: --check exit 1" test "$rc" = 1
+run
+check "review-round hook drift: run restores it" cmp -s "$repo/.agents/claude-guard/review-round.py" "$dir/hooks/jarvis-review-round.py"
 
 # 3c. A destination that is a link, even to an identical file, is not a copy.
-for pair in claude-guard.py:bash-guard.py jarvis-session-notes.py:session-notes.py jarvis-shell-syntax.py:shell-syntax.py; do
+for pair in claude-guard.py:bash-guard.py jarvis-session-notes.py:session-notes.py jarvis-shell-syntax.py:shell-syntax.py jarvis-review-round.py:review-round.py; do
   hook_file=${pair%%:*}; target="$repo/.agents/claude-guard/${pair#*:}"
   sandbox
   run

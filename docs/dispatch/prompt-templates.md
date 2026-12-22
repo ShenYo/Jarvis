@@ -141,3 +141,9 @@ default-only loop), rule on each default blocker under
 upheld, unfixed blocker in the findings table.
 <closing block>
 ```
+
+Put the `Class: <class>, round <n> of <max>` line, filled in, in the prompt or
+message itself, not only in a brief file it points to: Claude Code's
+[review-round hook](../guard.md) reads it there. A round over the limit also
+needs the four lines of the round check
+([review loop](./review-loop.md#how-many-rounds)).

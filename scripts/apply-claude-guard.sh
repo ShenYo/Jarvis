@@ -5,8 +5,10 @@
 # auto-mode classifier rules, hook entries, and settings it sets or removes.
 # The hooks themselves are installed under ~/.claude/hooks/: bash-guard.py as
 # claude-guard.py, session-notes.py, which tells the agent when to save its
-# session notes, as jarvis-session-notes.py, and shell-syntax.py, which tells
-# it when a shell script it edited does not parse, as jarvis-shell-syntax.py.
+# session notes, as jarvis-session-notes.py, shell-syntax.py, which tells it
+# when a shell script it edited does not parse, as jarvis-shell-syntax.py, and
+# review-round.py, which puts the round check in front of it when it dispatches
+# a review round, as jarvis-review-round.py.
 # All are copied, never linked, so a Claude session keeps its guard on a
 # machine where this repository is absent or broken.
 #
@@ -43,9 +45,9 @@ settings="$claude_home/settings.json"
 record="$claude_home/claude-guard.applied.json"
 # Each hook file in this repository, and where its copy is installed.
 hook_srcs=("$here/.agents/claude-guard/bash-guard.py" "$here/.agents/claude-guard/session-notes.py"
-           "$here/.agents/claude-guard/shell-syntax.py")
+           "$here/.agents/claude-guard/shell-syntax.py" "$here/.agents/claude-guard/review-round.py")
 hook_dsts=("$claude_home/hooks/claude-guard.py" "$claude_home/hooks/jarvis-session-notes.py"
-           "$claude_home/hooks/jarvis-shell-syntax.py")
+           "$claude_home/hooks/jarvis-shell-syntax.py" "$claude_home/hooks/jarvis-review-round.py")
 
 jq -e 'type == "object"' "$guard" >/dev/null 2>&1 || die "$guard is not a JSON object"
 for src in "${hook_srcs[@]}"; do
