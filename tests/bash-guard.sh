@@ -2635,6 +2635,74 @@ probe allow '[ ! a ]; echo x rm -rf ~/y'
 probe allow 'echo ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! !'
 reason_is "too many reserved words as arguments says to split" '*split the command up*' 'echo ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! !'
 
+# #202, part 1: a heredoc can hide a command. Its word is not plain, the substitution that opens
+# it closes before the body, its terminator is split, or its unquoted body runs substitutions.
+for hook_args in "" "--codex"; do
+  probe deny '<<n: git push --force origin x'
+  probe deny $'cat <<\\EOF\n\'\nEOF\ngit push --force origin x\n\''
+  probe deny $'echo $(cat <<EOF)\ngit push --force origin x\nEOF'
+  probe deny $'cat <<EOF\n$(git push --force origin x)\nEOF'
+  probe allow $'cat <<\'EOF\'\n$(git push --force origin x)\nEOF'
+done
+hook_args=""
+# a word that is not plain
+probe deny 'cat <<-n: git push --force origin x'
+probe deny 'x=1 << n: git push --force origin x'
+probe deny '<<1 git push --force origin x'
+probe deny $'cat <<\'E F\'\n\'\nE F\ngit push --force origin x\n\''
+probe deny $'cat <<E"O"F\n\'\nEOF\ngit push --force origin x\n\''
+probe deny $'cat <<$x\n\'\n$x\ngit push --force origin x\n\''
+probe deny "bash -c '<<n: git push --force origin x'"
+probe deny 'echo $(<<n: git push --force origin x)'
+probe deny 'read a <<<$x <<n: git push --force origin x'
+# a substitution that closes before the body, or whose end bash finds inside it
+probe deny $'echo "$(cat <<EOF)"\ngit push --force origin x\nEOF'
+probe deny $'x=$(cat <<\'EOF\') && echo\ngit push --force origin x\nEOF'
+probe deny $'echo `cat <<EOF\nx\nEOF\n`'
+probe deny $'echo $(cat <<EOF\nx\nEOF)\ngit push --force origin x'
+probe deny $'echo $(cat <<EOF\nx\nEOF )\ngit push --force origin x\nEOF\n)'
+probe deny $'echo $(cat <<\'EOF\'\nx\n EOF )\ngit push --force origin x\nEOF\n)'
+probe deny $'(:); echo $(cat <<\'EOF\'\n\'\nEOF )\ngit push --force origin x\n\'\nEOF\n)'
+probe allow $'echo "$(cat <<\'EOF\'\nEOFs mark the end\nEOF\n)"'
+# a terminator split by a backslash-newline
+probe deny $'cat <<EOF\nx\nE\\\nOF\ngit push --force origin x'
+probe deny $'cat <<-EOF\nx\n\tE\\\nOF\ngit push --force origin x'
+probe deny $'cat <<EOF\nE\\\nO\\\nF\ngit push --force origin x'
+probe allow $'cat <<EOF\nE\\\n\tOF\nEOF'
+probe allow $'cat <<\'EOF\'\nE\\\nOF\ngit push --force origin x\nEOF'
+# what an unquoted body runs
+probe deny $'cat <<EOF\n`git push --force origin x`\nEOF'
+probe deny $'cat <<EOF\n\'$(git push --force origin x)\'\nEOF'
+probe deny $'cat <<EOF\nsay "it\'s $(git push --force origin x)\nEOF'
+probe deny $'cat <<EOF\n$\'$(git push --force origin x)\'\nEOF'
+probe deny $'cat <<EOF\n${x:-$(git push --force origin x)}\nEOF'
+probe deny $'cat <<EOF\n$(( 1 + $(git push --force origin x; echo 1) ))\nEOF'
+probe deny $'cat <<-EOF\n\t$(git push --force origin x)\n\tEOF'
+probe deny $'cat <<A <<B\n$(git push --force origin x)\nA\ny\nB'
+probe deny $'cat <<EOF\n$\\\n(git push --force origin x)\nEOF'
+probe deny $'cat <<EOF > f\nrun `rm -rf ~/x` first\nEOF'
+# everyday forms
+probe allow $'cat <<EOF\nToday is $(date +%F), in $(pwd)\nEOF'
+probe allow $'cat <<"EOF"\n$(rm -rf ~/x)\nEOF'
+probe allow $'cat <<EOF\n\\$(rm -rf ~/x) \\`rm -rf ~/x\\`\nEOF'
+probe allow $'git commit -F - <<\'EOF\'\nfix: `git push --force` is (now) refused\n\n- never `rm -rf x`\nEOF'
+probe allow $'git commit -m "$(cat <<\'EOF\'\nfix: it (again)\n\n1) `x`\nEOF\n)"'
+probe allow $'cat <<EOF\nEOF) is how it ends\nEOF'
+probe allow $'echo "$(grep \'<<EOF\' f)"'
+probe allow "echo '<<n:'"
+probe allow 'echo "a <<n: b"'
+probe allow '(( x <<= 2 ))'
+probe allow 'read a <<<$x'
+probe allow 'cat <<< "$x"'
+probe allow $'cat <<-EOF\n\thi\n\tEOF'
+probe allow $'cat <<A <<B\nx\nA\ny\nB'
+# a string in a script is read as shell though it may be code, where << is a shift
+probe allow 'python3 -c '\''import subprocess; s = "find = 1 << 20"'\'''
+probe deny 'python3 -c '\''import os; os.system("<<n: git push --force origin x")'\'''
+reason_is "an odd heredoc word says to write a plain one" '*write a plain word*' '<<n: ls'
+reason_is "a one-line substitution heredoc says where to put the )" '*on a line after the terminator*' $'echo $(cat <<EOF)\nx\nEOF'
+reason_is "a split terminator says to quote the word" '*quote the word*' $'cat <<EOF\nE\\\nOF'
+
 # #208: shlex drops quotes, so a quoted or escaped > or < was read as a redirection, which took
 # the ; or && after it as its target, and the command after that was never judged.
 probe deny 'echo ">"; git push --force origin x'

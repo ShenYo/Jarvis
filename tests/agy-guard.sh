@@ -317,6 +317,11 @@ probe_cmd deny 'rm { -rf ~/x'
 probe_cmd deny 'rm "}" -rf ~/x'
 probe_cmd deny 'rm } -rf ~/x'
 probe_cmd allow 'find . ! -name x -print'
+probe_cmd deny '<<n: git push --force origin feat'
+probe_cmd deny $'cat <<\\EOF\n\'\nEOF\ngit push --force origin feat\n\''
+probe_cmd deny $'echo $(cat <<EOF)\ngit push --force origin feat\nEOF'
+probe_cmd deny $'cat <<EOF\n$(git push --force origin feat)\nEOF'
+probe_cmd allow $'cat <<\'EOF\'\n$(git push --force origin feat)\nEOF'
 probe_cmd deny "git reset --hard HEAD~1"
 probe_cmd deny "rm -rf /tmp/something"
 probe_cmd deny "git branch -d old"

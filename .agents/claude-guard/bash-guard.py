@@ -667,8 +667,31 @@ def _arithmetic_at(text, i):
     return None
 
 
-def cut_heredocs(text):
-    """Replace each heredoc with a placeholder word; return text and bodies. Where a `<<` is
+HEREDOC_WORD_REASON = (
+    "a << is followed by a word the guard does not read as the shells do, so it cannot tell "
+    "where the heredoc ends; write a plain word, such as <<EOF or <<'EOF'")
+HEREDOC_IN_SUBST_REASON = (
+    "a heredoc is opened in a substitution that closes before its body; put the closing ) of "
+    "$(...) on a line after the terminator, and do not open a heredoc in backticks")
+HEREDOC_EARLY_END_REASON = (
+    "a line of a heredoc in a substitution starts with its word and holds a ), where bash ends "
+    "the body; put the ) on a line after the terminator, or use another word")
+HEREDOC_JOINED_END_REASON = (
+    "a backslash-newline in an unquoted heredoc joins two lines into its terminator; quote the "
+    "word (<<'EOF') or remove the backslash")
+
+
+# A string in a script is read as shell though it may be code, where << is a shift.
+CODE_STRING = False
+CODE_SHIFT = re.compile(r"<<[ \t=0-9]")
+# All that can start something in a heredoc body; the rest is skipped.
+BODY_STOP = re.compile(r"[$`\\]")
+
+
+def cut_heredocs(text, expanded, problems):
+    """Replace each heredoc with a placeholder word; return text and bodies. The bodies of
+    unquoted words, in which the shell runs substitutions, are also appended to `expanded`, and
+    a body whose end the guard cannot place adds a reason to `problems`. Where a `<<` is
     certainly a heredoc it is read as one; anywhere else it is read both as a heredoc and as
     ordinary text (READINGS). On the last line it can hide nothing, unless its word runs on
     (the placeholder ends the word, so the # of `<<n#` would then start a comment) or is
@@ -689,22 +712,31 @@ def cut_heredocs(text):
             certain = plain and (i >= last and not plain.group(1) or seen.redirects())
             if not certain and READINGS.other():
                 continue
-            pending.append((m.group(1) == "-", m.group(3)))
+            pending.append((m.group(1) == "-", m.group(3), bool(m.group(2)),
+                            seen.doubt or "(" in seen.open))
             pieces.append(line[kept:m.start()])
             pieces.append(" __HEREDOC_%d__ " % (len(bodies) + len(pending) - 1))
             kept = m.end()
         seen.feed(line[fed:] + "\n")
         out.append("".join(pieces) + line[kept:])
         i += 1
-        for strip_tabs, word in pending:
-            body = []
+        for strip_tabs, word, quoted, inside in pending:
+            body, joined = [], ""
             while i < len(lines):
-                cand = lines[i].lstrip("\t") if strip_tabs else lines[i]
+                raw = lines[i]
                 i += 1
-                if cand == word:
+                if (raw.lstrip("\t") if strip_tabs else raw) == word:
                     break
-                body.append(lines[i - 1])
+                body.append(raw)
+                if inside and ")" in raw and raw.lstrip(" \t").startswith(word):
+                    problems.append(HEREDOC_EARLY_END_REASON)
+                if not quoted:
+                    if joined and (joined + raw).replace("\t" if strip_tabs else "", "") == word:
+                        problems.append(HEREDOC_JOINED_END_REASON)
+                    joined = (joined + raw)[:-1] if raw.endswith("\\") else ""
             bodies.append("\n".join(body))
+            if not quoted:
+                expanded.append(bodies[-1])
     return "\n".join(out), bodies
 
 
@@ -1037,18 +1069,31 @@ def scan_param_expansion(text, start, outer_quote, subs, problems, slash_op=Fals
     return "${" + body + ("}" if brace_depth == 0 else ""), j
 
 
-def cut_substitutions(text, subs, problems, depth=0):
+def _heredoc_leaves_substitution(sub_text, backticks):
+    """Whether a heredoc opened in this substitution may have its body outside it: one on the
+    last line, or any in backticks, which the shells close before they look for a body."""
+    bare = QUOTING.sub("", sub_text)
+    return "__HEREDOC_" in (bare if backticks else bare.rsplit("\n", 1)[-1])
+
+
+def cut_substitutions(text, subs, problems, depth=0, in_body=False):
     """Pull out $(...), `...`, <(...) and >(...); turn unquoted newlines
     into `;`. Each substitution becomes a placeholder word, and its text is
     appended to `subs` to be analysed as a command of its own. Live ${...}
     not in the safe allowlist becomes PARAM_UNSAFE. A $'...' or unclosed
-    ${...} the guard cannot read as zsh does adds a reason to `problems`."""
+    ${...} the guard cannot read as zsh does adds a reason to `problems`.
+    `in_body` reads a heredoc body, which is as if inside double quotes, and
+    where only a `$`, a backtick or a backslash starts anything."""
     out = []
     i, n = 0, len(text)
-    quote = None
+    quote = '"' if in_body else None
     arithmetic_end = 0  # an opener before this is inside arithmetic already read
     while i < n:
         c = text[i]
+        if in_body and c not in "$`\\":
+            found = BODY_STOP.search(text, i)
+            i = found.start() if found else n
+            continue
         if quote == "'":
             out.append(c)
             if c == "'":
@@ -1064,6 +1109,11 @@ def cut_substitutions(text, subs, problems, depth=0):
             continue
         if _continued_opener(text, i):
             problems.append(CONTINUED_OPENER_REASON)
+        if (c == "<" and quote is None and i >= arithmetic_end and text.startswith("<<", i)
+                and text[i - 1:i] != "<"  # the second < of a <<<
+                and not PLAIN_REDIRECT.match(text, i)
+                and not (CODE_STRING and CODE_SHIFT.match(text, i))):
+            problems.append(HEREDOC_WORD_REASON)
         if quote is None and i >= arithmetic_end:
             found = _arithmetic_at(text, i + text.startswith("$$[", i))
             if found:
@@ -1127,11 +1177,15 @@ def cut_substitutions(text, subs, problems, depth=0):
         if opener == "$(" or (quote is None and (opener in ("<(", ">(") or (
                 opener == "=(" and (i == 0 or text[i - 1] in " \t\n;&|(<>{")))):
             sub_text, i = _scan_paren_sub(text, i + 2, problems)
+            if _heredoc_leaves_substitution(sub_text, False):
+                problems.append(HEREDOC_IN_SUBST_REASON)
             subs.append(sub_text)
             out.append("__SUBST__" + (SPLIT if quote is None else ""))
             continue
         if c == "`":
             sub_text, i = _scan_backtick(text, i + 1, quote == '"')
+            if _heredoc_leaves_substitution(sub_text, True):
+                problems.append(HEREDOC_IN_SUBST_REASON)
             subs.append(sub_text)
             out.append("__SUBST__" + (SPLIT if quote is None else ""))
             continue
@@ -1351,7 +1405,8 @@ def analyze_text(text, ctx, res, depth=0, bodies=None):
         text = split_substs(text)
     if STAND_IN.search(text):  # refused, and read on: the rest of the line is still judged
         res.unsure("it holds a Unicode noncharacter (U+FDD0 to U+FDD6), which the guard uses itself")
-    text, own = cut_heredocs(text)
+    expanded, problems = [], []
+    text, own = cut_heredocs(text, expanded, problems)
     bodies = (bodies or []) + []
     base = len(bodies)
     if own:
@@ -1360,8 +1415,11 @@ def analyze_text(text, ctx, res, depth=0, bodies=None):
                       lambda m: "__HEREDOC_%d__" % (int(m.group(1)) + base), text)
         bodies.extend(own)
     subs = []
-    problems = []
     text = cut_substitutions(text, subs, problems)
+    in_bodies = []
+    for body in expanded:  # its substitutions run whatever reads the body
+        cut_substitutions(body, in_bodies, problems, in_body=True)
+    subs.extend(dict.fromkeys(in_bodies))  # each once: a body may repeat one thousands of times
     for why in problems:
         res.unsure(why)
     # A quoted or escaped ]] would end the test early for the guard but not for zsh.
@@ -1805,6 +1863,7 @@ SPAWNS = re.compile(
 
 
 def analyze_code(code, ctx, res, depth):
+    global CODE_STRING
     # A string is data unless the code can hand it to a process: a script
     # that edits a document about `git rm` is not running `git rm`. Deletion
     # is judged on the code with its strings taken out, for the same reason.
@@ -1819,10 +1878,13 @@ def analyze_code(code, ctx, res, depth):
     for m in STRING.finditer(code):
         s = m.group(1) if m.group(1) is not None else m.group(2)
         if re.search(r"\b(git|gh|rm|find)\b", s):
+            outer, CODE_STRING = CODE_STRING, True
             try:
                 analyze_text(s, ctx, res, depth + 1)
             except ValueError:
                 pass
+            finally:
+                CODE_STRING = outer
 
 
 # --- options ------------------------------------------------------------------
