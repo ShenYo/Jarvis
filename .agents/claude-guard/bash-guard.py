@@ -1208,6 +1208,25 @@ KEYWORDS = {"then", "do", "else", "elif", "if", "while", "until", "time", "!", "
 OPERATORS = sorted(SEPARATORS | REDIRECTS | {"<<<"}, key=len, reverse=True)
 
 
+# The operators that end a command, so none of them can be a redirection's target.
+ENDS = SEPARATORS - {"{", "}", "!"}
+STDIN_WORDS = {"<": "__STDIN_FILE__", "<<<": "__HERESTRING__"}
+
+# shlex drops quotes, after which ">" and > would be the same token. Each operator character
+# that is quoted or escaped is therefore swapped for a stand-in while the text is split.
+QUOTING = re.compile(r"""\\.|'[^']*'|"(?:\\.|[^"\\])*\"""", re.S)
+# The stand-ins are Unicode noncharacters, which no real text holds; a command that does hold
+# one is refused, since it would be read back as the operator.
+MARKS = {ord(c): 0xFDD0 + i for i, c in enumerate(";&|()<>")}
+UNMARK = {mark: char for char, mark in MARKS.items()}
+STAND_IN = re.compile("[\ufdd0-\ufdd6]")
+
+# Quoted operators are read as words. Where that can change the answer (TWO_WAYS), decide()
+# also reads the command with its quotes dropped, and takes the stricter of the two.
+AS_WORDS = True
+TWO_WAYS = False
+
+
 def split_operators(tokens):
     """shlex returns a run of punctuation as one token: `);` or `)|`. Split
     such a run into the operators it is made of, longest first."""
@@ -1232,10 +1251,21 @@ def segments(text):
     { } or ( ) group, so zsh may run it in a subshell; a subshell's
     parentheses come through as their own ("(", None, False) and
     (")", None, False) so the caller can scope a cd inside one."""
+    global TWO_WAYS
+    if AS_WORDS:
+        text = QUOTING.sub(lambda m: m.group().translate(MARKS), text)
     lex = shlex.shlex(text, posix=True, punctuation_chars=";&|()<>")
     lex.whitespace_split = True
     lex.commenters = ""
-    tokens = split_operators(list(lex))
+    tokens = []
+    for t in lex:
+        plain = t.translate(UNMARK)
+        if plain == t:
+            tokens += split_operators([t])
+        else:
+            tokens.append(t)  # a word, whatever it holds
+            if not plain.strip(";&|()<>"):
+                TWO_WAYS = True
     seg, op, out = [], None, []
     groups, closed, last = [], None, None  # open groups; the group just closed; the last separator
     k = 0
@@ -1273,17 +1303,15 @@ def segments(text):
                 op = t
         elif t.isdigit() and nxt in REDIRECTS:
             pass  # the fd number in 2>/dev/null is not a word of the command
-        elif t == "<" and nxt is not None:
-            seg += ["__STDIN_FILE__", nxt]
-            k += 1
-        elif t in REDIRECTS:
-            k += 1  # its target
-        elif t == "<<<":
-            if nxt is not None:
-                seg += ["__HERESTRING__", nxt]
-            k += 1
+        elif t in REDIRECTS or t == "<<<":
+            if AS_WORDS and nxt in ENDS:
+                TWO_WAYS = True  # it ends the command, and is no target
+            elif nxt is not None:
+                if t in STDIN_WORDS:
+                    seg += [STDIN_WORDS[t], nxt.translate(UNMARK)]
+                k += 1  # its target
         else:
-            seg.append(t)
+            seg.append(t.translate(UNMARK))
             last = None
         k += 1
     if seg:
@@ -1297,6 +1325,8 @@ def analyze_text(text, ctx, res, depth=0, bodies=None):
         return
     if depth:
         text = split_substs(text)
+    if STAND_IN.search(text):  # refused, and read on: the rest of the line is still judged
+        res.unsure("it holds a Unicode noncharacter (U+FDD0 to U+FDD6), which the guard uses itself")
     text, own = cut_heredocs(text)
     bodies = (bodies or []) + []
     base = len(bodies)
@@ -2883,6 +2913,20 @@ SUSPECT = re.compile(r"\b(git|gh|rm|find|eval|xargs|bash|sh|zsh|python[0-9.]*|no
 
 
 def decide(command, cwd):
+    """The answer with quoted operators read as words and, where that can differ, the stricter
+    of it and the answer with the quotes dropped."""
+    global AS_WORDS, TWO_WAYS
+    AS_WORDS, TWO_WAYS = True, False
+    worst = _every_reading(command, cwd)
+    if TWO_WAYS and not worst.refuses():
+        AS_WORDS = False
+        res = _every_reading(command, cwd)
+        if res.refuses() or (res.ask and not worst.ask):
+            worst = res
+    return worst
+
+
+def _every_reading(command, cwd):
     """Judge every reading of the command and return the strictest: one that refuses, else one
     that asks."""
     global READINGS

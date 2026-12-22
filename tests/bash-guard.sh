@@ -2559,6 +2559,63 @@ probe allow $'echo [; cat <<EOF\nhello\nEOF'
 probe ask $'echo "<<n"\ngit branch -d old'
 probe deny $'git branch -d old; echo "<<n"\nrm -rf ~/x'
 probe ask $'git branch -d old; echo "<<n"\necho ok'
+
+# #208: shlex drops quotes, so a quoted or escaped > or < was read as a redirection, which took
+# the ; or && after it as its target, and the command after that was never judged.
+probe deny 'echo ">"; git push --force origin x'
+probe deny "echo '>>' && git push --force origin x"
+probe deny 'echo \>; git push --force origin x'
+probe deny $'echo "<"\ngit push --force origin x'
+probe deny "echo \$'>'; git push --force origin x"
+probe deny 'echo ">"">"; git push --force origin x'
+probe deny "echo '<<<'; git push --force origin x"
+probe deny "echo '&>' && git push --force origin x"
+probe deny "echo '<>'; git push --force origin x"
+probe deny "echo '>|'; git push --force origin x"
+probe deny 'echo 2 ">"; git push --force origin x'
+probe deny 'echo "a\"b" ">"; git push --force origin x'
+probe deny "echo \\' \">\"; git push --force origin x"
+# the words after a quoted operator, and after a real redirection, are still judged
+probe deny 'rm ">" -rf ~/x'
+probe deny 'git push ">" --force origin x'
+probe deny "git push '>' --force origin x"
+probe deny 'rm "a\"b" ">" -rf ~/x'
+probe deny "bash -c 'true; git push --force origin x'"
+probe deny 'rm > log -rf ~/x'
+probe deny 'find . -exec true {} \; -delete'
+# so are the words after each of the other quoted operators
+probe deny 'rm "<" -rf ~/x'
+probe deny 'rm "|" -rf ~/x'
+probe deny 'rm "&&" -rf ~/x'
+probe deny 'rm "(" -rf ~/x'
+probe deny 'find . \( -name a \) -delete'
+# a redirection never takes the operator that ends a command as its target
+probe deny 'echo hi >; git push --force origin x'
+probe deny 'cat < && git push --force origin x'
+probe deny 'cat <<<; git push --force origin x'
+# a quoted target is a target, and a file read through a quoted name is still read
+mkdir -p "$root/quoted"; printf 'git reset --hard\n' >"$root/quoted/a;b.sh"
+probe deny 'bash < "a;b.sh"' "$root/quoted"
+probe allow 'echo hi > ";" rm -rf ~/x'
+probe allow 'echo hi > ";"'
+# the answer with the quotes dropped is kept where it is the stricter one
+probe deny 'echo ";" rm -rf ~/x'
+# the stand-in for a quoted > is a noncharacter; a command that holds one itself is refused
+probe deny $'eval git push origin \xef\xb7\x96 --force'
+probe deny $'\xef\xb7\x96; r{m,} -rf ~/x'
+probe deny 'rm >>| log -rf ~/x'
+probe ask 'echo ";" git branch -d old'
+# and an ask is kept where the quotes dropped would allow
+probe ask 'git branch ">" -d old'
+# zsh's >! overwrites: the ! is part of it, not the end of the command
+probe allow 'echo x >! rm -rf ~/x'
+probe allow 'grep ">" f'
+probe allow 'echo "a > b" > out'
+probe allow "awk '\$1 > 3' f"
+probe allow 'sort < in > out 2>&1'
+probe allow $'cat <<\'EOF\' > f\nx\nEOF'
+probe allow "bash -c 'echo a; git status'"
+probe allow 'echo ">"; git status'
 probe allow $'echo "<<a <<b <<c <<d"\necho ok'
 probe allow 'echo "<<a <<b <<c <<d <<e"'
 reason_is "too many doubtful spots says to split" '*split the command up*' $'echo "<<a <<b <<c <<d <<e"\necho ok'

@@ -810,6 +810,10 @@ raw() { # name, want, reason pattern, raw stdin text
 echo "== prohibited: deny, in the Codex guard's name"
 pro='Codex guard: *permanently prohibited*'
 probe deny 'git push --force origin feat/x' "$feat" "$pro"
+probe deny 'echo ">"; git push --force origin feat/x' "$feat" "$pro"
+probe deny "echo '>>' && git push --force origin feat/x" "$feat" "$pro"
+probe deny 'echo \>; git push --force origin feat/x' "$feat" "$pro"
+probe deny $'echo "<"\ngit push --force origin feat/x' "$feat" "$pro"
 probe deny 'rm -rf build' "$feat" "$pro"
 probe deny 'bash -c "git reset --hard HEAD"' "$feat" "$pro"
 probe deny 'git worktree remove --force ../wt' "$feat" "$pro"
