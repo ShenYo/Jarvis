@@ -199,10 +199,14 @@ prohibited. When it cannot parse the command at all, it refuses it if it names
   a digit is taken for a shift on the string's last line, and the string is
   judged again with that `<<` and its word taken out. Before the last line it is
   refused, so a script that writes `1 << 20` into several lines of source, and
-  can start a process, goes in a file. A heredoc in a substitution needs its
-  closing `)` on a line after the terminator: `$(cat <<EOF)` on one line is
-  refused, as is a heredoc in backticks, and a body line there that starts with
-  the word and holds a `)`, which bash takes for the end.
+  can start a process, goes in a file. Lines are those of the source: an escaped
+  `\n` does not count as one, so a heredoc spelled with it can still pass
+  ([#202](https://github.com/ShenYo/Jarvis/issues/202)). In a `$(…)`, the lines
+  around the substitution count too, for `((…))` and for a string.
+  A heredoc in a substitution needs its closing `)` on a line after the
+  terminator: `$(cat <<EOF)` on one line is refused, as is a heredoc in
+  backticks, and a body line there that starts with the word and holds a `)`,
+  which bash takes for the end.
   In an unquoted heredoc the shell runs `$(…)` and backticks, so the guard
   judges them as commands. It refuses there a `<<` inside such a substitution
   (a `<<<` or a shift in `$((…))` without parentheses aside) and a `\"` after a
