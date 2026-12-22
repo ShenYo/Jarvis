@@ -102,7 +102,7 @@ upstream:
 
 History, which records what happened upstream and can stay:
 [`docs/history.md`](./history.md), the changelog, the Codex evidence in
-`docs/dispatch/codex.md`, and `tests/`. Links to upstream's issues, pull requests and
+`docs/dispatch/codex-verification.md`, and `tests/`. Links to upstream's issues, pull requests and
 commits elsewhere are references, not instructions, and can stay too. The
 `LICENSE` holds the upstream copyright line.
 

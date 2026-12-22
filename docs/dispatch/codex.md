@@ -2,7 +2,7 @@
 
 > **中文摘要**：Codex 派工與協作工具；各 tier 的模型與 effort 見 `model-routing.md`。native child 只讀，寫入的 child 以 `codex exec` 在自己的 worktree 執行。
 > 2026-11-04 已確認 `!` 的 GitHub API／SSH 為 agent 身分；外部終端機仍使用 owner 身分。
-> owner 已在 #53 以 ShenYo Approve agent 的 PR；本次另記錄 config 風險與 live guard 未攔截的結果。
+> 覆寫 `shell_environment_policy` 會讓身分變數失效；實測紀錄見 [`codex-verification.md`](./codex-verification.md)。
 > 尚待驗證的項目見 [`codex-pending-action-items.md`](./codex-pending-action-items.md)。
 
 This adapter makes [`policy.md`](./policy.md) executable in Codex. The policy
@@ -114,7 +114,8 @@ report contract and fresh-verifier selection.
 
 ## Agent identity
 
-Commands Codex runs, approved escalated ones and the owner's `!` included, keep
-the agent's Git identity; the owner commits from an external terminal
-([how it is set up](../agent-identity.md)). What was run to establish this is in
-[`codex-verification.md`](./codex-verification.md).
+Under the installed policy, commands Codex runs, approved escalated ones and the
+owner's `!` included, keep the agent's Git identity; a `-c` or `--profile`
+override of `shell_environment_policy` can drop it. The owner commits from an
+external terminal ([how it is set up](../agent-identity.md)). What was run to
+establish this is in [`codex-verification.md`](./codex-verification.md).
