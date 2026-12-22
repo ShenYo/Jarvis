@@ -42,10 +42,10 @@ bash ~/.Jarvis/scripts/apply-statusline.sh --check  # read-only drift check
   Codex `config.toml` uses Python 3.11+ `tomllib`; during `--check`, if
   `tomllib` is missing, `apply-statusline.sh` emits a `WARN  ` line so
   [`scripts/doctor.sh`](../scripts/doctor.sh) reports `statusline` as
-  `UNVERIFIED`. Codex patching expects a `[tui]` table header (or no `tui`
-  section yet); a `config.toml` that defines `tui` only with dotted keys
-  (such as `tui.theme = ...`) fails safely (`exit 2`) without modifying the
-  file.
+  `UNVERIFIED`. Codex patching writes under the `[tui]` table header, adding
+  one when there is none (sub-tables such as `[tui.keymap]` may exist); a
+  `config.toml` that defines `tui` with dotted keys (such as `tui.theme = ...`)
+  or an inline table fails safely (`exit 2`) without modifying the file.
 - **agy CLI protection boundary:** `~/.gemini/antigravity-cli` is protected
   from direct agent edits during AI sessions. Edit [`statusline/agy-statusline.sh`](../statusline/agy-statusline.sh)
   here in Jarvis, run tests, and apply it to your machine by running

@@ -205,6 +205,19 @@ check "Codex invalid TOML --check: exits 1" bash -c 'test "$1" = 1 && grep -q "c
 run; rc=$?
 check "Codex invalid TOML: exits 2 and pre-flight writes nothing to Claude" test "$rc" = 2 -a ! -e "$cl/statusline-command.sh" -a ! -e "$cl/settings.json"
 
+for header in '[tui.model_availability_nux]' '[projects."/a/[slug]"]'; do
+  sandbox
+  mkdir -p "$cx"
+  case $header in
+    '[tui.'*) printf '%s\n"gpt-6" = 1\n' "$header" >"$cx/config.toml" ;;
+    *)        printf '[tui]\ntheme = "dark"\n\n%s\ntrust_level = "trusted"\n' "$header" >"$cx/config.toml" ;;
+  esac
+  run; rc=$?
+  check "Codex config with $header: patched, header kept" bash -c '
+    test "$1" = 0 && grep -qxF "$3" "$2" && python3 -c "import sys, tomllib; assert tomllib.load(open(sys.argv[1], \"rb\"))[\"tui\"][\"status_line_use_colors\"] is True" "$2"
+  ' _ "$rc" "$cx/config.toml" "$header"
+done
+
 # 6. Symlink at script destination and non-executable script check
 sandbox
 mkdir -p "$cl"
@@ -216,7 +229,9 @@ run; rc=$?
 check "script symlink: apply replaces with regular copy and preserves source" bash -c '
   test "$1" = 0 -a -f "$2" -a ! -L "$2" && cmp -s "$3" "$2" && test ! -L "$3"
 ' _ "$rc" "$cl/statusline-command.sh" "$claude_src"
-chmod 644 "$cl/statusline-command.sh"
+printf 'the user original\n' >"$cl/statusline-command.sh.statusline-backup"
+# never chmod through a link: it would change the tracked source
+[ ! -L "$cl/statusline-command.sh" ] && chmod 644 "$cl/statusline-command.sh"
 run --check; rc=$?
 check "script non-executable 0644: --check exits 1 and reports not executable" bash -c '
   test "$1" = 1 && grep -q "not executable" "$2"
@@ -225,6 +240,8 @@ run; rc=$?
 check "script non-executable 0644: apply restores executable bit" bash -c '
   test "$1" = 0 -a -x "$2" && cmp -s "$3" "$2"
 ' _ "$rc" "$cl/statusline-command.sh" "$claude_src"
+check "script non-executable 0644: apply leaves the backup alone" \
+  grep -qx 'the user original' "$cl/statusline-command.sh.statusline-backup"
 
 # 7. Directory and symlink-to-directory at script destination and settings/config paths refused
 for kind in directory link; do
@@ -240,14 +257,32 @@ for kind in directory link; do
   check "script dest $kind: --check exits 1" test "$rc" = 1
 done
 
-sandbox
-mkdir -p "$cl/settings.json" "$cx/config.toml"
-run --check; rc=$?
-check "directory settings.json/config.toml: --check exits 1" test "$rc" = 1
-run; rc=$?
-check "directory settings.json: apply exits 2 and writes nothing" bash -c '
-  test "$1" = 2 && grep -q "is a directory" "$2" && test ! -e "$3"
-' _ "$rc" "$dir/out" "$cx/config.toml/statusline-backup"
+# one sandbox per CLI, so each directory guard is the only thing that can fail
+for cli in claude agy codex; do
+  sandbox
+  case $cli in
+    claude) cfg="$cl/settings.json" ;;
+    agy)    cfg="$ag/settings.json" ;;
+    codex)  cfg="$cx/config.toml" ;;
+  esac
+  mkdir -p "$(dirname "$cfg")"
+  run; seeded=$?
+  rm "$cfg"; mkdir "$cfg"
+  run --check; rc=$?
+  check "$cli config is a directory: --check exits 1" test "$seeded" = 0 -a "$rc" = 1
+
+  sandbox
+  case $cli in
+    claude) cfg="$cl/settings.json"; other="$cx/config.toml" ;;
+    agy)    cfg="$ag/settings.json"; other="$cl/settings.json" ;;
+    codex)  cfg="$cx/config.toml";  other="$cl/settings.json" ;;
+  esac
+  mkdir -p "$cfg" "$(dirname "$other")"
+  run; rc=$?
+  check "$cli config is a directory: apply exits 2 and writes nothing" bash -c '
+    test "$1" = 2 && grep -q "is a directory" "$2" && test ! -e "$3" -a -z "$(find "$4" -name statusline-command.sh)"
+  ' _ "$rc" "$dir/out" "$other" "$dir"
+done
 
 # 8. Script destination resolving inside checkout refused (using fake checkout)
 sandbox
@@ -323,6 +358,16 @@ PATH="$notoml:$goodpy" HOME="$dir" bash "$apply" >"$dir/out" 2>&1; rc=$?
 check "python3 fallback across PATH: skips broken first python3 and succeeds" bash -c '
   test "$1" = 0 && python3 -c "import sys, tomllib; assert tomllib.load(open(sys.argv[1], \"rb\"))[\"tui\"][\"status_line_use_colors\"] is True" "$2"
 ' _ "$rc" "$cx/config.toml"
+
+mkdir -p "$root/verpy-bin" "$dir/evil"
+ln -sf "$real_py3" "$root/verpy-bin/python3.13"
+rm -f "$cx/config.toml"
+PATH="$notoml:$root/verpy-bin" HOME="$dir" bash "$apply" >"$dir/out" 2>&1; rc=$?
+check "only a versioned python3.13 has tomllib: apply uses it" bash -c 'test "$1" = 0 && grep -q "^status_line_use_colors" "$2"' _ "$rc" "$cx/config.toml"
+printf 'raise ImportError("hostile PYTHONPATH")\n' >"$dir/evil/tomllib.py"
+rm -f "$cx/config.toml"
+PYTHONPATH="$dir/evil" HOME="$dir" bash "$apply" >"$dir/out" 2>&1; rc=$?
+check "hostile PYTHONPATH: python runs isolated (-I)" bash -c 'test "$1" = 0 && grep -q "^status_line_use_colors" "$2"' _ "$rc" "$cx/config.toml"
 
 # 13. --help output and usage error exit codes
 sandbox

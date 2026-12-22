@@ -213,7 +213,8 @@ def array_end_index(lines, start_idx):
 
 
 lines = text.splitlines(keepends=True)
-header_re = re.compile(r"^\s*(?:\[\[([^\[\]]+)\]\]|\[([^\[\]]+)\])\s*(?:#.*)?$")
+name_re = r"""((?:"(?:[^"\\]|\\.)*"|'[^']*'|[^\[\]"'])+)"""  # quoted keys may hold brackets
+header_re = re.compile(rf"^\s*(?:\[\[{name_re}\]\]|\[{name_re}\])\s*(?:#.*)?$")
 key_re = re.compile(r"^\s*([A-Za-z0-9_-]+)\s*=")
 
 tui_start = None
@@ -230,9 +231,6 @@ for i, line in enumerate(lines):
         break
 
 if tui_start is None:
-    if "tui" in parsed:
-        sys.stderr.write("config.toml defines tui without a [tui] table header; move tui keys under [tui] first\n")
-        sys.exit(2)
     new_lines = list(lines)
     if new_lines:
         if not new_lines[-1].endswith("\n"):
@@ -282,7 +280,11 @@ new_text = "".join(new_lines)
 try:
     check_parsed = tomllib.loads(new_text)
 except Exception as exc:
-    sys.stderr.write(f"Patched TOML invalid: {exc}\n")
+    if tui_start is None and "tui" in parsed:
+        # dotted or inline tui keys: TOML forbids declaring [tui] again
+        sys.stderr.write("config.toml defines tui without a [tui] table header; move tui keys under [tui] first\n")
+    else:
+        sys.stderr.write(f"Patched TOML invalid: {exc}\n")
     sys.exit(2)
 
 check_tui = check_parsed.get("tui")
@@ -485,6 +487,11 @@ install_script() { # <src> <dst> <state>
   local src=$1 dst=$2 st=$3 tmp
   if [ "$st" = ok ]; then
     echo "apply-statusline: $dst already matches $src"
+    return 0
+  fi
+  if [ "$st" = mode ]; then
+    chmod 755 "$dst"  # content already matches: leave the backup alone
+    echo "apply-statusline: restored mode 0755 on $dst"
     return 0
   fi
   mkdir -p "$(dirname "$dst")"
