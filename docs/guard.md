@@ -640,7 +640,7 @@ router-level PreToolUse refusal before the tool ran. These differing session
 results do not establish why the continuing session missed the refusal, and a
 successful static trust or identity check alone does not assure live hook
 delivery. The normal-write identity check passed on [PR #65](https://github.com/ShenYo/Jarvis/pull/65). See [Codex
-verification](./dispatch/codex.md#verification-20261104-2324-codex-cli-01660).
+verification](./dispatch/codex-verification.md#verification-20261104-2324-codex-cli-01660).
 
 The refusal says what to do:
 
