@@ -98,7 +98,8 @@ runner 或別人的筆電上沒有這個 repository 的副本。因此專案所�
   [Agent identity](./docs/agent-identity.md)。
 - **Session notes。** 壓縮之前，
   [`session-notes`](./.agents/skills/session-notes/SKILL.md) Skill 會把 session 的工作狀態
-  存進每個 session 一個的檔案，兩個 Claude Code hook 則告訴 agent 什麼時候更新、什麼時候讀回來；
+  存進每個 session 一個的檔案，Claude Code hook 則告訴 agent 什麼時候更新、什麼時候讀回來
+  （用量額度快用完時也會提醒，需要 status line 寫出用量檔）；
   session 開始或 resume 時，同一個 hook 會列出該 repository 進行中與被標記的 task handoff；
   agy 的新 session（resume 不會）也會拿到同一份清單
   （[Session notes](./docs/session-notes.md)）。
@@ -114,10 +115,10 @@ runner 或別人的筆電上沒有這個 repository 的副本。因此專案所�
 
 ## 目前盤點
 
-這個 checkout 有 34 個 canonical `SKILL.md` 檔案、34 個 Claude bridge links、34 個
-Codex bridge links，以及 32 筆 lock entries。除了在這裡撰寫的 `session-notes` 與 `ship-pr`，每個
+這個 checkout 有 35 個 canonical `SKILL.md` 檔案、35 個 Claude bridge links、35 個
+Codex bridge links，以及 32 筆 lock entries。除了在這裡撰寫的 `session-notes`、`ship-pr` 與 `pick-up`，每個
 canonical Skill 都是 CLI-managed，而且全部可由 Claude Code 與 Codex 經由 bridge、由
-agy 原生讀取。下面最後一個指令只會印出這兩個。
+agy 原生讀取。下面最後一個指令只會印出這三個。
 
 `skills` CLI 會寫入 canonical 副本與 lock entry，但不會建立 bridge，因此它安裝的
 Skill 在 [`sync-personal-skills.sh`](./sync-personal-skills.sh) 執行之前，對 Claude
