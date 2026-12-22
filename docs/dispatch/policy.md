@@ -80,11 +80,19 @@ path outside its own stops and reports `BLOCKED` instead of editing.
 
 An assignee never commits, pushes or writes to GitHub. The Commander checks
 the report and the worktree's diff, then brings the change into the working
-branch under the repository's Git rules. Removing a worktree and deleting a
-branch are never the agent's under the
-[Git safety boundary](../git-guideline/safety-boundary.md): after
-integrating, the Commander names each `git worktree remove --force <path>`
-and `git branch -D <branch>` for the assignee, and the owner runs them.
+branch under the repository's Git rules.
+
+An assignee removes no worktree and deletes no branch. The Commander cleans up
+after integrating, under the repository's Git rules, or the
+[Git safety boundary](../git-guideline/safety-boundary.md) where it has none:
+`git worktree remove <path>`, then `git branch -D <branch>`, each after the
+boundary's deletion check, which names the ignored files that go with the
+worktree (`git -C <path> status --short --ignored`), and allowed by the user in
+the permission prompt. A worktree with uncommitted or untracked files, such as a
+writer's whose change was copied out, is refused without `--force`: name
+`git worktree remove --force <path>` for the user to run, and delete its branch
+through the prompt once the worktree is gone. In Codex and agy, which cannot
+ask, the user runs them all.
 
 ## Escalation and de-escalation
 
