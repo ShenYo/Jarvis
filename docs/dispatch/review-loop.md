@@ -46,7 +46,8 @@ marks the PR ready earlier, such as `implement-spec` step 8, does not apply.
 
 This covers the PRs an agent opens. On a PR no agent opened, the owner's own
 included, draft or ready, the loop never changes its state: do not mark it
-ready or return it to draft, edit its title, or arm auto-merge. Only comment.
+ready or return it to draft, edit its title or its `draft` label, or arm
+auto-merge. Only comment.
 A PR exempt from the review ([When it runs](#when-it-runs)) opens as a draft
 too: wait for its checks, and count them, as in [How it ends](#how-it-ends).
 Unless one failed, or a required one is held back by the draft, mark it ready,
@@ -65,8 +66,8 @@ with no closing comment; otherwise it stays a draft and you tell the owner.
   not show it, then open the PR with it:
 
   ```sh
-  gh label create draft -R <owner/repo> --color BFD4F2 --description "Agent PR not ready for review"
-  gh pr create --label draft
+  gh label create draft -R <owner/repo> --color BFD4F2 --description "Agent PR not ready for the owner's final check"
+  gh pr create --label draft ...
   ```
 
   Wherever this document says to mark the PR ready, run
@@ -422,7 +423,7 @@ Run this single linear flow in order:
    - **Otherwise,** confirm `headRefOid == $head` (if changed, restart at step
      1), record `PREV` (step 1) for any check that already ran on this head and
      will re-run on ready, then run `gh pr ready <n> -R <owner/repo>`. If that
-     fails, read `isDraft` back and run `gh pr ready <n> --undo -R <owner/repo>`
+     fails, read `isDraft,labels` back and run `gh pr ready <n> --undo -R <owner/repo>`
      if it is already ready, then post "Stopped" with the error, arm nothing,
      and tell the owner.
 

@@ -83,7 +83,7 @@ merged, `--auto` stays refused on a repository, which is the intended order.
 
 **It comes after the pull request is ready.** A draft cannot be merged, so an
 agent arms auto-merge only once it has marked its draft ready, or has removed
-its work-in-progress mark
+its `draft` label
 ([review loop](../dispatch/review-loop.md#how-it-ends)).
 
 **The form is exact.** The accepted forms are the whole command, nothing around
