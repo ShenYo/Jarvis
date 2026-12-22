@@ -150,9 +150,9 @@ offering or starting a change that ends in a pull request:
 1. **Look** for work on the same files: open pull requests
    (`gh pr list --state open --json number,title,body,files`), pushed branches
    that have none, and this machine's worktrees (`git worktree list`, then each
-   one's uncommitted and unmerged changes). Compare files, not titles; a new
-   claim lists its files only in its body. Where the work overlaps, ask the
-   user before building.
+   one's uncommitted and unmerged changes, skipping a clean one whose pull
+   request merged). Compare files, not titles; a new claim lists its files only
+   in its body. Where the work overlaps, ask the user before building.
 2. **Claim** it before implementing, where you may push and open pull requests:
    push the branch with an empty commit marked `[skip ci]` and open a draft
    pull request naming the goal and the files you expect to change. Then look
