@@ -68,10 +68,12 @@ in the command's description, or in your message where the tool has none.
 
 ### Hand work to cheaper models, and verify it here
 
-The main session plans, decides, integrates and verifies. Work that is
-explicit, or simple but long, and would take about five or more tool calls or
-a large amount of reading, goes to a subagent on a cheaper model, to save
-tokens and keep this context small. Anything shorter it does itself: a brief
+The main session plans, decides, integrates and verifies. To save tokens and
+keep this context small, it hands work to a subagent on a cheaper model when
+the work is explicit, does not depend on what this session already knows, and
+is large enough to repay a cold start: a wide search across many files, a long
+mechanical batch, or heavy reading where only the conclusion matters. It does
+the rest itself, including anything a handful of tool calls finishes: a brief
 and a verification cost more than a short task.
 
 The main session keeps design, judgment, triage of review findings, Git and

@@ -46,9 +46,8 @@ ID is what that CLI's model flag accepts.
 | `escalation` | `fable`, effort chosen with the user | `gpt-6.2-astra`, effort `high`, TODO | `Gemini 4 Carbon (High)` |
 <!-- routing-table:end -->
 
-1. **Claude Code** aliases follow the newest model of each family (on
-   2026-12-06: `claude-haiku-5-5`, `claude-sonnet-5-5`, `claude-opus-5-5`,
-   `claude-fable-5-2`). The Agent tool's `effort` takes
+1. **Claude Code** aliases follow the newest model of each family, so no
+   model ID is pinned here. The Agent tool's `effort` takes
    `low|medium|high|xhigh|max`.
 2. **agy** families map to Claude by the owner's table: Hydrogen ≈ Sonnet,
    Neon ≈ Opus, Carbon ≈ Fable (or Opus at high effort). agy has no
