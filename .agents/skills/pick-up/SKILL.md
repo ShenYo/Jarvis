@@ -24,8 +24,8 @@ Take the first row that fits:
 | Here | Record |
 | --- | --- |
 | This session's notes file exists, and the owner named no other task | Read all of it. |
-| There are handoffs, listed as "Picking up" in "Handoff format" says | Read the newest section of the one the owner named, else of the one that names this worktree. Only when neither settles it, ask the owner which, and wait. |
-| Neither | Say so, and ask the owner what to continue. |
+| There are handoffs, listed as "Picking up" in "Handoff format" says | When the owner named a task, read the newest section of its handoff; if it has none, say so and ask. Otherwise read that of the one that names this worktree. When none does, or several do, ask which, and wait. |
+| Neither fits | Say so, and ask the owner what to continue. |
 
 Done when you have read a record, or the owner has been asked.
 
