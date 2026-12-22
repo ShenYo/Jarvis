@@ -1294,7 +1294,8 @@ def segments(text):
         ARGUMENT_SEEN = ARGUMENT_SEEN or argument
         if argument and KEEP_RESERVED:
             seg.append(t)
-            starts.append(len(seg))
+            if len(starts) <= MAX_KEPT:  # one more than the limit is refused; each costs a copy
+                starts.append(len(seg))
         elif t in SEPARATORS:
             if seg:
                 out.append([op, seg, op in FORKS or t in FORKS, [seg[k:] for k in starts]])

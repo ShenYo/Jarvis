@@ -1164,6 +1164,17 @@ reading_is "budget spent: a second reading is refused, not skipped" timeout -1 $
 reading_is "budget spent: a command read one way is still judged" allow -1 'echo hi'
 reading_is "budget open: a ! argument is also read as a word" allow 5 'echo ! x'
 reading_is "budget spent: a ! argument is not read further, and is refused" timeout -1 'echo ! x'
+kept=$("$py" -I - "$hook" <<'EOF'
+import importlib.util, sys
+sys.dont_write_bytecode = True
+spec = importlib.util.spec_from_file_location("bash_guard", sys.argv[1])
+guard = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(guard)
+guard.KEEP_RESERVED = True
+print(len(guard.segments("echo" + " !" * 100)[0][3]) - guard.MAX_KEPT)
+EOF
+)
+assert "a flood of ! arguments is not copied once for each of them" [ "$kept" = 1 ]
 echo "-- refused: the repository is not named, or is named two ways, or the environment redirects gh"
 gh_stub probe ask 'gh pr merge 12 --auto'
 reason_is "no -R: the reason asks for an explicit repository" "*--auto needs an explicit -R owner/repo*docs/git-guideline/safety-boundary.md*" 'gh pr merge 12 --auto'
@@ -2614,6 +2625,12 @@ probe allow "if true; then { cd $feat; git push; }; fi" "$onmain"
 # a command read from a later word does not move the shell's directory
 mkdir -p "$feat/d"
 probe allow 'echo ! ! cd ..; git push' "$feat/d"
+# a keyword before the command does not make its arguments reserved words
+probe deny 'if rm ! -rf ~/x; then :; fi'
+# a command read from a later word still has its heredoc
+probe deny $'coproc N { sh <<E\nfind . ! -name x -delete\nE\n}'
+# such a word counts for its own command only
+probe allow '[ ! a ]; echo x rm -rf ~/y'
 # each such word is another command to judge, up to a limit
 probe allow 'echo ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! !'
 reason_is "too many reserved words as arguments says to split" '*split the command up*' 'echo ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! !'

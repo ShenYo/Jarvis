@@ -226,7 +226,9 @@ stand. Where one follows a word that is no keyword (`find . ! -name x -delete`,
 and takes the stricter of the two. In that reading a command may also start
 after each such word, as after the `{` of `if [ -f x ] { cmd }`. More than 16
 such words in one command, or the guard's 6 s budget spent while reading them,
-is refused: split the command up.
+is refused: split the command up. A `cd` right after such a `{` is not followed
+in that reading, so `function f { cd <worktree> && git push; }` is judged in the
+directory before it: write `f() { …; }` or `git -C`.
 
 zsh's `repeat <n> cmd`, `coproc cmd` and the short form `if [[ … ]] cmd` (also
 `while`, `until`) are read as `cmd`. An
