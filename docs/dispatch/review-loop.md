@@ -60,9 +60,9 @@ with no closing comment; otherwise it stays a draft and you tell the owner.
   [a review on demand](https://docs.sourcery.ai/Code-Review/Code-Reviews-on-Pull-Requests/Interacting-with-Sourcery/).
   On [#160](https://github.com/ShenYo/Jarvis/pull/160) it reviewed the draft
   after that comment. If no review has come when the loop ends, list that under
-  "Not verified". Out of its monthly quota, Sourcery comments that it didn't
-  review and its check shows `skipping`: that is no review either, so list it
-  there too.
+  "Not verified". Out of its monthly quota, Sourcery only comments that it
+  didn't review: list that there too, and wait with `CHECK=''`, since no check
+  comes on the draft. A `skipping` one appears once the PR is ready.
 - **Where GitHub refuses `--draft`,** mark the PR with a `draft` label instead.
   Create the label first if `gh label list -R <owner/repo> --search draft` does
   not show it, then open the PR with it:
@@ -444,11 +444,13 @@ Run this single linear flow in order:
    repo with no checks has nothing to wait for.
 
    **No runner took the job:** a GitHub Actions job that ended `cancelled` with
-   no steps (`gh run view <run-id> -R <owner/repo> --json jobs`), and whose run
-   says it "was not acquired by Runner", tested nothing. macOS runners run short
-   at times. Re-run it without asking
-   (`gh run rerun <run-id> --failed -R <owner/repo>`) and keep waiting, up to
-   the same bound; if no runner has taken it by then, it counts as failed.
+   no steps (`gh run view <run-id> -R <owner/repo> --json jobs`) tested nothing
+   when `gh run view <run-id> -R <owner/repo>` says under ANNOTATIONS that it
+   "was not acquired by Runner"; a superseded run looks the same but for that
+   line. macOS runners run short at times. Without asking, record `PREV` for that
+   job, re-run it (`gh run rerun <run-id> --failed -R <owner/repo>`), and wait
+   again with `CHECK` set to its name and `end` left as it was. If no runner has
+   taken it by then, it counts as failed.
 
 2. **List review threads again (still a draft):**
 

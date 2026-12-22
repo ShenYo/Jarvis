@@ -17,9 +17,9 @@ carries a note, found through [`CHANGELOG.md`](../CHANGELOG.md), above all a MIN
 one, which says what changed, why, and what to do on this machine afterwards.
 
 A pull request adds its entry between two entries already under `## Unreleased`,
-not first or last there: two open pull requests that add at the same place
-conflict once one merges, and the push that resolves it drops the owner's
-approval. With fewer than two entries, any place will do.
+not first or last there, at a place no other open pull request uses: two that
+add at the same place conflict once one merges, and the push that resolves it
+drops the owner's approval. With fewer than two entries, any place will do.
 
 To cut a release, the pull request that makes it adds the entry under
 `## Unreleased`, at the top of the file for the newest major version in
