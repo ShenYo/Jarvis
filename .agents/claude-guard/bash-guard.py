@@ -526,42 +526,50 @@ def _scan_paren_sub(text, start):
     return text[start:j - 1], j
 
 
-# In a $((...)) body the shells disagree on what these characters mean (zsh balances
-# [ ] and a quote does not quote; dash and bash count parentheses another way), so a body
-# holding one outside a nested substitution is refused rather than read.
-ARITH_UNREADABLE = frozenset("'\"\\[]#;\n")
-# ${n:-0}: a default that is a plain number cannot hide anything, so it is read as 0.
-ARITH_DEFAULT_RE = re.compile(r"\$\{[A-Za-z_][A-Za-z0-9_]*:?[-=+]-?[0-9]+\}")
+# What a $((...)) body may hold outside its nested substitutions: names and numbers, $name,
+# ${name}, a ${name:-N} default with a plain decimal N, blanks, arithmetic operators, commas
+# and parentheses. The shells disagree on how other text ends or reads (quotes, # ; [ ], a
+# ${x%(}), so the list says what is accepted, and a feature not on it is refused. Each branch
+# starts differently, so a long body that does not match costs one pass.
+ARITH_PLAIN_RE = re.compile(
+    r"(?:"
+    r"[A-Za-z0-9_ \t+\-*/%<>=!&|^~,?:()]"
+    r"|\$[A-Za-z_]"
+    r"|\$\{[A-Za-z_][A-Za-z0-9_]*(?::?[-=][0-9]+)?\}"
+    r")*")
 ARITH_UNREADABLE_REASON = (
-    "a $((...)) holds a quote, a backslash, [ ], #, ; or a newline, and the shells disagree on "
-    "how they end or read such arithmetic, so the guard cannot tell what runs; "
-    "move the value into a variable first")
+    "a $((...)) holds something other than plain arithmetic (names, numbers, $name, ${name}, "
+    "${name:-N}, operators and parentheses), so the guard cannot tell whether zsh runs it as "
+    "arithmetic or as commands; move the value into a variable first")
 
 
-def _arithmetic_body(sub_text):
-    """The inner text of `$((...))`. None unless zsh reads it as arithmetic: one pair of
-    parentheses around a body whose parentheses balance, not counting those inside a nested
-    substitution. Otherwise (body, clean): `clean` is False when the body holds a character
-    the shells read differently outside a nested substitution."""
-    if not (sub_text.startswith("(") and sub_text.endswith(")")):
-        return None
-    body = ARITH_DEFAULT_RE.sub("0", sub_text[1:-1])
-    depth, clean, i, n = 0, True, 0, len(body)
+def _read_arithmetic(sub_text):
+    """Read the inner text of `$((...))`. Returns (plain, nested, balanced): the nested $(...)
+    and backtick substitutions, cut out of the raw text unchanged; `plain` when the rest holds
+    only ARITH_PLAIN_RE; `balanced` when zsh reads the whole as arithmetic, one pair of
+    parentheses around a body whose parentheses, outside the substitutions, balance."""
+    wrapped = sub_text.endswith(")")
+    body = sub_text[1:-1] if wrapped else sub_text[1:]
+    nested, rest, last, i, n = [], [], 0, 0, len(body)
     while i < n:
-        ch = body[i]
         if body.startswith("$(", i):
-            i = _scan_paren_sub(body, i + 2)[1]
+            end = _scan_paren_sub(body, i + 2)[1]
+        elif body[i] == "`":
+            end = _scan_backtick(body, i + 1, False)[1]
+        else:
+            i += 1
             continue
-        if ch == "`":
-            i = _scan_backtick(body, i + 1, False)[1]
-            continue
-        if ch in ARITH_UNREADABLE:
-            clean = False
+        rest.append(body[last:i])
+        nested.append(body[i:end])
+        i = last = end
+    rest.append(body[last:])
+    plain = all(ARITH_PLAIN_RE.fullmatch(part) for part in rest)
+    depth = 0
+    for ch in "".join(rest):
         depth += (ch == "(") - (ch == ")")
         if depth < 0:
-            return None
-        i += 1
-    return (body, clean) if depth == 0 else None
+            break
+    return plain, nested, wrapped and depth == 0
 
 
 def _continued_opener(text, i):
@@ -573,11 +581,12 @@ def _continued_opener(text, i):
     j = i + 1
     while text.startswith("\\\n", j):
         j += 2
-    return text[j:j + 1] in ("(", "{", "'", '"')
+    openers = ("(", "{", "'", '"') if text[i] == "$" else ("(",)
+    return text[j:j + 1] in openers
 
 
 CONTINUED_OPENER_REASON = (
-    "a backslash-newline between $ (or < > =) and ( { ' \" lets zsh join the lines into a "
+    "a backslash-newline between $ and ( { ' \", or between < > = and (, lets zsh join the lines into a "
     "substitution or expansion the guard does not see; write it on one line")
 
 
@@ -675,6 +684,9 @@ def scan_param_expansion(text, start, outer_quote, subs, problems, slash_op=Fals
                                           may_split())
             parts.append(rep)
             continue
+        if (text.startswith("$((", j)
+                and not _read_arithmetic(_scan_paren_sub(text, j + 2)[0])[0]):
+            problems.append(ARITH_UNREADABLE_REASON)
         if text.startswith("$(", j):
             sub_text, j = _scan_paren_sub(text, j + 2)
             if "/" in sub_text and may_split():
@@ -782,20 +794,17 @@ def cut_substitutions(text, subs, problems, depth=0):
             continue
         if text.startswith("$((", i):
             sub_text, k = _scan_paren_sub(text, i + 2)
-            parts = _arithmetic_body(sub_text)
-            if parts is not None:
-                # $((...)) is arithmetic: only a substitution inside it runs anything.
-                body, clean = parts
-                if not clean:
+            plain, nested, balanced = _read_arithmetic(sub_text)
+            if balanced or not plain:
+                # $((...)) is arithmetic: only a substitution inside it runs anything. Plain
+                # but unbalanced text is a $( ( ...) ) and is read as commands below.
+                if not plain:
                     problems.append(ARITH_UNREADABLE_REASON)
                 elif depth >= MAX_DEPTH:
                     problems.append("$((...)) nests more than %d deep" % MAX_DEPTH)
                 else:
-                    inner = []
-                    body = cut_substitutions(body, inner, problems, depth + 1)
-                    subs.extend(inner)
-                    if PARAM_UNSAFE in body:
-                        problems.append(PARAM_UNSAFE_REASON)
+                    for span in nested:
+                        cut_substitutions(span, subs, problems, depth + 1)
                 out.append("__SUBST__" + (SPLIT if quote is None else ""))
                 i = k
                 continue

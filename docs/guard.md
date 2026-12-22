@@ -127,19 +127,24 @@ prohibited. When it cannot parse the command at all, it refuses it if it names
   `"$py" -I x.py` is not touched by this rule, and a substitution as an
   argument (`echo $(date)`, `diff <(a) <(b)`) is read as before. `$((…))` is
   arithmetic, not a command (`end=$(($(date +%s) + 60))` is allowed): only a
-  substitution inside it is read, and a body whose parentheses do not balance
-  (`$((true) | (rm -rf ~/x))`, which zsh runs) is read as commands. Parentheses
-  inside a nested substitution are not counted. A body that holds a quote, a
-  backslash, `[`, `]`, `#`, `;` or a newline outside a nested substitution is
-  refused as unreadable, since the shells disagree on where it ends and what it
-  runs (`echo $((rm -rf ~/x; echo ]))` runs the `rm` in zsh): move the value
-  into a variable first. That also refuses array and length forms such as
-  `$(( i + ${#a[@]} ))` and `$(( 1 + ${a[0]} ))` (`n=${#a[@]}; echo $(( i + n ))`)
-  and `$(( ${n:-x} ))`, but `$(( total + ${n:-0} ))`, a default that is a
-  plain number, is read. `$((…))` nested more than six deep is refused, like
+  substitution inside it is read. The body is accepted only when everything
+  outside its nested `$(…)` and backtick substitutions is on this list: names
+  and numbers (`0x1f` too), `$name`, `${name}`, a default with a plain decimal
+  number (`${n:-0}`, `${n-0}`, `${n:=0}`, `${n=0}`), spaces and tabs, the
+  arithmetic operators, `,`, `?`, `:` and parentheses. Anything else is refused
+  as unreadable, whether or not the parentheses balance: the shells disagree on
+  where such text ends and on whether it runs (`echo $((rm -rf ~/x; echo ]))`
+  runs the `rm` in zsh), so move the value into a variable first. That refuses
+  quotes, `#`, `;`, `[ ]`, newlines, floating-point numbers, `16#ff`, `$1`,
+  `$#`, `$?`, array and length forms (`n=${#a[@]}; echo $(( i + n ))`) and any
+  other `${…}`, such as `${n:-x}` or `${n:+1}`. It also refuses a `$((…); (…))`
+  command substitution holding such text; write it as `$( (…); (…) )`, with a
+  space. A body of listed text whose parentheses do not balance
+  (`$((true) | (rm -rf ~/x))`, which zsh runs) is read as commands. `$((…))` nested more than six deep is refused, like
   every other nesting. A `$`, `<`, `>` or `=` followed by a backslash-newline
-  and then `(`, `{` or a quote is refused too (`$\<newline>(echo rm)` is
-  `$(echo rm)` once zsh joins the lines): write it on one line. Also
+  and then `(` is refused too, as is a `$` followed so by `{` or a quote
+  (`$\<newline>(echo rm)` is `$(echo rm)` once zsh joins the lines): write it
+  on one line. Also
   refused, since a `(…)` group and its words are read as commands: an array
   assignment such as `files=( $(ls) )`, `(( $(date +%s) > n ))`, and
   `eval "$(brew shellenv)"`. More forms that are refused, each with a way to
@@ -154,7 +159,7 @@ prohibited. When it cannot parse the command at all, it refuses it if it names
   - a `{}` the shell fills in as the command, `xargs -I{} {}` and
     `find … -exec {} \;` (name the command: `xargs -I{} echo {}`);
 - an unclosed `${…}` anywhere, or a live (unquoted or double-quoted) `${…}` parameter expansion outside the safe read-only allowlist — plain `${x}` or `${1}`, length `${#x}`, strip `${x#…}`/`${x##…}`/`${x%…}`/`${x%%…}`, and numeric substring (`${x:1}`, `${x:1:2}`, `${x: -1}`, `${x:0:-1}`) — in command-name position, a wrapper's arguments (`env`, `sudo`, `command`, `builtin`, `nocorrect`, `timeout`, etc.), a guard-sensitive variable assignment (`HUSKY`, `GIT_CONFIG_PARAMETERS`, `GIT_CONFIG_KEY_*`, or non-assignment `export`/`declare`/`typeset`/`local`/`readonly` words), or any word of an inspected command (`git`, `gh`, `rm`, `find`, shells, interpreters, `eval`, `trap`, `unset`). Blocked forms include defaults/alternatives/assigns/errors (`:-`, `-`, `:=`, `=`, `::=`, `:+`, `+`, `:?`, `?`), pattern substitutions (`${x/#/-rf}`, `${x:/#/-rf}`, `${x/-/_}`), zsh `(…)` flags (`${(l:1::-:)}`, `${(s:,:)…}`), `${!x…}` indirection/prefix names, `^`/`=`/`~` modifiers, subscripts, and history modifiers (`${f:t}`):
-  - **Refused as unreadable (not prohibited)**: `rm -f "${TMPDIR:-/tmp}/x.json"`, `find "${TMPDIR:-/tmp}" -name x`, `gh pr view ${PR:-170}`, `git log --oneline -${n:-5}`, `git -C "${repo:-.}" status`, `python3 -c "print('${x:-hi}')"` and `python3 script.py --out "${TMPDIR:-/tmp}/o"`, `env FOO=${x:-bar} ls` (zsh splitting flags such as `env FOO="${(s:,:)x:-a,rm,-rf,~/x}" ls` split an `env` assignment into extra command words even inside double quotes), `echo $(( ${n:-x} + 1 ))` (an unreadable `${…}` inside `$((…))` is refused, except a default that is a plain number such as `${n:-0}`), and substitution/modifier/subscript forms on inspected commands such as `git status -- "${x/-/_}"` or `rm -f "${f:t}"`. Write the expanded value out beforehand (e.g. `d=${TMPDIR:-/tmp}; rm -f "$d/x.json"`, `n=${n:-0}; echo $(( n + 1 ))`, or pass a literal value).
+  - **Refused as unreadable (not prohibited)**: `rm -f "${TMPDIR:-/tmp}/x.json"`, `find "${TMPDIR:-/tmp}" -name x`, `gh pr view ${PR:-170}`, `git log --oneline -${n:-5}`, `git -C "${repo:-.}" status`, `python3 -c "print('${x:-hi}')"` and `python3 script.py --out "${TMPDIR:-/tmp}/o"`, `env FOO=${x:-bar} ls` (zsh splitting flags such as `env FOO="${(s:,:)x:-a,rm,-rf,~/x}" ls` split an `env` assignment into extra command words even inside double quotes), `echo $(( ${n:-x} + 1 ))` (`$((…))` accepts only the `${…}` forms listed above), and substitution/modifier/subscript forms on inspected commands such as `git status -- "${x/-/_}"` or `rm -f "${f:t}"`. Write the expanded value out beforehand (e.g. `d=${TMPDIR:-/tmp}; rm -f "$d/x.json"`, `n=${n:-0}; echo $(( n + 1 ))`, or pass a literal value).
   - **Still allowed**: uninspected commands (`ls ${HOME:-/tmp}`, `echo ${x:-default}`, `mkdir -p "${d:=out}"`, `time ls ${HOME:-/tmp}`), `cd "${TMPDIR:-/tmp}"` (which marks the directory unknown so a following bare `git push` asks), non-sensitive shell assignments (`d="${TMPDIR:-/tmp}"`, `export FOO="${BAR:-default}"`), allowlisted `${…}` forms (`${x}`, `${1}`, `${#x}`, `${x#…}`, `${x%…}`, `${x:1:2}`), single-quoted forms, and `\$`-escaped forms in direct commands (do not rely on `\$` under `eval`, `sh -c`, heredocs, or backticks, which re-read or de-escape the text).
 - on any command, inspected or not, a `$(…)` or backtick substitution that holds a `/` inside a `${…}` that may use a `/` operator, such as `echo "${x/a/`date +%Y/%m`}"`: zsh splits `${x/pat/repl}` at a `/` even inside a substitution, so the guard cannot tell how the backticks pair. Refused as unreadable; `${x:-`dirname /a/b`}` is not affected.
 

@@ -2215,6 +2215,11 @@ probe deny $'=\\\n(echo rm) -rf ~/x'
 probe allow $'echo foo\\\nbar'
 probe allow $'FOO=\\\nbar ls'
 probe allow $'ls >\\\nout.txt'
+probe allow $'FOO=\\\n"value" ls'
+probe allow $'FOO=\\\n\'value\' ls'
+probe allow $'ls >\\\n"$out"'
+probe allow $'cat <\\\n"$f"'
+probe deny $'echo $\\\n"x"'
 probe allow $'git commit -m "a \\\nb"'
 probe allow $'echo \'$\\\n(\''
 
@@ -2249,10 +2254,74 @@ reason_is "a command name from a substitution names the substitution" '*command 
 reason_is "a { joined to a word is refused as unreadable, not prohibited" '*cannot be sure what zsh will run*' '{rm -rf ~/x}'
 reason_is "a { joined to a word names the brace group" '*starts a brace group in zsh*' '{rm -rf ~/x}'
 reason_is "an arithmetic body the shells read differently is refused as unreadable" '*cannot be sure what zsh will run*' 'echo $((rm -rf ~/x; echo ]))'
-reason_is "an arithmetic body names the characters" '*holds a quote, a backslash*' 'echo $((rm -rf ~/x; echo ]))'
+reason_is "an arithmetic body says what is accepted" '*other than plain arithmetic*' 'echo $((rm -rf ~/x; echo ]))'
 reason_is "a continued opener is refused as unreadable" '*cannot be sure what zsh will run*' $'$\\\n(echo rm) -rf ~/x'
 reason_is "a continued opener names the continuation" '*backslash-newline between $*' $'$\\\n(echo rm) -rf ~/x'
 reason_is "an anonymous function body is refused as unreadable" '*cannot be sure what zsh will run*' 'function >o {rm -rf ~/x;}'
+
+# round 2: the body is read by what it may hold, not by what it may not (B6, B7, B8)
+# a default inside a nested substitution is command text and is left as it is
+probe deny 'echo $(( $(r${x+0}m -rf ~/x) ))'
+probe deny 'echo $(( $(gi${x:+0}t push --force origin main) ))'
+probe deny 'echo $(( $(r${x-0}m -rf ~/x) ))'
+probe deny 'echo $(( `r${x+0}m -rf ~/x` ))'
+probe deny 'echo $(( `gi${x:+0}t push --force origin main` ))'
+probe deny 'echo $(( `r${x-0}m -rf ~/x` ))'
+# a parenthesis inside ${...} is not one zsh counts
+probe deny 'echo $((echo ${x%(} & case a in a) rm -rf ~/x & esac))'
+probe deny 'echo $(( ${x%)} ))'
+probe deny 'echo $(( ${x:-(} ))'
+# unreadable text refuses whether or not the parentheses balance
+probe deny "echo \$((##')); rm -rf ~/x; echo \$((##'))"
+probe deny "echo \$(( '\$(rm -rf ~/x)' \${x%)} ))"
+probe deny 'echo $(( "a" ) ))'
+probe deny 'echo $((a # ) ))'
+probe deny 'echo $((a;b) c)'
+# the same inside ${...}, where a $(( is otherwise read as a subshell
+probe deny "echo \${y#\$((##'))}; rm -rf ~/x; echo \${y#\$((##'))}"
+probe deny 'echo ${y#$((##))}'
+probe allow 'echo ${y#$((1+1))}'
+# each thing the list leaves out
+probe deny 'echo $(( 1.5 + 1 ))'
+probe deny 'echo $(( 16#ff ))'
+probe deny 'echo $(( $1 + 1 ))'
+probe deny 'echo $(( $# - 1 ))'
+probe deny 'echo $(( $? + 1 ))'
+probe deny 'echo $(( $$ + 1 ))'
+probe deny 'echo $(( $$(date) ))'
+probe deny 'echo $(( $`date` ))'
+probe deny 'echo $(( ${1} + 1 ))'
+probe deny 'echo $(( ${n:+1} ))'
+probe deny 'echo $(( ${n:?1} ))'
+probe deny 'echo $(( ${n:-+1} ))'
+probe deny 'echo $(( ${n:--1} ))'
+probe deny 'echo $(( ${n:-$(date)} ))'
+probe deny 'echo $(( ${n:-a1} ))'
+probe deny 'echo $(( ${n/1/2} ))'
+probe deny 'echo $(( ${=n} ))'
+probe deny 'echo $(( ${n}} ))'
+probe deny 'echo $(( { 1 } ))'
+probe deny 'echo $(( 1 { 2 ))'
+probe deny 'echo $(( ${ n ))'
+probe deny "echo \$(( '1' ))"
+# unterminated: not wrapped in a pair, so read as commands
+probe deny 'echo $((rm -rf ~/x '
+probe deny 'echo $(( 1 @ 2 ))'
+probe deny 'echo $(( 1 $ 2 ))'
+probe deny $'echo $(( 1 +\r 2 ))'
+# and what it holds
+probe allow 'echo $(( $(date +%s) + ${n:-0} ))'
+probe allow 'end=$(($(date +%s) + 60))'
+probe allow 'echo $((i++))'
+probe allow 'echo $(( (a + b) * 2 ))'
+probe allow 'echo $(( a > b ? a : b ))'
+probe allow 'echo $(( x << 2 | 1 ))'
+probe allow 'echo $(( ${n} % 7 ))'
+probe allow 'echo $(( $n + ${n-1} + ${n:=2} + ${n=3} ))'
+probe allow $'echo $((\t0x1F & ~mask ^ !_a1, b/=2 ))'
+probe allow 'echo $(( 1111111111111111111111111111111111111111 ))'
+# a long body that does not match costs one pass, not a hang
+probe deny "echo \$(( $(printf '1%.0s' $(seq 1 5000))# ))"
 
 echo "-- the same rules in Codex mode"
 hook_args="--codex"
@@ -2262,6 +2331,14 @@ probe deny 'function >o {rm -rf ~/x;}'
 probe deny $'$\\\n(echo rm) -rf ~/x'
 probe deny $'cat <<\\EOF\nit\'s\nEOF\n$(printf r)$(printf m) -rf ~/x'
 probe deny "echo ${nest_open}\$(\$(printf r)\$(printf m) -rf ~/x)${nest_close}"
+probe deny 'echo $(( $(r${x+0}m -rf ~/x) ))'
+probe deny 'echo $(( `r${x+0}m -rf ~/x` ))'
+probe deny 'echo $(( $(gi${x:+0}t push --force origin main) ))'
+probe deny 'echo $(( $(r${x-0}m -rf ~/x) ))'
+probe deny 'echo $((echo ${x%(} & case a in a) rm -rf ~/x & esac))'
+probe deny "echo \$((##')); rm -rf ~/x; echo \$((##'))"
+probe deny "echo \$(( '\$(rm -rf ~/x)' \${x%)} ))"
+probe deny "echo \$(( '\$(rm -rf ~/x)' ))"
 probe allow 'echo $(( total + ${n:-0} ))'
 hook_args=""
 
@@ -2307,6 +2384,14 @@ probe_agy deny 'function >o {rm -rf ~/x;}'
 probe_agy deny $'$\\\n(echo rm) -rf ~/x'
 probe_agy deny $'cat <<\\EOF\nit\'s\nEOF\n$(printf r)$(printf m) -rf ~/x'
 probe_agy deny "echo ${nest_open}\$(\$(printf r)\$(printf m) -rf ~/x)${nest_close}"
+probe_agy deny 'echo $(( $(r${x+0}m -rf ~/x) ))'
+probe_agy deny 'echo $(( `r${x+0}m -rf ~/x` ))'
+probe_agy deny 'echo $(( $(gi${x:+0}t push --force origin main) ))'
+probe_agy deny 'echo $(( $(r${x-0}m -rf ~/x) ))'
+probe_agy deny 'echo $((echo ${x%(} & case a in a) rm -rf ~/x & esac))'
+probe_agy deny "echo \$((##')); rm -rf ~/x; echo \$((##'))"
+probe_agy deny "echo \$(( '\$(rm -rf ~/x)' \${x%)} ))"
+probe_agy deny "echo \$(( '\$(rm -rf ~/x)' ))"
 probe_agy allow 'echo $(( total + ${n:-0} ))'
 # --require-identity stays OFF for agy even when JARVIS_REQUIRE_AGENT_IDENTITY=1 or ~/.claude/agent-identity.require.json is set (Antigravity IDE shares hooks.json).
 JARVIS_REQUIRE_AGENT_IDENTITY=1 probe_agy allow "git push origin feat/x" "$feat"
