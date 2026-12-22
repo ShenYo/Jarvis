@@ -2,7 +2,7 @@
 
 > **中文摘要**：coding agent 開出 PR，或 owner 要求 review 時，先派一個沒參與實作、也沒繼承作者對話的 fresh reviewer agent 做初步 review。結果以機器帳號留成 PR comment，從不 Approve，也絕不以 owner 的帳號張貼。
 >
-> finding 分 blocker、concern、nit 三級，bot 的 finding 也照同樣三級分類；只有 blocker 擋共識，concern 須修或說明不修。某一輪沒有 blocker 就提早結束（重審的輪次以 `strong` 報告為準），輪數上限依 PR 類型（規則與文件 2 輪，其他 3 輪），非安全類的 PR 從 round 2 起 blocker 門檻提高、小修正可免再審（見 How many rounds），round 2 起只看上一輪的 blocker、之後修掉的 bot blocker、回覆與新的 diff。最後一輪仍有 blocker 就問 owner 是否再跑一輪。這套流程是最低要求：repository 自己的規則可以再多要求，但不能取消它。
+> finding 分 blocker、concern、nit 三級，bot 的 finding 也照同樣三級分類；只有 blocker 擋共識，concern 須修或說明不修。某一輪沒有 blocker 就提早結束（重審的輪次以 `strong` 報告為準），輪數上限依 PR 類型（規則與文件 2 輪，其他 3 輪），非安全類的 PR 從 round 2 起 blocker 門檻提高、小修正可免再審（見 How many rounds），round 2 起只看上一輪的 blocker、之後修掉的 bot blocker、回覆與新的 diff。最後一輪仍有 blocker 就先做 round check（預設建議收尾）再問 owner 是否再跑一輪。這套流程是最低要求：repository 自己的規則可以再多要求，但不能取消它。
 >
 > agent 開的 PR 先開成 draft（不支援時用 `WIP: `；非 agent 開的只留言），在 draft 完成 review、bot 回覆與 check 等待；非 known-flaky 失敗或僅正式 PR 才跑的 required check 留在 draft。否則確認 head 後轉正式、等新 check 並再列 thread、確認 head 後貼結尾留言，最後才在無須 owner 決定且 required check 全過時 arm auto-merge。轉正式後需 push 或新 check 失敗就解除 auto-merge、退回 draft（有 push 或 head 變動才重跑，否則留 draft）；不採納的晚到 bot blocker 解除 auto-merge、維持正式不 arm 並請 owner 決定。
 >
@@ -245,6 +245,19 @@ class governs.
 - **Change the approach** (`safety`): when two fixes of the same kind have each
   led to a new blocker, do not patch a third time. Choose another approach, or
   refuse the whole form, and say why in the reply before the next round.
+- **The round check** (every class): before you ask the owner for a round over
+  the limit, finish and prove the fix, then answer these and show the answers
+  with the question:
+
+  1. What is the worst that happens if the fix is not reviewed, and can ordinary
+     use reach it?
+  2. How large is the fix, and does each part have a check that fails without it?
+  3. Does the fix change behaviour beyond the reported problem?
+
+  Recommend closing, unless ordinary use can reach serious harm (the bar for a
+  blocker after round 1, above) or the fix changes behaviour well beyond the
+  reported problem. A part with no such check is a reason to add the check, not
+  to ask for a round. The owner decides either way.
 
 These limits date from 2026-12-21.
 [ShenYo/Jarvis#187](https://github.com/ShenYo/Jarvis/issues/187) holds the
@@ -443,8 +456,8 @@ Run this single linear flow in order:
    owner" only for a stopped loop or a PR returned to draft. List commits pushed
    after the last round under "Fixed after the last round, not re-reviewed" (if
    substantive and not a small fix by [How many rounds](#how-many-rounds), add
-   "another review round?" under "The owner must decide"), and
-   "run it again or merge" there if a known-flaky required check failed.
+   "another review round?" under "The owner must decide", with the round check
+   from there), and "run it again or merge" there if a known-flaky required check failed.
 
 6. **Arm auto-merge last — only if** nothing needs the owner and every required
    check passed (a failed known-flaky required check still blocks merge).
@@ -499,11 +512,14 @@ arming (the merge waits until the owner resolves it).
 **If the last allowed round, or a round the owner asked for, still reports a
 blocker** that is not a [small fix](#how-many-rounds), stop
 the loop, fix or answer it, run the ending above with the "Stopped" heading and
-remaining blockers listed, ask whether to run another round, and do not arm
-auto-merge. If the loop stops or a resumed PR needs the owner while auto-merge
-is armed, disarm it (`gh pr merge <n> --disable-auto -R <owner/repo>`). An
-owner-asked round is reviewed like round 2 (or whole-PR after a `default`-only
-loop; [Who reviews](#who-reviews)) and ends the loop once it has no blocker.
+remaining blockers listed, ask whether to run another round, with the
+[round check](#how-many-rounds) and what it recommends, and do not arm
+auto-merge. If the owner chooses to close, run the ending again with the "Ready"
+heading and list the fix under "Fixed after the last round, not re-reviewed".
+If the loop stops or a resumed PR needs the owner while auto-merge is armed,
+disarm it (`gh pr merge <n> --disable-auto -R <owner/repo>`). An owner-asked
+round is reviewed like round 2 (or whole-PR after a `default`-only loop;
+[Who reviews](#who-reviews)) and ends the loop once it has no blocker.
 
 ## What the owner does
 
