@@ -835,7 +835,7 @@ uf 94 $R5; run "$(batch u3)"
 check "usage: 94% used speaks the 10% message, not the stop message" test "$rc" = 0 -a -n "$out" -a "$(ctx_lacks 'Stop at the next safe point' && echo y)" = y
 
 # A new window speaks again; a resets_at that moves by a second does not.
-uf 90 $((now + 3)); run "$(batch u4)"
+uf 90 $(( $(date +%s) + 3 )); run "$(batch u4)"
 check "usage: window 1 speaks" spoke
 sleep 4
 uf 90 $R5; run "$(batch u4)"
@@ -886,6 +886,12 @@ jq -nc --argjson r $((now - 10)) '{five_hour:{utilization:96,resets_at:$r}}' | s
 jq -nc --argjson r $((now + 18000 + 7200)) '{five_hour:{utilization:96,resets_at:$r}}' | silent_file "resets_at beyond the window"
 jq -nc --argjson r $((now + 86400)) '{seven_day:{utilization:94,resets_at:$r}}' | silent_file "weekly at 94 and no five_hour"
 jq -nc --argjson r $((now + 604800 + 7200)) '{seven_day:{utilization:99,resets_at:$r}}' | silent_file "weekly resets_at beyond its window"
+uf 90 $((now + 18000 + 1800)); run "$(batch f-slack)"
+check "usage: resets_at just past the window, within the slack: speaks" spoke
+uf 94.6 $R5; run "$(batch f-round)"
+check "usage: the percent is rounded down" ctx_has "94% used (6% left)"
+printf '{"five_hour":{"utilization":1e300,"resets_at":%d}}' $R5 >"$CLAUDE_USAGE_CACHE_FILE"; run "$(batch f-huge)"
+check "usage: a percent above 100 is shown as 100" ctx_has "100% used (0% left)"
 # one bad window does not silence the other
 jq -nc --argjson p $((now - 10)) --argjson r $R7 '{five_hour:{utilization:99,resets_at:$p},seven_day:{utilization:96,resets_at:$r}}' >"$CLAUDE_USAGE_CACHE_FILE"
 run "$(batch f-mixed)"
@@ -959,6 +965,16 @@ check "usage: PostToolBatch has no 300k hint" test -n "$out" -a "$(ctx_lacks 'Co
 transcript < <(usage 100000)
 uf 90 $R5; run "$(prompt j3)"
 check "usage: UserPromptSubmit below 300k carries the usage hint alone" ctx_has "usage limit is 90% used"
+
+# One hint failing does not lose the other, nor a warning already recorded as spoken.
+uf 95 $R5; run "$(jq -nc --arg c "$proj" --arg t "$root/not-yet.jsonl" '{hook_event_name:"UserPromptSubmit",session_id:"k1",cwd:$c,transcript_path:$t}')"
+check "usage: the first prompt, before the transcript exists, carries the usage hint" ctx_has "Stop at the next safe point now"
+py=$(python3 -I -c 'import sys; print(sys.executable)')
+uf 95 $R5; out=$(batch k2 | PATH="$root/no-such-bin" "$py" -I "$hook" 2>/dev/null); rc=$?
+check "usage: without git the warning is still given, with no notes step" test -n "$out" -a "$(ctx_has 'Stop at the next safe point now' && ctx_lacks 'session-notes Skill' && echo y)" = y
+transcript < <(usage 400000)
+uf 95 $R5; out=$(prompt k3 | TMPDIR="$root/no-such-tmp" python3 -I "$hook" 2>/dev/null); rc=$?
+check "usage: when the usage hint fails, the 300k hint is still given" test -n "$out" -a "$(ctx_has 'Context is about 400k' && ctx_lacks 'usage limit' && echo y)" = y
 rm -f "$CLAUDE_USAGE_CACHE_FILE"
 
 if [ "$fails" = 0 ]; then echo "all passed"; else echo "$fails failure(s)"; exit 1; fi

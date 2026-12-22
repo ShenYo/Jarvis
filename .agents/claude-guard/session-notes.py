@@ -443,16 +443,17 @@ def span(seconds):
     return f"{minutes // (24 * 60)} days"
 
 
-def usage_hint(event, now):
-    """The usage-limit message for this event, or None; never raises, so the hint cannot
-    take the context hint down with it."""
+def attempt(hint, *args):
+    """hint(*args), or None when it raises, so one failure cannot take another hint, or a
+    warning already recorded as spoken, down with it."""
     try:
-        return usage_message(event, now)
+        return hint(*args)
     except Exception:
         return None
 
 
-def usage_message(event, now):
+def usage_hint(event, now):
+    """The usage-limit message for this event, or None."""
     news = usage_news(event, now)
     if not news:
         return None
@@ -461,14 +462,15 @@ def usage_message(event, now):
         local = datetime.datetime.fromtimestamp(resets)
         when = local.strftime("%H:%M" if local.date() == datetime.date.today() else "%a %d %b %H:%M")
         label = "5-hour" if name == "five_hour" else "weekly"
-        parts.append(f"the {label} usage limit is {used:.0f}% used ({max(0, 100 - used):.0f}% left) "
+        used = int(min(max(used, 0), 100))
+        parts.append(f"the {label} usage limit is {used}% used ({100 - used}% left) "
                      f"and resets at {when} local time, in {span(resets - now)}")
     stop = any(level >= USAGE_LEVEL_STOP for *_, level in news)
     text = "Usage limit: " + "; ".join(parts) + ". "
     if event.get("agent_id"):
         return (text + "Finish the current step and start nothing new. End with a report of what is "
                 "done, what is not, and where the work is. The limit is shared with the main session.")
-    path = notes_path(event)
+    path = attempt(notes_path, event)
     save = ("bring the session notes up to date with the session-notes Skill, then " if path else "")
     if stop:
         text += ("Stop at the next safe point now, " + ("save the session notes with the "
@@ -507,12 +509,13 @@ def main():
         if text:
             say(name, text)
     elif name == "UserPromptSubmit":
-        parts = [usage_hint(event, time.time()), context_hint(event)]
+        # At a session's first prompt the transcript does not exist yet: context_hint raises.
+        parts = [attempt(usage_hint, event, time.time()), attempt(context_hint, event)]
         parts = [p for p in parts if p]
         if parts:
             say(name, " ".join(parts))
     elif name == "PostToolBatch":
-        text = usage_hint(event, time.time())
+        text = attempt(usage_hint, event, time.time())
         if text:
             say(name, text)
 
