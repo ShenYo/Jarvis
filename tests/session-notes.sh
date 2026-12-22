@@ -987,13 +987,29 @@ check "usage: without git the warning is still given, with no notes step" test -
 # its 10 s limit, where both would be lost.
 transcript < <(usage 400000)
 both() { test "$rc" = 0 && ctx_has "usage limit is 95% used" && ctx_has "Context is about 400k"; }
-mkdir -p "$root/shim-count" "$root/shim-hang"
-printf '#!/bin/sh\necho "$*" >>"%s"\nexec "%s" "$@"\n' "$root/git-calls" "$real_git" >"$root/shim-count/git"
-printf '#!/bin/sh\necho "$*" >>"%s"\nexec sleep 30\n' "$root/git-hangs" >"$root/shim-hang/git"
-chmod +x "$root/shim-count/git" "$root/shim-hang/git"
-uf 95 $R5; out=$(prompt k4 | PATH="$root/shim-count:$PATH" python3 -I "$hook" 2>/dev/null); rc=$?
+# A git stand-in here would be a script written and then run at once, and macOS queues the
+# first run of every new script, machine-wide, long enough to pass the hook's 4 s limit
+# (#215). So the calls are logged in process: "count" runs each one with no limit, "hang"
+# cuts each one off as a git that never answers would be.
+cat >"$root/calls.py" <<'PYEOF'
+import os, runpy, subprocess, sys
+hook, log, mode = sys.argv[1:4]
+real_run = subprocess.run
+def run(args, *rest, timeout=None, **kwargs):
+    with open(log, "a") as f:
+        f.write(" ".join(args) + "\n")
+    if mode == "count":
+        return real_run(args, *rest, **kwargs)
+    if timeout is None or timeout >= 10:  # the hang would outlast the hook's own limit
+        os._exit(9)
+    raise subprocess.TimeoutExpired(args, timeout)
+subprocess.run = run
+sys.argv = [hook]
+runpy.run_path(hook, run_name="__main__")
+PYEOF
+uf 95 $R5; out=$(prompt k4 | python3 -I "$root/calls.py" "$hook" "$root/git-calls" count 2>/dev/null); rc=$?
 check "usage: one prompt gives both hints and looks the notes path up once" test "$(both && echo y):$(wc -l <"$root/git-calls" | tr -d ' ')" = y:2
-uf 95 $R5; out=$(prompt k5 | PATH="$root/shim-hang:$PATH" python3 -I "$hook" 2>/dev/null); rc=$?
+uf 95 $R5; out=$(prompt k5 | python3 -I "$root/calls.py" "$hook" "$root/git-hangs" hang 2>/dev/null); rc=$?
 check "usage: a git that hangs is asked once, and both hints are still given" test "$(both && echo y):$(wc -l <"$root/git-hangs" | tr -d ' ')" = y:1
 uf 95 $R5; out=$(prompt k3 | TMPDIR="$root/no-such-tmp" python3 -I "$hook" 2>/dev/null); rc=$?
 check "usage: when the usage hint fails, the 300k hint is still given" test -n "$out" -a "$(ctx_has 'Context is about 400k' && ctx_lacks 'usage limit' && echo y)" = y
