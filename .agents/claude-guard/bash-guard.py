@@ -68,7 +68,8 @@ GUARD = "Codex guard" if CODEX else ("agy guard" if AGY else "Claude guard")
 # hook that times out blocks the call under Claude Code, which is safe but
 # unhelpful, and under Codex runs it. The 6 s budget leaves 4 s for the
 # interpreter to start and for the analysis outside the git lookups. A lookup
-# that runs out of budget answers "unknown", and unknown asks.
+# that runs out of budget answers "unknown", and unknown asks. Nor is another
+# reading of a command (_Readings) started once it is spent: that one refuses.
 DEADLINE = time.monotonic() + 6
 
 PROHIBITED = (
@@ -455,6 +456,10 @@ MAX_READINGS = 16
 TOO_MANY_READINGS_REASON = (
     "too many << or # in places where they may or may not start a heredoc or a comment, so the "
     "guard cannot try every reading; split the command up")
+
+OUT_OF_TIME_REASON = (
+    "the command has << or # that can be read two ways, and the guard ran out of time before "
+    "reading it every way; split the command up")
 
 
 class _Readings:
@@ -2778,8 +2783,9 @@ def decide(command, cwd):
     READINGS = _Readings()
     worst, count = _judge(command, cwd), 1
     while not worst.refuses() and READINGS.advance():
-        if count == MAX_READINGS:
-            worst.unsure(TOO_MANY_READINGS_REASON)
+        # A hook that overruns its 10 s timeout may let the command run.
+        if count == MAX_READINGS or time.monotonic() > DEADLINE:
+            worst.unsure(TOO_MANY_READINGS_REASON if count == MAX_READINGS else OUT_OF_TIME_REASON)
             break
         res, count = _judge(command, cwd), count + 1
         if res.refuses() or (res.ask and not worst.ask):

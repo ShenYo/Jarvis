@@ -1139,6 +1139,29 @@ total=$((total + 1))
 if [ "$(deadline_probe 5)" = "None 1" ]; then echo "ok   budget open: gh is started"; else echo "FAIL budget open: gh is started"; fails=$((fails + 1)); fi
 total=$((total + 1))
 if [ "$(deadline_probe -1)" = "None 0" ]; then echo "ok   budget spent: gh is not started"; else echo "FAIL budget spent: gh is not started"; fails=$((fails + 1)); fi
+echo "-- the deadline: no further reading of a command starts once the budget is spent"
+reading_probe() { # seconds from now the deadline falls, command: prints the decision, "timeout" for that refusal
+  "$py" -I - "$hook" "$1" "$2" <<'PY'
+import importlib.util, sys, time
+sys.dont_write_bytecode = True  # leave no __pycache__ beside the guard
+spec = importlib.util.spec_from_file_location("guard", sys.argv[1])
+guard = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(guard)
+guard.DEADLINE = time.monotonic() + float(sys.argv[2])
+res = guard.decide(sys.argv[3], "/")
+late = any("ran out of time" in why for why in res.deny)
+print("timeout" if late else ("deny" if res.deny else ("ask" if res.ask else "allow")))
+PY
+}
+reading_is() { # label, expected, seconds, command
+  local got
+  got=$(reading_probe "$3" "$4")
+  total=$((total + 1))
+  if [ "$got" = "$2" ]; then echo "ok   $1"; else echo "FAIL $1: want $2 got $got"; fails=$((fails + 1)); fi
+}
+reading_is "budget open: a doubtful << is read both ways" allow 5 'echo "<<a"'
+reading_is "budget spent: a second reading is refused, not skipped" timeout -1 'echo "<<a"'
+reading_is "budget spent: a command read one way is still judged" allow -1 'echo hi'
 echo "-- refused: the repository is not named, or is named two ways, or the environment redirects gh"
 gh_stub probe ask 'gh pr merge 12 --auto'
 reason_is "no -R: the reason asks for an explicit repository" "*--auto needs an explicit -R owner/repo*docs/git-guideline/safety-boundary.md*" 'gh pr merge 12 --auto'

@@ -169,8 +169,9 @@ prohibited. When it cannot parse the command at all, it refuses it if it names
   reading does (`echo $((1<<n))` hides nothing). A `#` after an escaped or
   continued blank is read both ways too. So a real heredoc in such a place may be
   refused for what its body says: put the heredoc in a command of its own. A
-  command with more such places than 16 readings cover (four or so) is refused:
-  split it up.
+  command with more such places than 16 readings cover (four or so) is refused,
+  as is one still unread some way when the guard's 6 s budget is spent: split
+  it up.
   A command name holding a brace expansion (`rm{,} -rf x`, `r{m,} x`) is
   refused: write the command out.
   A `$`, `<`, `>` or `=` followed by a backslash-newline and then `(` is
