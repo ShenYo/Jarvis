@@ -219,6 +219,15 @@ of its own still splits the command there (`echo ";" rm -rf x` is refused).
 A command holding one of the Unicode noncharacters U+FDD0 to U+FDD6, which the
 guard uses to mark those characters, is refused as unreadable.
 
+A shell reads `!`, `{` and `}` as reserved words only where a command can start;
+anywhere else they are arguments. The guard splits a line at them wherever they
+stand. Where one follows a word that is no keyword (`find . ! -name x -delete`,
+`rm "{" -rf x`), it also reads the command with the word kept as an argument,
+and takes the stricter of the two. In that reading a command may also start
+after each such word, as after the `{` of `if [ -f x ] { cmd }`. More than 16
+such words in one command, or the guard's 6 s budget spent while reading them,
+is refused: split the command up.
+
 zsh's `repeat <n> cmd`, `coproc cmd` and the short form `if [[ … ]] cmd` (also
 `while`, `until`) are read as `cmd`. An
 `rm -r` the hook asks for is resolved when the hook runs, not when the

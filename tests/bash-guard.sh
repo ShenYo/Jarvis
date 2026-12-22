@@ -1162,6 +1162,8 @@ reading_is() { # label, expected, seconds, command
 reading_is "budget open: a doubtful << is read both ways" allow 5 $'echo "<<a"\necho ok'
 reading_is "budget spent: a second reading is refused, not skipped" timeout -1 $'echo "<<a"\necho ok'
 reading_is "budget spent: a command read one way is still judged" allow -1 'echo hi'
+reading_is "budget open: a ! argument is also read as a word" allow 5 'echo ! x'
+reading_is "budget spent: a ! argument is not read further, and is refused" timeout -1 'echo ! x'
 echo "-- refused: the repository is not named, or is named two ways, or the environment redirects gh"
 gh_stub probe ask 'gh pr merge 12 --auto'
 reason_is "no -R: the reason asks for an explicit repository" "*--auto needs an explicit -R owner/repo*docs/git-guideline/safety-boundary.md*" 'gh pr merge 12 --auto'
@@ -2559,6 +2561,62 @@ probe allow $'echo [; cat <<EOF\nhello\nEOF'
 probe ask $'echo "<<n"\ngit branch -d old'
 probe deny $'git branch -d old; echo "<<n"\nrm -rf ~/x'
 probe ask $'git branch -d old; echo "<<n"\necho ok'
+
+# #217: `!`, `{` and `}` are reserved words only where a command can start. Elsewhere they are
+# arguments, and the words after them are still the command's.
+for hook_args in "" "--codex"; do
+  probe deny 'find . ! -name x -delete'
+  probe deny 'find . \! -name x -delete'
+  probe deny 'find . "!" -name x -delete'
+  probe deny 'rm "!" -rf ~/x'
+  probe deny 'rm ! -rf ~/x'
+  probe deny 'rm "{" -rf ~/x'
+  probe deny 'rm { -rf ~/x'
+  probe deny 'rm "}" -rf ~/x'
+  probe deny 'rm } -rf ~/x'
+  probe allow 'find . ! -name x -print'
+done
+hook_args=""
+# a command may also start after such a word: a zsh short form, a function, a coproc, a repeat
+probe deny 'if [ -f x ] { find . ! -name y -delete }'
+probe deny 'function f { find . ! -name x -delete; }'
+probe deny 'coproc N { rm ! -rf ~/x; }'
+probe deny 'repeat 2 { find . ! -name x -delete }'
+probe deny 'for x (a) { find . ! -name x -delete }'
+# wherever the words are read from, and with what is piped or run in a subshell
+probe deny "bash -c 'find . ! -name x -delete'"
+probe deny "eval 'find . ! -name x -delete'"
+probe deny 'echo $(find . ! -name x -delete)'
+probe deny 'git push ! --force origin x'
+probe deny 'echo ! "git push --force origin x" | sh'
+probe deny 'echo "git reset --hard" | coproc N { sh -s }'
+probe deny 'true | repeat 1 { cd /tmp }'
+# a quoted operator beside such a word stays a word
+probe deny 'find . ! -name ";" -delete'
+# reserved where a command can start, as before
+probe deny '! git push --force origin x'
+probe deny '{ git push --force origin x; }'
+probe deny 'true; { git push --force origin x; }'
+probe deny 'true && { git push --force origin x; }'
+probe deny 'true | ! git push --force origin x'
+probe deny 'if true; then ! git push --force origin x; fi'
+probe deny 'for a in 1; do { git push --force origin x; }; done'
+probe deny '( ! git push --force origin x )'
+probe deny 'f() { git push --force origin x; }'
+probe deny '{ echo a } always { git push --force origin x }'
+probe allow '[ ! -e f ] && echo no'
+probe allow 'if ! grep -q x f; then echo no; fi'
+probe allow "awk '{ print \$1 }' f"
+probe allow 'echo {a,b}'
+probe allow 'echo x >! f'
+# a { after `then` starts a command, so a cd inside it is still followed
+probe allow "if true; then { cd $feat; git push; }; fi" "$onmain"
+# a command read from a later word does not move the shell's directory
+mkdir -p "$feat/d"
+probe allow 'echo ! ! cd ..; git push' "$feat/d"
+# each such word is another command to judge, up to a limit
+probe allow 'echo ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! !'
+reason_is "too many reserved words as arguments says to split" '*split the command up*' 'echo ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! !'
 
 # #208: shlex drops quotes, so a quoted or escaped > or < was read as a redirection, which took
 # the ; or && after it as its target, and the command after that was never judged.
