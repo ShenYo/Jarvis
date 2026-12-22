@@ -68,13 +68,11 @@ in the command's description, or in your message where the tool has none.
 
 ### Hand work to cheaper models, and verify it here
 
-The main session plans, decides, integrates and verifies. To save tokens and
-keep this context small, it hands work to a subagent on a cheaper model when
-the work is explicit, does not depend on what this session already knows, and
-is large enough to repay a cold start: a wide search across many files, a long
-mechanical batch, or heavy reading where only the conclusion matters. It does
-the rest itself, including anything a handful of tool calls finishes: a brief
-and a verification cost more than a short task.
+The main session directs: it plans, decides, integrates and reviews. By
+default, implementation goes to a subagent on a cheaper model, and so does
+long mechanical work or heavy reading, to save tokens and keep this context
+small. The final call is the main session's: when a task is small enough that
+a brief and a verification would cost more than doing it, it does it itself.
 
 The main session keeps design, judgment, triage of review findings, Git and
 GitHub operations the safety rules govern, and talking to the user.
