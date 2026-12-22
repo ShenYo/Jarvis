@@ -16,7 +16,7 @@ file (and `codex_login=` and `codex_email=` if they name the same account), then
 rerun the script (and `--codex` and `--agy`) so the settings and wrapper carry the new values, and start
 new Claude Code, Codex and agy sessions: a running one keeps the old values. This machine's account was renamed from `agent-claude-code` to
 `ShenYo-Coding-Agent` on 2026-12-01; dated records, below and in
-[`dispatch/codex.md`](./dispatch/codex.md), keep the old name.
+[`dispatch/codex-verification.md`](./dispatch/codex-verification.md), keep the old name.
 
 ## Why an agent identity
 
@@ -183,7 +183,7 @@ managed-requirements interaction with this policy was not found. Follow-up issue
 overrides. The measured `include_only` case was an explicit `codex -c` override, not
 a failure of the default installed policy; arbitrary other `-c` and `--profile`
 overrides remain caller-controlled. See the [dated verification and source
-citations](./dispatch/codex.md#verification-20261104-2324-codex-cli-01660).
+citations](./dispatch/codex-verification.md#verification-20261104-2324-codex-cli-01660).
 
 Two more config keys, used only by `--codex`: `codex_ssh_key`, required, Codex's own
 private key, which must not be `ssh_key`; and `codex_author_name`, optional, default
@@ -195,7 +195,7 @@ variables and Git author `Codex`. On 2026-11-04, `!gh api user -q .login` return
 `agent-claude-code` twice, and `sh -c '$GIT_SSH_COMMAND -T git@github.com'`
 authenticated as `agent-claude-code`. The owner also printed `GIT_SSH_COMMAND`, confirming the dedicated
 `id_ed25519_agent_codex_<HOST>` key with `IdentitiesOnly=yes`. Use an external terminal for personal commits; owner identity was
-confirmed there. See [Codex identity verification](./dispatch/codex.md#verification-20261104-2324-codex-cli-01660).
+confirmed there. See [Codex identity verification](./dispatch/codex-verification.md#verification-20261104-2324-codex-cli-01660).
 
 ## A separate Codex account
 

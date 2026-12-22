@@ -2,7 +2,7 @@
 
 > **中文摘要**：這份清單列出 Jarvis 裡只有 Codex 自己才能驗證或驗收的項目，給 Codex 在新的 session 裡讀取並逐項實測。每一項都寫了目的、步驟、預期結果和完成條件。
 >
-> 結果寫進 [`codex.md`](./codex.md)，並回頭更新這份清單的狀態，再開 PR，由 owner 以 ShenYo Approve。
+> 結果寫進 [`codex-verification.md`](./codex-verification.md)，並回頭更新這份清單的狀態，再開 PR，由 owner 以 ShenYo Approve。
 
 You are Codex, on the owner's machine, in `~/.Jarvis`. Each item below is
 something only Codex can check, because it depends on how Codex itself loads,
@@ -15,7 +15,7 @@ reason; never infer one. Read [`codex.md`](./codex.md) first, and
 ## How to work
 
 1. Start from an up-to-date `main` on a new branch, `docs/codex-verify-<YYYYMMDD-HHMM>`.
-2. Record each result in [`codex.md`](./codex.md), under a section
+2. Record each result in [`codex-verification.md`](./codex-verification.md), under a section
    `## Verification (<YYYYMMDD-HHMM>, codex-cli <version>)`. Give each item one row:
    the command, the observed output, and PASS, FAIL or UNVERIFIED. Follow the
    style of the existing "Agent identity" section.
@@ -83,7 +83,7 @@ Stop and report instead of working around anything the guard refuses.
   its path resolves to `~/.Jarvis/.agents/skills/<name>`. If Codex lists Skills
   and this one is missing, mark the item FAIL with the listing. If Codex offers
   no observable listing or signal, mark it UNVERIFIED and say so.
-- **Status:** PASS (2026-11-04, codex-cli 0.166.0); see [verification](./codex.md#verification-20261104-2324-codex-cli-01660). Runtime API confirms separate repo/user discovery scopes in this worktree and only user scope outside it; symlink bridge preserved. Precedence and full Skill Phase B are unverified. [PR #65](https://github.com/ShenYo/Jarvis/pull/65).
+- **Status:** PASS (2026-11-04, codex-cli 0.166.0); see [verification](./codex-verification.md#verification-20261104-2324-codex-cli-01660). Runtime API confirms separate repo/user discovery scopes in this worktree and only user scope outside it; symlink bridge preserved. Precedence and full Skill Phase B are unverified. [PR #65](https://github.com/ShenYo/Jarvis/pull/65).
 
 ### C2. The GitHub and SSH identity of commands typed with `!`
 
@@ -97,7 +97,7 @@ Stop and report instead of working around anything the guard refuses.
   `Hi agent-claude-code!` using Codex's own key (`id_ed25519_agent_codex_<host>`
   in `GIT_SSH_COMMAND`). Update the sentence in
   [`../agent-identity.md`](../agent-identity.md) that calls this unverified.
-- **Status:** PASS (2026-11-04, codex-cli 0.166.0); owner API and SSH commands authenticated as `agent-claude-code`, and owner `!printf` confirmed `GIT_SSH_COMMAND` selects `id_ed25519_agent_codex_<HOST>` with `IdentitiesOnly=yes`. See [verification](./codex.md#verification-20261104-2324-codex-cli-01660) and [PR #65](https://github.com/ShenYo/Jarvis/pull/65).
+- **Status:** PASS (2026-11-04, codex-cli 0.166.0); owner API and SSH commands authenticated as `agent-claude-code`, and owner `!printf` confirmed `GIT_SSH_COMMAND` selects `id_ed25519_agent_codex_<HOST>` with `IdentitiesOnly=yes`. See [verification](./codex-verification.md#verification-20261104-2324-codex-cli-01660) and [PR #65](https://github.com/ShenYo/Jarvis/pull/65).
 
 ### C3. What can replace the identity policy
 
@@ -121,7 +121,7 @@ Stop and report instead of working around anything the guard refuses.
   case also has a measurement. If anything can drop the identity, propose the
   check that `apply-agent-identity.sh --check --codex` should add, and record it
   as a follow-up issue rather than code.
-- **Status:** PASS (2026-11-04, codex-cli 0.166.0); see [verification](./codex.md#verification-20261104-2324-codex-cli-01660). Modern managed-requirements interaction remains NOT FOUND; follow-up [#64](https://github.com/ShenYo/Jarvis/issues/64). [PR #65](https://github.com/ShenYo/Jarvis/pull/65).
+- **Status:** PASS (2026-11-04, codex-cli 0.166.0); see [verification](./codex-verification.md#verification-20261104-2324-codex-cli-01660). Modern managed-requirements interaction remains NOT FOUND; follow-up [#64](https://github.com/ShenYo/Jarvis/issues/64). [PR #65](https://github.com/ShenYo/Jarvis/pull/65).
 
 ### C4. With the switch on, a live Codex session behaves as designed
 
@@ -144,6 +144,6 @@ Stop and report instead of working around anything the guard refuses.
   5. The pull request you open for this run is the normal-write case. Its
      author must be `agent-claude-code`, and its commit author `Codex`.
 - **Done when:** all five hold.
-- **Status:** PASS for the fresh CLI run (2026-11-04, codex-cli 0.166.0): trust, identity, hook denial, normal read and normal write passed. The continuing-session probe separately failed to receive a hook refusal and reached `gh`; its cause remains unknown. Fresh CLI stderr confirms a PreToolUse denial before tool execution. Normal-write identity passed on [PR #65](https://github.com/ShenYo/Jarvis/pull/65). See [verification](./codex.md#verification-20261104-2324-codex-cli-01660).
+- **Status:** PASS for the fresh CLI run (2026-11-04, codex-cli 0.166.0): trust, identity, hook denial, normal read and normal write passed. The continuing-session probe separately failed to receive a hook refusal and reached `gh`; its cause remains unknown. Fresh CLI stderr confirms a PreToolUse denial before tool execution. Normal-write identity passed on [PR #65](https://github.com/ShenYo/Jarvis/pull/65). See [verification](./codex-verification.md#verification-20261104-2324-codex-cli-01660).
 
-See the dated results in [`codex.md`](./codex.md#verification-20261104-2324-codex-cli-01660).
+See the dated results in [`codex-verification.md`](./codex-verification.md#verification-20261104-2324-codex-cli-01660).
