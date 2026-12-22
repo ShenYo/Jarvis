@@ -4,7 +4,7 @@
 >
 > finding 分 blocker、concern、nit 三級，bot 的 finding 也照同樣三級分類；只有 blocker 擋共識，concern 須修或說明不修。某一輪沒有 blocker 就提早結束（重審的輪次以 `strong` 報告為準），輪數上限依 PR 類型（規則與文件 2 輪，其他 3 輪），非安全類的 PR 從 round 2 起 blocker 門檻提高、小修正可免再審（見 How many rounds），round 2 起只看上一輪的 blocker、之後修掉的 bot blocker、回覆與新的 diff。最後一輪仍有 blocker 就問 owner 是否再跑一輪。這套流程是最低要求：repository 自己的規則可以再多要求，但不能取消它。
 >
-> agent 開的 PR 先開成 draft（不支援時用 `WIP: `；非 agent 開的只留言），在 draft 完成 review、bot 回覆與 check 等待；非 known-flaky 失敗或僅正式 PR 才跑的 required check 留在 draft。否則確認 head 後轉正式、等新 check 並再列 thread、確認 head 後貼結尾留言，最後才在無須 owner 決定且 required check 全過時 arm auto-merge。轉正式後需 push 或新 check 失敗就解除 auto-merge、退回 draft（有 push 或 head 變動才重跑，否則留 draft）；不採納的晚到 bot blocker 解除 auto-merge、維持正式不 arm 並請 owner 決定。
+> agent 開的 PR 先開成 draft（不支援時加 `draft` label；非 agent 開的只留言），在 draft 完成 review、bot 回覆與 check 等待；非 known-flaky 失敗或僅正式 PR 才跑的 required check 留在 draft。否則確認 head 後轉正式、等新 check 並再列 thread、確認 head 後貼結尾留言，最後才在無須 owner 決定且 required check 全過時 arm auto-merge。轉正式後需 push 或新 check 失敗就解除 auto-merge、退回 draft（有 push 或 head 變動才重跑，否則留 draft）；不採納的晚到 bot blocker 解除 auto-merge、維持正式不 arm 並請 owner 決定。
 >
 > 預設由 `strong` tier 審查；先過機械排除（全為 `*.md`、≤ 100 行，且不碰
 > 指示檔、Skill、共享基線分發的檔案（例如 `payload/`）、`docs/dispatch/`、
@@ -60,22 +60,20 @@ with no closing comment; otherwise it stays a draft and you tell the owner.
   On [#160](https://github.com/ShenYo/Jarvis/pull/160) it reviewed the draft
   after that comment. If no review has come when the loop ends, list that under
   "Not verified".
-- **Where GitHub refuses `--draft`,** mark the title as work in progress
-  instead: the repository's own convention, or `WIP: ` before the title.
-  Wherever this document says to mark the PR ready, remove the mark instead, and
-  never arm auto-merge while it is there. Wherever it says to return the PR to
-  draft, add the mark back (`--title "WIP: $title"`). Never write an existing
-  title into command text, where it can run as code: read it into a variable in
-  the same command,
+- **Where GitHub refuses `--draft`,** mark the PR with a `draft` label instead.
+  Create the label first if `gh label list -R <owner/repo> --search draft` does
+  not show it, then open the PR with it:
 
   ```sh
-  title=$(gh pr view <n> -R <owner/repo> --json title -q .title) &&
-    gh pr edit <n> -R <owner/repo> --title "${title#"WIP: "}"
+  gh label create draft -R <owner/repo> --color BFD4F2 --description "Agent PR not ready for review"
+  gh pr create --label draft
   ```
 
-  with the repository's own mark in place of `WIP: ` where it has one, kept in
-  its quotes (unquoted, `[WIP] ` matches nothing). A title lint that fails only on the mark is no reason to leave it out, and does not
-  count as a failed check. Try `--draft` first:
+  Wherever this document says to mark the PR ready, run
+  `gh pr edit <n> -R <owner/repo> --remove-label draft` instead, and never arm
+  auto-merge while the label is there. Wherever it says to return the PR to
+  draft, run the same command with `--add-label draft`. After each, read back
+  `gh pr view <n> -R <owner/repo> --json isDraft,labels`. Try `--draft` first:
   [GitHub's docs](https://docs.github.com/en/rest/pulls/pulls#create-a-pull-request)
   limit drafts in private repositories to Team and Enterprise Cloud plans, but a
   private repository on a free personal plan has accepted one.
@@ -340,9 +338,9 @@ concerns, nits and remaining bot findings without another round.
 
 On a PR no agent opened, leave out every state change below and only comment.
 When resuming, read the PR first
-(`gh pr view <n> -R <owner/repo> --json isDraft,title,autoMergeRequest,headRefOid,comments`).
-On a draft (`isDraft: true`, or WIP mark in `title`), start at step 1. When
-already ready (`isDraft: false` and no WIP mark), skip `gh pr ready`: set
+(`gh pr view <n> -R <owner/repo> --json isDraft,labels,autoMergeRequest,headRefOid,comments`).
+On a draft (`isDraft: true`, or a `draft` label), start at step 1. When
+already ready (`isDraft: false` and no `draft` label), skip `gh pr ready`: set
 `head` to `headRefOid`, run step 1's wait and step 2's thread listing, then
 confirm `headRefOid == $head`. If a check failed by step 1's rules, a push is
 needed, `headRefOid` changed, or an existing closing comment's `Head` differs
@@ -460,8 +458,9 @@ Run this single linear flow in order:
   1's rules, concurrent push changing `headRefOid`, closing comment `Head`
   differing from `headRefOid`, or owner-requested push): disarm if armed
   (`gh pr merge <n> --disable-auto -R <owner/repo>`), return to draft
-  (`gh pr ready <n> --undo -R <owner/repo>`, or restore WIP), post or update the
-  closing comment to "Stopped" with the reason, and push the fix (if any). If a
+  (`gh pr ready <n> --undo -R <owner/repo>`, or add the `draft` label back),
+  post or update the closing comment to "Stopped" with the reason, and push the
+  fix (if any). If a
   check failed on the current head with no fix to push, stay in draft and tell
   the owner (step 3); otherwise, once pushed or when `headRefOid` changed
   (including a closing comment `Head` mismatch), restart from step 1.

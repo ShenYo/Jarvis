@@ -47,7 +47,7 @@ Read: "Open it as a draft".
 
 Skip this step for a PR that already exists: it keeps its state.
 
-Done when the PR is a draft, or carries the WIP mark where GitHub refuses
+Done when the PR is a draft, or carries the `draft` label where GitHub refuses
 drafts, and the Sourcery comment is posted where that section asks for it.
 
 ## 4. Dispatch a fresh reviewer
