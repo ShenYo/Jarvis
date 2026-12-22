@@ -304,6 +304,10 @@ probe_cmd() {
   check "hook probe ($cmd): $want" test "$rc" = 0 -a "$got" = "$want"
 }
 probe_cmd deny "git push --force origin feat"
+probe_cmd deny 'echo ">"; git push --force origin feat'
+probe_cmd deny "echo '>>' && git push --force origin feat"
+probe_cmd deny 'echo \>; git push --force origin feat'
+probe_cmd deny $'echo "<"\ngit push --force origin feat'
 probe_cmd deny "git reset --hard HEAD~1"
 probe_cmd deny "rm -rf /tmp/something"
 probe_cmd deny "git branch -d old"

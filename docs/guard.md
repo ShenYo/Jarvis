@@ -208,6 +208,16 @@ prohibited. When it cannot parse the command at all, it refuses it if it names
   - **Still allowed**: uninspected commands (`ls ${HOME:-/tmp}`, `echo ${x:-default}`, `mkdir -p "${d:=out}"`, `time ls ${HOME:-/tmp}`), `cd "${TMPDIR:-/tmp}"` (which marks the directory unknown so a following bare `git push` asks), non-sensitive shell assignments (`d="${TMPDIR:-/tmp}"`, `export FOO="${BAR:-default}"`), allowlisted `${…}` forms (`${x}`, `${1}`, `${#x}`, `${x#…}`, `${x%…}`, `${x:1:2}`), single-quoted forms, and `\$`-escaped forms in direct commands (do not rely on `\$` under `eval`, `sh -c`, heredocs, or backticks, which re-read or de-escape the text).
 - on any command, inspected or not, a `$(…)` or backtick substitution that holds a `/` inside a `${…}` that may use a `/` operator, such as `echo "${x/a/`date +%Y/%m`}"`: zsh splits `${x/pat/repl}` at a `/` even inside a substitution, so the guard cannot tell how the backticks pair. Refused as unreadable; `${x:-`dirname /a/b`}` is not affected.
 
+A quoted or escaped `<` or `>` (`echo ">"`, `grep '<' f`, `\>`) is an
+ordinary word, not a redirection: the words after it and the next command are
+judged. A redirection takes the next word as its target, quoted or not, and
+never a `;`, `|`, `&&` or parenthesis that ends the command. Where the quotes
+could change the answer, the guard also reads the command with them dropped and
+takes the stricter of the two, so a quoted `;`, `|`, `&&` or `(` that is a word
+of its own still splits the command there (`echo ";" rm -rf x` is refused).
+A command holding one of the Unicode noncharacters U+FDD0 to U+FDD6, which the
+guard uses to mark those characters, is refused as unreadable.
+
 zsh's `repeat <n> cmd`, `coproc cmd` and the short form `if [[ … ]] cmd` (also
 `while`, `until`) are read as `cmd`. An
 `rm -r` the hook asks for is resolved when the hook runs, not when the
