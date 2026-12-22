@@ -1,0 +1,12 @@
+{
+  "status_line": [
+    "model-with-reasoning",
+    "five-hour-limit",
+    "weekly-limit",
+    "context-used",
+    "used-tokens",
+    "current-dir",
+    "git-branch"
+  ],
+  "status_line_use_colors": true
+}

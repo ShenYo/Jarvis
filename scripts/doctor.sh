@@ -10,6 +10,7 @@
 #   claude-guard    apply-claude-guard.sh --check     the installed guard is the repo's
 #   codex-guard     apply-codex-guard.sh --check      same for Codex, and Codex trusts it
 #   agy-guard       apply-agy-guard.sh --check        same for agy
+#   statusline      apply-statusline.sh --check       installed statusline matches repo's for each CLI
 #   dup-skills      Skill names this machine offers Claude Code from more than one provider: personal
 #                   Skills, enabled plugins, and the Skills Anthropic syncs to ~/.claude (read from disk)
 #   dup-codex       the same for Codex: ~/.codex/skills and its .system Skills
@@ -58,7 +59,8 @@ esac
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd) || exit 2
 for f in sync-personal-skills.sh scripts/check-skill-lock.sh scripts/apply-claude-guard.sh \
-         scripts/apply-codex-guard.sh scripts/apply-agy-guard.sh scripts/apply-agent-identity.sh; do
+         scripts/apply-codex-guard.sh scripts/apply-agy-guard.sh scripts/apply-statusline.sh \
+         scripts/apply-agent-identity.sh; do
   [ -f "$here/$f" ] || { echo "doctor: $here/$f is missing" >&2; exit 2; }
 done
 
@@ -313,6 +315,10 @@ if [ -d "$HOME/.gemini/config" ]; then
 else
   result skipped agy-guard "agy is not set up ($HOME/.gemini/config does not exist)"
 fi
+
+check statusline "the installed statusline matches the repository's for each installed CLI" \
+  "bash $here/scripts/apply-statusline.sh" plain \
+  bash "$here/scripts/apply-statusline.sh" --check
 
 # A Skill name offered by two providers costs context twice and lets the wrong copy trigger. The name is the
 # `name:` of the SKILL.md frontmatter, else its directory name. Only what is on disk is read: personal Skills,

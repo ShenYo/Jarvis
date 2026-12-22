@@ -8,7 +8,7 @@
 
 這份文件適用於已經完成[新機器設定](./setup-new-machine.zh-TW.md)的機器。先找出符合你狀況的情境，再照它的步驟做。每個指令都在一般的終端機執行，不要在 Claude Code 或 Codex 裡用 `!` 執行。
 
-Jarvis 安裝的東西分成兩類。個人規則和每個 Skill 都是連結，`~/.Jarvis` 更新後就會跟著更新。Claude Code、Codex 和 agy 的 guard 則是複製進去的，要重跑它的腳本才會更新。agent 身分的設定檔 `~/.Jarvis/config-local/agent-identity` 屬於這台機器，任何更新都不會動到它。
+Jarvis 安裝的東西分成兩類。個人規則和每個 Skill 都是連結，`~/.Jarvis` 更新後就會跟著更新。Claude Code、Codex 和 agy 的 guard 以及 statusline 腳本與設定則是複製或合併進去的，要重跑它的腳本才會更新。agent 身分的設定檔 `~/.Jarvis/config-local/agent-identity` 屬於這台機器，任何更新都不會動到它。
 
 ## 你是哪一種情境？
 
@@ -40,12 +40,13 @@ Jarvis 的 `main` 有變動後，每台機器都做一次。每一步重複執�
    ```
 
    檢查：最後一行以 `checks passed:` 開頭。
-3. 重跑 guard 腳本。它們會把目前的 guard 複製進去，agent-identity 開關維持原狀：
+3. 重跑 guard 與 statusline 腳本。它們會把目前的 guard 與 statusline 複製／合併進去，agent-identity 開關與其他個人設定維持原狀：
 
    ```sh
    bash ~/.Jarvis/scripts/apply-claude-guard.sh
    bash ~/.Jarvis/scripts/apply-codex-guard.sh
    bash ~/.Jarvis/scripts/apply-agy-guard.sh   # ~/.gemini/config 存在時
+   bash ~/.Jarvis/scripts/apply-statusline.sh
    ```
 
    檢查：Codex 那次的最後一行是 `trust: OK - Codex trusts the Jarvis guard entry …`。如果顯示 `UNTRUSTED` 或 `DISABLED`，代表 hook 的定義變了，請前往 [C](#c-更新後檢查失敗)。
