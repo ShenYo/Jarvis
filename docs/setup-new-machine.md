@@ -423,9 +423,10 @@ problem. A `skipped` identity line is correct if you did not do step 5 (the
 identity is optional: no config file, no switch and no applied record), and so
 is a `skipped` Codex line without Codex. An identity line is `ok` only when its
 `state:` is `applied`. `UNVERIFIED` does not fail the run, so read each such
-line. The `live-callback` line is always `UNVERIFIED`: no check proves that a
-running session calls the hook (see
-[Turning the switch on](./guard.md#turning-the-switch-on)). It changes no file
+line. The `live-callback` line is always `UNVERIFIED`: `doctor.sh` runs no check
+that proves a running session calls the hook (see
+[Turning the switch on](./guard.md#turning-the-switch-on)); the separate
+[live hook check](./guard.md#live-hook-check) does, for Claude Code. It changes no file
 of yours, with one exception: the identity check's SSH probe may add
 `github.com` to `~/.ssh/known_hosts` the first time it connects.
 
