@@ -35,7 +35,7 @@ Take the first row that fits:
 
 | The PR | Route |
 | --- | --- |
-| No agent opened it, the owner's own included | Steps 4 to 9, only commenting: never change its draft state, its title or its auto-merge. Skip step 3. |
+| No agent opened it, the owner's own included | Steps 4 to 9, only commenting: never change its draft state or `draft` label, its title or its auto-merge. Skip step 3. |
 | Exempt: a release PR that only renames `## Unreleased`, or one the owner named to skip | Step 3, then wait for its checks and count them as "How it ends" says. Mark it ready with no closing comment, or keep the draft and tell the owner, as "Open it as a draft" says. Skip steps 4 to 8; arm nothing. |
 | Any other PR an agent opened | Every step. |
 
@@ -47,7 +47,7 @@ Read: "Open it as a draft".
 
 Skip this step for a PR that already exists: it keeps its state.
 
-Done when the PR is a draft, or carries the WIP mark where GitHub refuses
+Done when the PR is a draft, or carries the `draft` label where GitHub refuses
 drafts, and the Sourcery comment is posted where that section asks for it.
 
 ## 4. Dispatch a fresh reviewer
