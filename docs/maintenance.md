@@ -132,6 +132,17 @@ the `ref` pin from both entries. After that, `npx skills update -g <name>`
 moved them (`skills` 1.9.0, 2026-11-20, run per Skill from a terminal), wrote
 only the named Skill's folder and lock entry, and added no agent link.
 
+`skills` 1.12.2 (2026-12-22, [#213](https://github.com/ShenYo/Jarvis/pull/213))
+also changed only the named Skills' entries, but rewrote the whole lock with its
+keys sorted, so the line diff touched almost every entry. To see what an
+update really changed, compare the lock with the committed one regardless of
+key order (needs `jq`):
+
+```sh
+diff <(git -C ~/.Jarvis show HEAD:.agents/.skill-lock.json | jq -S .) \
+  <(jq -S . ~/.Jarvis/.agents/.skill-lock.json)
+```
+
 The existing global lock filename is
 [`.agents/.skill-lock.json`](../.agents/.skill-lock.json);
 `skills-lock.json` is project scope. Missing `agents/openai.yaml` descriptors
