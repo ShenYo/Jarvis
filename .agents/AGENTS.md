@@ -145,8 +145,8 @@ involved.
 ### Claim a change with a draft pull request
 
 Other sessions and agents cannot see your context, nor you theirs, so the pull
-request is the shared record. Once the direction of a change is decided, and
-before implementing it (the main session only; a subagent works under its
+request is the shared record. Once the direction of a change headed for one is
+decided, and before implementing it (the main session only; a subagent works under its
 claim):
 
 1. **Look**: `gh pr list --state open --limit 200 --json number,title,body,files`.
@@ -161,7 +161,8 @@ claim):
    user about a claim you give up. The review loop, its Sourcery request
    included, starts when the work is done.
 
-Where you cannot push or open a pull request, say so when you report the work.
+In a repository where you may not push or open a pull request, say in your
+report that the work was not claimed.
 
 ## Contracts
 
