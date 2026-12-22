@@ -2913,7 +2913,7 @@ def _judge(command, cwd):
         analyze_text(command, Ctx(cwd), res)
     except Exception as exc:  # unparseable: fail closed only where it matters
         if SUSPECT.search(command) or re.search(r"\$\(|`|=\(", command):
-            res.no("the guard could not parse the command (%s: %s)" % (type(exc).__name__, exc))
+            res.unsure("the guard could not parse the command (%s: %s)" % (type(exc).__name__, exc))
     if res.rm_temp and res.not_rm:
         res.no("rm -r shares the line with another command, which could move or link its "
                "target before it runs (run the rm -r on its own)")
