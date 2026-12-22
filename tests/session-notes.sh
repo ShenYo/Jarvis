@@ -249,8 +249,8 @@ handoff "$hp" nostatus.md '' 3
 handoff "$hp" old.md 'Status: active' 30
 handoff "$hp" big.md 'Status: active' 4 9000
 handoff "$hp" longhist.md 'Status: active' 5 200 20000
-mkdir -p "$hp/docs/temp/handoff/wt-friday"
-printf '# Handoff\n\n## %s\n\nlegacy\n' "$(day 6)" >"$hp/docs/temp/handoff/wt-friday/handoff.md"
+mkdir -p "$hp/docs/temp/handoff/wt-feature"
+printf '# Handoff\n\n## %s\n\nlegacy\n' "$(day 6)" >"$hp/docs/temp/handoff/wt-feature/handoff.md"
 : >"$hp/docs/temp/handoff/notes.txt"
 run "$(start h1 startup "$hp")"
 check "handoff startup: SessionStart JSON naming the directory" lists "$hp/docs/temp/handoff"
@@ -261,7 +261,7 @@ check "handoff task file without Status: flagged no status" line_has nostatus.md
 check "handoff newest date 30 days old: flagged stale" line_has old.md "stale"
 check "handoff newest section over 8 KB: flagged oversized" line_has big.md "oversized"
 check "handoff large file, small newest section: not oversized" line_lacks longhist.md "oversized"
-check "handoff per-worktree */handoff.md: listed" line_of wt-friday/handoff.md
+check "handoff per-worktree */handoff.md: listed" line_of wt-feature/handoff.md
 others_ok() { lists alpha.md && ctx_lacks "notes.txt"; }
 check "handoff: other files not listed" others_ok
 first_flagged=$(jq -r '.hookSpecificOutput.additionalContext' <<<"$out" | grep -n -e '- finished.md' -e '- old.md' -e '- big.md' -e '- nostatus.md' | head -1 | cut -d: -f1)

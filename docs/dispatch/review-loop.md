@@ -7,8 +7,8 @@
 > agent 開的 PR 先開成 draft（不支援時用 `WIP: `；非 agent 開的只留言），在 draft 完成 review、bot 回覆與 check 等待；非 known-flaky 失敗或僅正式 PR 才跑的 required check 留在 draft。否則確認 head 後轉正式、等新 check 並再列 thread、確認 head 後貼結尾留言，最後才在無須 owner 決定且 required check 全過時 arm auto-merge。轉正式後需 push 或新 check 失敗就解除 auto-merge、退回 draft（有 push 或 head 變動才重跑，否則留 draft）；不採納的晚到 bot blocker 解除 auto-merge、維持正式不 arm 並請 owner 決定。
 >
 > 預設由 `strong` tier 審查；先過機械排除（全為 `*.md`、≤ 100 行，且不碰
-> 指示檔、Skill、Friday `payload/`、`docs/dispatch/`、`docs/git-guideline/` 或
-> changelog），再由 Commander 判斷不改動任何規則或行為（理由寫入 brief、
+> 指示檔、Skill、共享基線分發的檔案（例如 `payload/`）、`docs/dispatch/`、
+> `docs/git-guideline/` 或 changelog），再由 Commander 判斷不改動任何規則或行為（理由寫入 brief、
 > reviewer 標題與結尾留言），才改用 `default` tier；
 > 不確定、owner 事前要求或 PR 自述改變行為時直接用 `strong`。`default`
 > reviewer 回報不確定的 blocker 或 owner 於流程中要求時，將 `default` 報告與
@@ -98,8 +98,8 @@ Size the review to what the PR changes:
 | Configuration or rules | The change checked against every rule it touches. |
 
 Whatever the row, check the PR against the repository's own rules: its
-`AGENTS.md` and `docs/git-guideline/`, and in a Friday consumer also the rules
-Friday installs (`.agents/docs/`, among them the Git safety boundary).
+`AGENTS.md` and `docs/git-guideline/`, and any rules it has installed
+(for example under `.agents/docs/`, among them its Git safety boundary).
 
 ## Who reviews
 
@@ -118,8 +118,9 @@ author cannot argue past, and then the Commander's judgment below:
 - no changed file is an instruction file loaded by location (any `AGENTS.md`,
   `CLAUDE.md` or `GEMINI.md` at any level and in any letter case, or anything
   under `.agents/`, `.claude/`, `.codex/`, `.gemini/` or `.github/`), a Skill
-  (`SKILL.md`, a Skill's directory, or anything under `skills/`), a Friday
-  `payload/` file, anything under `docs/dispatch/` or `docs/git-guideline/`,
+  (`SKILL.md`, a Skill's directory, or anything under `skills/`), a file a
+  shared baseline ships to other repositories (for example under `payload/`),
+  anything under `docs/dispatch/` or `docs/git-guideline/`,
   or a release changelog (`CHANGELOG.md`, `docs/changelog/**`). A renamed
   file is judged by both its old and new paths
   (`git diff --name-status --no-renames <base>...<head>` shows both).
@@ -488,15 +489,12 @@ The closing comment:
 - Not verified, and why: <list>.
 ```
 
-**Arming auto-merge:** where the repo's Git rules allow it (or
-[`docs/git-guideline/safety-boundary.md`](../git-guideline/safety-boundary.md)
+**Arming auto-merge:** where the repo's Git rules, installed ones included,
+allow it (or [`docs/git-guideline/safety-boundary.md`](../git-guideline/safety-boundary.md)
 where it has none), run `gh pr merge <n> --auto --squash -R <owner/repo>`, only
 where the base branch requires the code owner's approval (verified by the
-guard). A Friday consumer's shipped safety boundary still makes auto-merge a
-person's checkpoint until its installed Friday release includes
-[ShenYo/Friday#96](https://github.com/ShenYo/Friday/issues/96); after that, only
-where that check passes. An answered owner thread with nothing left to decide
-does not block arming (the merge waits until the owner resolves it).
+guard). An answered owner thread with nothing left to decide does not block
+arming (the merge waits until the owner resolves it).
 
 **If the last allowed round, or a round the owner asked for, still reports a
 blocker** that is not a [small fix](#how-many-rounds), stop
