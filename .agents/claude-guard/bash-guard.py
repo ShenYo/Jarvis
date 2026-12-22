@@ -670,6 +670,9 @@ def _arithmetic_at(text, i):
 HEREDOC_WORD_REASON = (
     "a << is followed by a word the guard does not read as the shells do, so it cannot tell "
     "where the heredoc ends; write a plain word, such as <<EOF or <<'EOF'")
+SHIFT_REASON = (
+    "a << in ((...)) or $[...] is a heredoc in a shell that does not have them, and the lines "
+    "after it its body; use $((...)), as in x=$((x << 2))")
 HEREDOC_IN_SUBST_REASON = (
     "a heredoc is opened in a substitution that closes before its body; put the closing ) of "
     "$(...) on a line after the terminator, and do not open a heredoc in backticks")
@@ -690,9 +693,9 @@ BODY_BACKTICK_REASON = (
 # A string in a script is read as shell though it may be code, where << is a shift. It is read
 # as written and again with each such << and its word taken out, as a shell would run it.
 CODE_STRING = False
+# Whether the substitution being read stands in a text of several lines.
+MORE_LINES = False
 CODE_SHIFT = re.compile(r"<<(?=[ \t=0-9])[ \t]*[^ \t\n;&|<>()]*")
-# The word a shell would take for a heredoc where the guard takes << for a shift.
-SHIFT_WORD = re.compile(r"<<-?[ \t]*([^ \t\n;&|<>()]*)")
 # In $[...] or ((...)) a << is a shift only where its right operand is a ( or ends the
 # arithmetic: a shell that reads a heredoc there instead (dash) then finds no words to run.
 SHIFT_OPERAND = re.compile(
@@ -709,10 +712,11 @@ def _ends_arithmetic(text, i, closers):
     return bool(m and (m.group(1) or (m.end() < len(text) and text[m.end()] in closers)))
 
 
-def _shift_hides_nothing(word, lines):
-    """Whether a shell that reads `<<word` as a heredoc could skip nothing the guard reads: the
-    word is bare, and no line could end its body."""
-    return not re.search(r"['\"\\`]", word) and (not word or word not in lines)
+def _last_line_start(text):
+    """Where the last line that is not blank starts: only there may a << be taken for a shift.
+    Before it, a shell that reads a heredoc takes the lines after it for the body, and runs the
+    substitutions in them."""
+    return len(text) if MORE_LINES else text.rfind("\n", 0, len(text.rstrip())) + 1
 
 
 def _body_sub_opens(sub_text):
@@ -1140,7 +1144,7 @@ def cut_substitutions(text, subs, problems, depth=0, in_body=False):
     quote = '"' if in_body else None
     arithmetic_end = 0  # an opener before this is inside arithmetic already read
     closers = ""  # what may follow a shift in the arithmetic being read
-    lines = None
+    last_line = None
     while i < n:
         c = text[i]
         if in_body and c not in "$`\\":
@@ -1172,11 +1176,11 @@ def cut_substitutions(text, subs, problems, depth=0, in_body=False):
             if not PLAIN_REDIRECT.match(text, i):
                 if (CODE_STRING and CODE_SHIFT.match(text, i)) or (
                         i < arithmetic_end and _ends_arithmetic(text, i, closers)):
-                    if lines is None:
-                        lines = {line.lstrip("\t") for line in text.split("\n")}
-                    shift = _shift_hides_nothing(SHIFT_WORD.match(text, i).group(1), lines)
+                    if last_line is None:
+                        last_line = _last_line_start(text)
+                    shift = i >= last_line
             if after_lt or not (shift or PLAIN_REDIRECT.match(text, i)):
-                problems.append(HEREDOC_WORD_REASON)
+                problems.append(SHIFT_REASON if i < arithmetic_end else HEREDOC_WORD_REASON)
         if quote is None and i >= arithmetic_end:
             found = _arithmetic_at(text, i + text.startswith("$$[", i))
             if found:
@@ -1464,6 +1468,7 @@ def segments(text):
 
 
 def analyze_text(text, ctx, res, depth=0, bodies=None):
+    global MORE_LINES
     if depth > MAX_DEPTH:
         res.no("the command nests shells or eval more than %d deep" % MAX_DEPTH)
         return
@@ -1471,6 +1476,7 @@ def analyze_text(text, ctx, res, depth=0, bodies=None):
         text = split_substs(text)
     if STAND_IN.search(text):  # refused, and read on: the rest of the line is still judged
         res.unsure("it holds a Unicode noncharacter (U+FDD0 to U+FDD6), which the guard uses itself")
+    several = "\n" in text.strip()
     expanded, problems = [], []
     text, own = cut_heredocs(text, expanded, problems)
     bodies = (bodies or []) + []
@@ -1498,8 +1504,12 @@ def analyze_text(text, ctx, res, depth=0, bodies=None):
         if re.search(r"[\"'\\]", m.group(1)):
             res.unsure("[[ ... ]] holds a quote or a backslash, so the guard cannot tell "
                        "where the test ends")
-    for sub in subs:
-        analyze_text(sub, ctx.copy(), res, depth + 1, bodies)
+    outer, MORE_LINES = MORE_LINES, MORE_LINES or several
+    try:
+        for sub in subs:
+            analyze_text(sub, ctx.copy(), res, depth + 1, bodies)
+    finally:
+        MORE_LINES = outer
     outer, prev = [], None
     for op, seg, forked, tails in segments(text):
         if op == "(":
@@ -1950,10 +1960,12 @@ def analyze_code(code, ctx, res, depth):
         s = m.group(1) if m.group(1) is not None else m.group(2)
         if re.search(r"\b(git|gh|rm|find)\b", s):
             outer, CODE_STRING = CODE_STRING, True
+            # The added reading gets its own ctx, or a cd in the string would count twice.
+            readings = {CODE_SHIFT.sub(" ", s): ctx.copy(), s: ctx}
             try:
-                for reading in dict.fromkeys((s, CODE_SHIFT.sub(" ", s))):
+                for reading, where in readings.items():
                     try:
-                        analyze_text(reading, ctx, res, depth + 1)
+                        analyze_text(reading, where, res, depth + 1)
                     except ValueError:
                         pass
             finally:

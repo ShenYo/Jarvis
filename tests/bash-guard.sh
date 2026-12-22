@@ -134,6 +134,11 @@ cat >"$root/sandbox/q.json" <<'EOF'
 {"query": "mutation { mergePullRequest(input: {pullRequestId: \"x\"}) { clientMutationId } }"}
 EOF
 
+# A repository on main inside one on a feature branch: a cd too many changes the branch.
+git_init "$root/outer"; git -C "$root/outer" switch -q -c feat/o
+git_init "$root/outer/m"; git -C "$root/outer/m" remote add origin "$shared"
+mkdir "$root/outer/m/w"
+
 fails=0
 total=0
 probe() { # expected, command, [cwd]
@@ -2795,6 +2800,28 @@ probe allow $'cat <<EOF\na \\\\\nEOF'
 probe allow $'cat <<\'EOF\'\nx\\\nEOF'
 # the word after a tab, where bash also ends the body
 probe deny $'echo $(cat <<\'EOF\'\nx\n\tEOF )\ngit push --force origin x\nEOF\n)'
+# round 2: a << is a shift only on the last line. Lines after it are the body of a heredoc for
+# a shell that reads one there; it runs their substitutions, and joins them into the terminator.
+probe deny $'((cat <<1); :)\n: \'$(git push --force origin x)\''
+probe deny $'((cat <<1); :)\n# $(git push --force origin x)'
+probe deny $'((cat <<10); :)\n\'\n1\\\n0\ngit push --force origin x\n: \''
+probe deny $'((cat <<-1); :)\n\'\n\t1\ngit push --force origin x\n: \''
+probe deny $'((cat <<(1)); :)\n: \'$(git push --force origin x)\''
+probe deny $'cat $[ x <<1 ]\n: \'$(git push --force origin x)\''
+probe deny $'(( x = 1 <<3 ))\n: \'$(git push --force origin x)\''
+probe deny $'echo $( ((cat <<1); :) )\n: \'$(git push --force origin x)\''
+probe deny $'echo `((cat <<1); :)`\n: \'$(git push --force origin x)\''
+probe deny $'cat <<\'EOF\'; ((cat <<1); :)\nx\nEOF\n: \'$(git push --force origin x)\''
+probe deny $'((cat <<1); :); cat <<\'EOF\'\n: \'$(git push --force origin x)\'\nEOF'
+probe deny $'python3 - <<\'PY\'\nimport os\nos.system("""cat <<1\n: \'$(git push --force origin x)\'""")\nPY'
+probe deny $'python3 - <<\'PY\'\nimport os\nos.system("""cat <<10\n\'\n1\\\n0\ngit push --force origin x\n: \'""")\nPY'
+probe allow $'cd x\n(( x = 1<<3 ))\n'
+probe allow 'for ((i=1; i<=1<<4; i<<=1)); do echo $i; done'
+probe allow '(( x <<= ${n} ))'
+probe allow $'x=$((x << 2))\necho $((1<<n-1)) $(( ((1<<2)+1) * $(echo 1) ))'
+reason_is "a shift with lines after it says to use \$((...))" '*use $((...))*' $'(( x <<= 2 ))\nls'
+# the second reading of a code string must not leave its cd behind
+probe ask $'python3 - <<\'PY\'\nimport os\nos.system("cd ..; find . -name 1 << 2")\nos.system("git push origin HEAD")\nPY' "$root/outer/m/w"
 # a plain subscript in the arithmetic of a body
 probe allow $'cat <<EOF\n$((a[0]+1))\nEOF'
 probe deny $'cat <<EOF\n$((a[$(git push --force origin x)]+1))\nEOF'

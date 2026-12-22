@@ -191,13 +191,15 @@ prohibited. When it cannot parse the command at all, it refuses it if it names
   `<<\EOF`, `<<'E F'`, `<<E"O"F`, `<<1`), since the guard cannot tell where the
   heredoc ends: write `<<EOF` or `<<'EOF'`. A `<<<` is a here-string where it
   stands, not when it follows an escaped `<`. In `((…))` and `$[…]`, which not
-  every shell has, a `<<` is taken for a shift only where its right operand is a
-  `(` or ends the arithmetic (`(( x <<= 2 ))`, `(( x = 1 << (n - 1) ))`,
-  `$[1<<2]`), so `((1<<n-1))` and `((a << 8 | b))` are refused: add parentheses
-  or use `$((…))`. In a string of a script, which may be code, a `<<` followed
-  by a blank, `=` or a digit is taken for a shift unless its word is quoted or
-  escaped or a line of the string equals it, and the string is judged again
-  with that `<<` and its word taken out. A heredoc in a substitution needs its
+  every shell has, a `<<` is taken for a shift only on the last line, and where
+  its right operand is a `(` or ends the arithmetic (`(( x <<= 2 ))`,
+  `(( x = 1 << (n - 1) ))`, `$[1<<2]`). So `((1<<n-1))` is refused, and so is
+  `(( x <<= 2 ))` with a line after it: use `$((…))`, as in `x=$((x << 2))`.
+  In a string of a script, which may be code, a `<<` followed by a blank, `=` or
+  a digit is taken for a shift on the string's last line, and the string is
+  judged again with that `<<` and its word taken out. Before the last line it is
+  refused, so a script that writes `1 << 20` into several lines of source, and
+  can start a process, goes in a file. A heredoc in a substitution needs its
   closing `)` on a line after the terminator: `$(cat <<EOF)` on one line is
   refused, as is a heredoc in backticks, and a body line there that starts with
   the word and holds a `)`, which bash takes for the end.
