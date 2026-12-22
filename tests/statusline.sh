@@ -15,9 +15,28 @@ claude_src="$repo/statusline/claude-statusline.sh"
 agy_src="$repo/statusline/agy-statusline.sh"
 codex_spec="$repo/statusline/codex-tui.json"
 
+# The sandbox is removed on exit (pass, fail or interrupt); set JARVIS_TEST_KEEP=1
+# to keep it for debugging. The traps are set before mktemp (#165, #167).
+root=
+cleanup() {
+  local rc=$?
+  if [ -n "${root:-}" ]; then
+    if [ "${JARVIS_TEST_KEEP:-0}" = 1 ]; then
+      echo "kept sandbox: $root" >&2
+    else
+      chmod -R -- u+rwx "$root" 2>/dev/null || true
+      if ! rm -rf -- "$root"; then
+        echo "FAIL could not remove the sandbox $root" >&2
+        [ "$rc" -eq 0 ] && exit 1
+      fi
+    fi
+  fi
+  return "$rc"
+}
+trap cleanup EXIT
+for sig in HUP INT TERM; do trap "trap - $sig; kill -$sig \$\$" "$sig"; done
 root=$(mktemp -d "${TMPDIR:-/tmp}/statusline-test.XXXXXX") && [ -n "$root" ] || exit 1
 root=$(cd -P "$root" && pwd -P) || exit 1
-echo "sandboxes: $root"
 
 fails=0
 total=0
