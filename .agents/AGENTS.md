@@ -65,6 +65,8 @@ When a session works in more than one repository, or in one that is not its
 working directory, run Git as `git -C <absolute path>` and use absolute paths;
 never rely on a `cd`. Before a Git, tag or hook command, name that repository
 in the command's description, or in your message where the tool has none.
+In a `git push`, write the path out, never as a variable (`git -C "$dir"`):
+the guard cannot tell which repository that is, and stops to ask the user.
 
 ### Hand work to cheaper models, and verify it here
 
