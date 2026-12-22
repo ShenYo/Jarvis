@@ -2,7 +2,7 @@
 
 > **中文摘要**：context 越大，每次 request 讀 cache 的成本越高；離開超過 cache 的存活時間再回來，還要把整段 context 重寫一次。所以在自然段落壓縮比較划算，但壓縮會丟掉細節。
 >
-> `session-notes` skill 會在壓縮前把 session 的工作狀態寫進專案的 `docs/temp/session-notes/<session id>.md`，每次都改寫同一個檔案。Claude Code 的一個 hook（登記在兩個事件上）讓這件事半自動：context 超過 300k 時提醒 agent 在段落點更新筆記並建議 `/compact`，壓縮後再提醒 agent 先讀筆記。
+> `session-notes` skill 會在壓縮前把 session 的工作狀態寫進專案的 `docs/temp/session-notes/<session id>.md`，每次都改寫同一個檔案。Claude Code 的一個 hook（登記在三個事件上）讓這件事半自動：context 超過 300k 時提醒 agent 在段落點更新筆記並建議 `/compact`，壓縮後再提醒 agent 先讀筆記。同一個 hook 也讀 status line 寫出的用量檔：5 小時額度用掉 90%、95%（每週額度只有 95%）時各提醒一次，turn 進行中也會提醒，讓 agent 在額度用完前停手、存筆記；沒有那個檔就不出聲。
 >
 > 筆記只給同一個 session 在壓縮後讀，不是新 session 的入口；跨 session 的接手另寫以 task 命名的 handoff：每個 task 一個檔案（main worktree 的 `docs/temp/handoff/<task>.md`），每天一個 `## YYYY-MM-DD` section，標頭有 `Status`（`active` 或 `done`）、`Tracks`、`Worktree`；task 完成的 session 把它改成 `done`，刪檔要 owner 授權。複製所需內容而不連結筆記，決策與待辦則留在 GitHub issue 與 PR；repository 自己的 handoff 規則優先。
 >
@@ -51,10 +51,11 @@ ignore `docs/temp/` is that repository's decision.
 [`apply-claude-guard.sh`](../scripts/apply-claude-guard.sh) installs
 [`session-notes.py`](../.agents/claude-guard/session-notes.py) as
 `~/.claude/hooks/jarvis-session-notes.py`, along with the guard, and registers
-it for two events, `SessionStart` with two matchers; [`apply-agy-guard.sh`](../scripts/apply-agy-guard.sh) installs the same script as `~/.gemini/config/hooks/jarvis-session-notes.py` (`--agy`) on agy's `SessionStart`. That is verified for the `agy` CLI and for the backend Antigravity IDE runs; the owner also saw it listed in a new IDE agent-panel conversation on 2026-12-08, while a session started from Antigravity App is not verified yet (the owner's [live check](./guard.md#live-check)):
+it for three events, `SessionStart` with two matchers; [`apply-agy-guard.sh`](../scripts/apply-agy-guard.sh) installs the same script as `~/.gemini/config/hooks/jarvis-session-notes.py` (`--agy`) on agy's `SessionStart`. That is verified for the `agy` CLI and for the backend Antigravity IDE runs; the owner also saw it listed in a new IDE agent-panel conversation on 2026-12-08, while a session started from Antigravity App is not verified yet (the owner's [live check](./guard.md#live-check)):
 
 | Event | What the agent is told |
 | --- | --- |
+| `UserPromptSubmit` and `PostToolBatch`, once the usage limit is close | How much of the limit is used, when it resets, and what to do, once per threshold ([The usage-limit hint](#the-usage-limit-hint)). Joined with the row below on `UserPromptSubmit` when both apply. |
 | `UserPromptSubmit`, once the context passes 300k tokens | How large the context is, and how old the notes are. At the next boundary it updates the notes and suggests `/compact`. Mid-task, it carries on. |
 | `SessionStart` after a compaction | Where the notes are, so it reads them before continuing. |
 | `SessionStart` at startup or resume (Claude Code), or startup (agy) | The repository's handoffs, under `<main-root>/docs/temp/handoff/`: task files `*.md` and the older per-worktree `*/handoff.md`, each with its newest `## YYYY-MM-DD` date (the file's modification date when there is none) and the size of its newest section. Active ones come first, then flagged ones: `done`; `no status` (no `Status: active` or `Status: done` line in the header); `stale` (newest date older than 14 days); `oversized` (newest section over 8 KB, or a file over 1 MB, which is not read and dated by its modification time). At most 10 lines, then "and N more". An entry for the session's own worktree is marked `← this worktree` and comes first ([This worktree's handoff](#this-worktrees-handoff)). Nothing when the directory is absent, empty, not ignored by Git, or outside a repository. agy's hook finds the repository from the session's `cwd`, or, when that leads to none, from its first workspace path. agy fires `SessionStart` only when a new session starts, not on `--resume`; on a resumed agy session, the user calls the [`pick-up`](../.agents/skills/pick-up/SKILL.md) Skill. See [Handoff format](#handoff-format). |
@@ -64,6 +65,50 @@ only advises: on any error it says nothing, and the prompt goes through.
 
 Only the owner can run `/compact`. Auto-compact does not run the Skill; it fires
 near the auto-compact window, long after the hint.
+
+### The usage-limit hint
+
+A session that hits the account's usage limit stops mid-task. By the time the limit
+resets, the prompt cache has expired, and the whole context is written again at full
+price. So the hook warns the agent early: it should start no long work, save its notes
+and suggest `/compact`.
+
+| Window | Warns at | Message |
+| --- | --- | --- |
+| 5 hours | 90% used (10% left) | Start no new long task and no new subagent; finish the current step, update the notes, suggest `/compact`. |
+| 5 hours, weekly | 95% used (5% left) | Stop at the next safe point now, save the notes, tell the user what is still running, when the limit resets, and to run `/compact`. |
+
+The weekly window speaks only at 95%. Each threshold speaks once per window, per
+session and per subagent; a subagent hears only the 5% message, and is asked to finish its
+step, start nothing and end with a report. The hint reaches the agent at `UserPromptSubmit`
+and, in the middle of a long turn, at `PostToolBatch`. It only advises, and says nothing
+when it cannot read or record what it needs.
+
+It needs a status line that writes the usage file, `$CLAUDE_USAGE_CACHE_FILE` or else
+`/tmp/claude/statusline-usage-cache.json`; without one the hook is silent. Claude Code hands
+the status line its rate limits, and this fragment of the status-line script keeps them
+(atomic through `mv`):
+
+```bash
+usage_cache_file="${CLAUDE_USAGE_CACHE_FILE:-/tmp/claude/statusline-usage-cache.json}"
+if printf '%s' "$input" | jq -e '.rate_limits.five_hour or .rate_limits.seven_day' >/dev/null 2>&1; then
+  mkdir -p "$(dirname "$usage_cache_file")" 2>/dev/null
+  usage_cache_tmp="${usage_cache_file}.tmp.$$"
+  printf '%s' "$input" | jq -c '{five_hour: {utilization: .rate_limits.five_hour.used_percentage, resets_at: .rate_limits.five_hour.resets_at}, seven_day: {utilization: .rate_limits.seven_day.used_percentage, resets_at: .rate_limits.seven_day.resets_at}}' \
+    > "$usage_cache_tmp" 2>/dev/null \
+    && mv "$usage_cache_tmp" "$usage_cache_file" 2>/dev/null \
+    || rm -f "$usage_cache_tmp" 2>/dev/null
+fi
+```
+
+A window counts only if its percent and reset time are real numbers and the reset lies in the
+future, within the window's own length plus an hour; each window is judged alone. The file's
+age is not checked: use only grows within a window, so an old reading is still a lower bound
+until its reset. The agent is told only its numbers, never its text. What was already said is kept
+in a private directory under `$TMPDIR` (`jarvis-usage-hint-<uid>/`, mode 0700).
+
+`autoContinueAtUsageLimit` resumes a stopped session with its full context, at full price,
+unless the context was compacted first; that is what the hint is for.
 
 ## Where a note goes
 
