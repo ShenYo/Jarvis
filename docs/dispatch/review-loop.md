@@ -266,9 +266,9 @@ class governs.
   `class <name>` (`Class: safety`, "class is `rules`") with a `round <n>` close
   to it, and takes the limit from the class, not from `<max>`. The round is the
   one in the text's last `Class: <class>, round <n>`, else its first round
-  number. On the last round it shows you the check. It refuses a round over the
-  limit unless the same text also has these four lines, each answered on its
-  own line:
+  number, so do not quote another round's `Class:` line after your own. On the
+  last round it shows you the check. It refuses a round over the limit unless
+  the same text also has these four lines, each answered on its own line:
 
   ```text
   Round check 1: <harm that could remain, and whether ordinary use reaches it>

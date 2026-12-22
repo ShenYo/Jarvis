@@ -150,6 +150,12 @@ agent "$(printf 'Class: safety, round 1 of 3 (quoted)\nClass: safety, round 4 of
 check "two own lines: the last one counts, denied" denies
 agent 'Check the round 1 fixes. Class: safety, round 3 of 3.'
 check "an own line beats an earlier round number" reminds 3
+agent "$(printf 'Round 4 for PR #1 (class safety).\n\nRound 3 fixes are in 0fa8732.')"
+check "a class and the next sentence's round are not an own line" denies
+agent "$(printf 'Round 4 for PR #1 (class safety)\n\nRound 3 fixes are in 0fa8732.')"
+check "nor without a full stop" denies
+agent "$(printf 'Round 2 of 2 for PR #1 (class rules)\nRound 1 fixes are the one commit')"
+check "nor on the last round" reminds 2
 # Without one, the first round number: a dispatch names its own round first.
 send 'PR #9, round 2 of 2 (class rules). The round 1 fixes are one commit.'
 check "round 2 named before round 1: context for round 2" reminds 2
@@ -207,7 +213,7 @@ for v in 'pending' 'not asked yet' 'none' 'No.' 'no, not yet' 'TODO ask' 'TBD af
   agent "$(with "$one" "$two" "$three" "Owner approval: $v")"
   check "approval \"$v\" is no approval" asks_for "Owner approval,"
 done
-for v in 'now, run round 4' 'noted: run it' 'yes, "go ahead"'; do
+for v in 'now, run round 4' 'noted: run it' 'yes, "go ahead"' 'No problem, run round 4' 'no objection'; do
   agent "$(with "$one" "$two" "$three" "Owner approval: $v")"
   check "approval \"$v\" counts" silent
 done

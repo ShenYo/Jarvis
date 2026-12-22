@@ -28,7 +28,8 @@ LIMITS = {"safety": 3, "rules": 2, "code": 3}
 CLASS = r"\bclass\b(?:\s+(?:is|claimed(?:\s+as)?))?[\s*`:()\[\]]*(safety|rules|code)\b"
 # The <max> of "round <n> of <max>" is not read: "round 4 of 4" is over a limit of 3.
 ROUND = r"\bround\b[\s*`#:]*(\d{1,4})\b"
-OWN_LINE = CLASS + r"[\s*`,;()\[\]]*" + ROUND
+# The comma is required: "(class safety)" and a next sentence "Round 3 fixes ..." are two things.
+OWN_LINE = CLASS + r"[*`]*,[\s*`]*" + ROUND
 NEAR = 100  # characters between a class and a round number that belong together
 TEXT_FIELD = {"Agent": "prompt", "SendMessage": "message"}
 LINES = (
@@ -48,7 +49,8 @@ def answered(text, label):
             continue
         if re.fullmatch(r"\[[^\]]*\]|todo|tbd|n/a", rest, re.I):
             continue
-        if label == "Owner approval" and re.match(r"(pending|not|none|no|todo|tbd|n/a)\b", rest, re.I):
+        if label == "Owner approval" and re.match(
+                r"(pending|not|none|no(?! (?:problem|objection))|todo|tbd|n/a)\b", rest, re.I):
             continue
         return True
     return False
