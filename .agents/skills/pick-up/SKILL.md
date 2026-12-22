@@ -12,15 +12,20 @@ in Claude Code, Codex and agy; no hook is assumed.
 
 ## 1. Find the record
 
-Read: "The notes file", "Handoff format".
+Read: "The notes file", "Handoff format", "This worktree's handoff".
+
+The notes file is `docs/temp/session-notes/${CLAUDE_SESSION_ID}.md`, under the
+root `git rev-parse --show-toplevel` prints in the directory the session started
+in. Where the id still reads as a placeholder, it is the shell's
+`$CODEX_THREAD_ID`; with neither, as in agy, this session has no notes file.
 
 Take the first row that fits:
 
 | Here | Record |
 | --- | --- |
-| This session's notes file exists (`session-notes` step 1 gives the path) | Read all of it. |
-| It does not | List the handoffs as "Picking up" in "Handoff format" says. Read the newest section of the one marked for this worktree. With none or several that fit, ask the owner which, and wait. |
-| Neither exists | Say so, and ask the owner what to continue. |
+| This session's notes file exists, and the owner named no other task | Read all of it. |
+| There are handoffs, listed as "Picking up" in "Handoff format" says | Read the newest section of the one the owner named, else of the one that names this worktree. Only when neither settles it, ask the owner which, and wait. |
+| Neither | Say so, and ask the owner what to continue. |
 
 Done when you have read a record, or the owner has been asked.
 
@@ -34,7 +39,8 @@ what it lists as done:
 - branches and worktrees: they exist, their head, whether they are clean;
 - agents and background tasks it lists: still running, finished, or gone;
 - Claude Code only: the 5-hour figure in `/tmp/claude/statusline-usage-cache.json`
-  (`five_hour.utilization`), when the file is there; report the figure as it is.
+  (`five_hour.utilization`, percent used), when the file is there and
+  `five_hour.resets_at` (epoch seconds) has not passed.
 
 Done when every PR, issue, branch, worktree and task the record says is open
 has a state read just now, or is marked unchecked with the reason.
@@ -46,7 +52,7 @@ written; the next step; what is waiting on the owner.
 
 Where the record lists work on hold or a decision for the owner, stop after the
 report and wait. Otherwise take the next step, and start no long work while the
-5-hour figure is high.
+5-hour figure is 90 or more.
 
 Done when the report is given, and the owner has answered if the record
 awaited them.

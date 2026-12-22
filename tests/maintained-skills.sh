@@ -123,7 +123,8 @@ missing=$(ruby -e '
   named = skill.scan(/^Read: .*?(?=\n\n)/m).flat_map { |r| r.gsub("\n", " ").scan(/"([^"]+)"/) }.flatten.uniq
   abort "no section is named" if named.empty?
   puts named.reject { |n| doc.match?(/^\#{2,3} #{Regexp.escape(n)}$/) }
-  abort "the handoff format has no Picking up step" unless doc.match?(/^- \*\*Picking up\.\*\*/)
+  format = doc[/^### Handoff format$.*?(?=^\#{2,3} )/m] || ""
+  abort "the handoff format has no Picking up step" unless format.match?(/^- \*\*Picking up\.\*\*/)
   paths = skill.scan(%r{~/\.Jarvis/([^`\s)]+)}).flatten.uniq
   abort "docs/session-notes.md is not named by its path" unless paths.include?("docs/session-notes.md")
   puts paths.reject { |p| File.file?(File.join(ARGV[2], p)) }
