@@ -2583,6 +2583,12 @@ probe deny 'rm "a\"b" ">" -rf ~/x'
 probe deny "bash -c 'true; git push --force origin x'"
 probe deny 'rm > log -rf ~/x'
 probe deny 'find . -exec true {} \; -delete'
+# so are the words after each of the other quoted operators
+probe deny 'rm "<" -rf ~/x'
+probe deny 'rm "|" -rf ~/x'
+probe deny 'rm "&&" -rf ~/x'
+probe deny 'rm "(" -rf ~/x'
+probe deny 'find . \( -name a \) -delete'
 # a redirection never takes the operator that ends a command as its target
 probe deny 'echo hi >; git push --force origin x'
 probe deny 'cat < && git push --force origin x'
@@ -2599,6 +2605,8 @@ probe deny $'eval git push origin \xef\xb7\x96 --force'
 probe deny $'\xef\xb7\x96; r{m,} -rf ~/x'
 probe deny 'rm >>| log -rf ~/x'
 probe ask 'echo ";" git branch -d old'
+# and an ask is kept where the quotes dropped would allow
+probe ask 'git branch ">" -d old'
 # zsh's >! overwrites: the ! is part of it, not the end of the command
 probe allow 'echo x >! rm -rf ~/x'
 probe allow 'grep ">" f'
