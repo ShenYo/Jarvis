@@ -104,7 +104,7 @@ fi
 A window counts only if its percent and reset time are real numbers and the reset lies in the
 future, within the window's own length plus an hour; each window is judged alone. The file's
 age is not checked: use only grows within a window, so an old reading is still a lower bound
-until its reset. Nothing the file says is repeated to the agent. What was already said is kept
+until its reset. The agent is told only its numbers, never its text. What was already said is kept
 in a private directory under `$TMPDIR` (`jarvis-usage-hint-<uid>/`, mode 0700).
 
 `autoContinueAtUsageLimit` resumes a stopped session with its full context, at full price,

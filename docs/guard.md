@@ -208,6 +208,7 @@ one line per row:
 | `pretooluse-ask` | the same for a checkpoint command (`bash -c 'git branch -d <missing>; touch ...'`) answered `ask`: the refusal carries the guard's reason, and the command did not run |
 | `pretooluse-failclosed` | a `PreToolUse` command that fails makes Claude Code refuse the call (`blocking because onFailure is "block"`), and a harmless command did not run. It fails when the entry in `guard.json` has no `onFailure: block`, or Claude Code stops honouring it |
 | `posttooluse-syntax` | the `PostToolUse` hook exited 2, and bash's message for a written `.sh` file that does not parse reached the agent |
+| `posttoolbatch-usage` | the `PostToolBatch` hook ran after a tool call, exited 0, and its [usage-limit warning](./session-notes.md#the-usage-limit-hint) reached the agent within the same turn. The sandbox has its own usage file, which the tool call itself puts in place, so that the prompt hook has nothing to say first |
 | `real-config` | the real config directory's installer-managed files are unchanged, and every session kept its state in the sandbox config directory |
 
 The runs use no model and no credential. A small mock of the Messages API
@@ -242,7 +243,7 @@ bash ~/.Jarvis/tests/live-hooks.sh --mutant break=PreToolUse    # must FAIL: the
 ```
 
 `--mutant remove=EVENT` and `break=EVENT` work for `PreToolUse`, `PostToolUse`,
-`SessionStart` and `UserPromptSubmit`. For `break=PreToolUse`, the `deny` and
+`PostToolBatch`, `SessionStart` and `UserPromptSubmit`. For `break=PreToolUse`, the `deny` and
 `ask` rows fail with `outcome=error exit_code=126` and say whether Claude Code
 refused the call because of `onFailure: block` (`the command did not run;
 Claude Code refused the call because of onFailure: block`) or let it through

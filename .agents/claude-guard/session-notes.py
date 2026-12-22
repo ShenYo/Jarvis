@@ -536,6 +536,7 @@ def context_hint(event):
             f"and pushed, no agent or background task running, nothing half-done), {step} "
             "/compact to the user. Mid-task, carry on.")
 
+
 if __name__ == "__main__":
     try:
         main()
