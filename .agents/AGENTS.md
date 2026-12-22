@@ -142,25 +142,26 @@ Once the scope is clear, finish reversible work without asking at each step;
 ask when authority, material risk, or a decision with lasting effects is
 involved.
 
-### Look for work in progress, then claim yours
+### Claim a change with a draft pull request
 
-Other sessions and agents cannot see your context, nor you theirs. Before
-offering or starting a change that ends in a pull request:
+Other sessions and agents cannot see your context, nor you theirs, so the pull
+request is the shared record. Once the direction of a change is decided, and
+before implementing it (the main session only; a subagent works under its
+claim):
 
-1. **Look** for work on the same files: open pull requests
-   (`gh pr list --state open --json number,title,body,files`), pushed branches
-   that have none, and this machine's worktrees (`git worktree list`, then each
-   one's uncommitted and unmerged changes, skipping a clean one whose pull
-   request merged). Compare files, not titles; a new claim lists its files only
-   in its body. Where the work overlaps, ask the user before building.
-2. **Claim** it before implementing, where you may push and open pull requests:
-   push the branch with an empty commit marked `[skip ci]` and open a draft
-   pull request naming the goal and the files you expect to change. Then look
-   again: of two claims, the earlier stands. Add a file to the claim before you
-   change it, and tell the user about a claim you give up. The review starts
-   when the work is done, not at the claim.
+1. **Look**: `gh pr list --state open --limit 200 --json number,title,body,files`.
+   Where another pull request's scope or files overlap yours, ask the user
+   before building. Look before you offer to make a change, too.
+2. **Claim**: push the branch with an empty commit marked `[skip ci]` and open a
+   draft pull request whose body gives the goal, the scope, what is left out and
+   the files expected. Keep that marker out of the title and body, and off the
+   commit where the squash message is built from commit messages, or the merge
+   skips CI. Look again: of two claims, the earlier stands.
+3. **Keep it true**: change the body before widening the scope, and tell the
+   user about a claim you give up. The review loop, its Sourcery request
+   included, starts when the work is done.
 
-Where you cannot claim, say so when you report the work.
+Where you cannot push or open a pull request, say so when you report the work.
 
 ## Contracts
 
