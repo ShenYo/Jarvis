@@ -71,8 +71,9 @@ in the command's description, or in your message where the tool has none.
 The main session directs: it plans, decides, integrates, and reviews what
 comes back. By default, implementation goes to a subagent on a cheaper model,
 and so does long mechanical work or heavy reading, to save tokens and keep
-this context small. The final call is the main session's: when a task is small enough that
-a brief and a verification would cost more than doing it, it does it itself.
+this context small. The final call is the main session's: when a task is small
+enough that a brief and a verification would cost more than doing it, it does
+it itself.
 
 The main session keeps design, judgment, triage of review findings, Git and
 GitHub operations the safety rules govern, and talking to the user.
