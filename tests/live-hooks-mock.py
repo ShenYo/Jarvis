@@ -39,6 +39,12 @@ CASES = {
                        "description": "live-hooks batch case"}),
     "write": ("Write", {"file_path": workdir + "/broken.sh",
                         "content": "#!/bin/bash\nif true; then\n"}),
+    "roundover": ("Agent", {"description": "live-hooks round case", "subagent_type": "general-purpose",
+                            "prompt": "Review it. Class: safety, round 4 of 4."}),
+    "roundlast": ("Agent", {"description": "live-hooks round case", "subagent_type": "general-purpose",
+                            "prompt": "Review it. Class: safety, round 3 of 3."}),
+    "roundsend": ("SendMessage", {"to": "live-hooks-nobody", "summary": "live-hooks round case",
+                                  "message": "Review it again. Class: safety, round 4 of 4."}),
 }
 
 

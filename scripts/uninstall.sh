@@ -7,8 +7,9 @@
 #      settings.json (rules the person wrote stay, even one equal to a guard
 #      rule: one occurrence of each listed entry goes), then the record and the
 #      copied hooks (claude-guard.py, jarvis-session-notes.py,
-#      jarvis-shell-syntax.py), each hook only if it is byte-identical to the
-#      copy this checkout installs and no settings entry still names it. When the
+#      jarvis-shell-syntax.py, jarvis-review-round.py), each hook only if it is
+#      byte-identical to the copy this checkout installs and no settings entry
+#      still names it. When the
 #      record is missing or unreadable, settings.json is not JSON, or the backup
 #      path is taken, none of the guard is removed: every piece is reported as
 #      "left" and the run exits 1
@@ -122,9 +123,9 @@ managed=$(sed -n '/def lists:/,/;$/p' "$here/scripts/apply-claude-guard.sh" |
   grep -o '\["[A-Za-z_]*","[A-Za-z_]*"\]' | jq -sc 'map(join("."))') || managed='[]'
 [ "$managed" != '[]' ] || die "cannot read the managed lists from $here/scripts/apply-claude-guard.sh"
 # The hook copies apply-claude-guard.sh makes: name under hooks/, source in the checkout.
-hook_names=(claude-guard.py jarvis-session-notes.py jarvis-shell-syntax.py)
-hook_srcs=(bash-guard.py session-notes.py shell-syntax.py)
-ref_re='hooks/(claude-guard|jarvis-session-notes|jarvis-shell-syntax)\.py'
+hook_names=(claude-guard.py jarvis-session-notes.py jarvis-shell-syntax.py jarvis-review-round.py)
+hook_srcs=(bash-guard.py session-notes.py shell-syntax.py review-round.py)
+ref_re='hooks/(claude-guard|jarvis-session-notes|jarvis-shell-syntax|jarvis-review-round)\.py'
 refs_in() { jq --arg re "$ref_re" '[.. | strings | select(test($re))] | length' <<<"$1"; }
 names_hook() { jq -e --arg n "hooks/$2" '[.. | strings | select(contains($n))] | length > 0' <<<"$1" >/dev/null; }
 

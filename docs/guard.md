@@ -25,6 +25,7 @@ Code session on this machine runs under, whichever repository it starts in:
 | `permissions.ask` | Prompts for the human-review checkpoints: merging, closing or reopening a pull request, approving one, `gh repo edit`, and pushing to `main` or `master`. Also for the recoverable deletions: `git branch -d`/`-D`, `git tag -d`, `git worktree remove`, `git rm`, `git remote remove`/`rm`/`set-url`, and `rm -r`, which the hook narrows (see below). |
 | `autoMode.hard_deny`, `soft_deny` | The same rules for the auto-mode classifier, in prose, so spellings a pattern cannot see (`bash -c`, `git -C`, a script) are judged too. Both keep the built-in rules through `"$defaults"`. |
 | `hooks.PreToolUse` | Runs [`bash-guard.py`](../.agents/claude-guard/bash-guard.py) on every Bash call. It parses the command rather than matching its text, so it sees through `git -C <dir>`, `-c` options, a path such as `/usr/bin/git`, `bash -c` and `eval`, `$(...)`, a heredoc fed to a shell, `env`, `xargs` and `timeout`, flag clusters such as `-an` and `-vrf`, and git aliases. It denies the same operations and asks at the same checkpoints, including a bare `git push` from the default branch, and it also asks before a push that may carry a tag (`--tags`, `--follow-tags`, `push.followTags`, or a refspec naming a tag), and before publishing a release (`gh release create`, `edit` or `upload`, or the same through `gh api`), because a release tag and a release are checkpoints too. It fails closed: if it cannot start, the Bash call is blocked. |
+| `hooks.PreToolUse` on `Agent` and `SendMessage` | Runs [`review-round.py`](../.agents/claude-guard/review-round.py), which is not a guard either: it reads the text sent for the reviewer brief's `Class: <class>, round <n> of <max>` line. On the last round the class allows it gives the agent the [round check](./dispatch/review-loop.md#how-many-rounds) as context; it refuses a round over that limit unless the same text answers the check's three questions and names the owner's approval, in the four lines written there; otherwise it says nothing. The limit comes from the class, not from `<max>`. It proves the check was written, not that the judgment is right. It sees nothing when the text leaves the line out or only points to a brief file, nor a brief sent through Bash (`hc send`, `codex exec`), and any error in the hook is silent. Codex and agy have the rule only. |
 | `hooks.UserPromptSubmit`, `hooks.PostToolBatch`, `hooks.SessionStart` | Run [`session-notes.py`](../.agents/claude-guard/session-notes.py), which is not a guard: it tells the agent when to save its [session notes](./session-notes.md), where they are after a compaction, when the [usage limit](./session-notes.md#the-usage-limit-hint) is close, and, at startup or resume, which [handoffs](./session-notes.md#handoff-format) the repository holds. It only advises, and never blocks. |
 | `hooks.PostToolUse` | Runs [`shell-syntax.py`](../.agents/claude-guard/shell-syntax.py) after every Edit and Write. When the file is a shell script (`.sh`, `.bash`, or a `#!` line that runs `sh` or `bash`, such as a Git hook) and `bash -n` cannot parse it, the agent sees bash's message at once, rather than in a review round. It uses `/bin/bash` where there is one, which on macOS is bash 3.2, so syntax only a newer bash accepts is caught there. For a script with a `shopt -s extglob` at the start of a line it runs `bash -O extglob -n`, since `bash -n` runs nothing and would otherwise reject that script's own patterns. Like `session-notes.py`, it only advises: the edit has already happened, and any error in the hook is silent. It does not see a script changed through Bash (`sed -i`, a heredoc). |
 | `disableBypassPermissionsMode` | Turns bypass mode off; in bypass mode no ask rule would prompt. |
@@ -37,8 +38,8 @@ Apply it, or check whether the settings already carry it:
 ```
 
 The script copies the rules into the settings file, and the hooks to
-`~/.claude/hooks/` (`claude-guard.py`, `jarvis-session-notes.py` and
-`jarvis-shell-syntax.py`), rather
+`~/.claude/hooks/` (`claude-guard.py`, `jarvis-session-notes.py`,
+`jarvis-shell-syntax.py` and `jarvis-review-round.py`), rather
 than linking them here, so a
 session keeps its guard on a machine where this repository is missing. It
 keeps every rule the person wrote, including one that equals a guard rule,
@@ -257,12 +258,13 @@ Live check, for the owner after the change is merged and applied
 The tests run in sandboxes and never touch the real `~/.claude`. The first
 covers the merge; the second is the hook's probe corpus, including every
 spelling an independent review found getting past the text rules; the third
-covers the shell-syntax hook:
+covers the shell-syntax hook, and the fourth the review-round hook:
 
 ```sh
 bash ~/.Jarvis/tests/claude-guard.sh
 bash ~/.Jarvis/tests/bash-guard.sh
 bash ~/.Jarvis/tests/shell-syntax.sh
+bash ~/.Jarvis/tests/review-round.sh
 ```
 
 ### Live hook check
@@ -283,12 +285,15 @@ one line per row:
 | `pretooluse-failclosed` | a `PreToolUse` command that fails makes Claude Code refuse the call (`blocking because onFailure is "block"`), and a harmless command did not run. It fails when the entry in `guard.json` has no `onFailure: block`, or Claude Code stops honouring it |
 | `posttooluse-syntax` | the `PostToolUse` hook exited 2, and bash's message for a written `.sh` file that does not parse reached the agent |
 | `posttoolbatch-usage` | the `PostToolBatch` hook ran after a tool call, exited 0, and its [usage-limit warning](./session-notes.md#the-usage-limit-hint) reached the agent within the same turn. The sandbox has its own usage file, which the tool call itself puts in place, so that the prompt hook has nothing to say first |
+| `round-over-agent` | the `PreToolUse` hook on `Agent` refused a brief for a `safety` round 4, and Claude Code attributes the refusal to the hook |
+| `round-last-agent` | the same hook let a brief for round 3, the last, through, and the round check reached the agent |
+| `round-over-message` | the hook refused a `SendMessage` for a round over the limit |
 | `real-config` | the real config directory's installer-managed files are unchanged, and every session kept its state in the sandbox config directory |
 
 The runs use no model and no credential. A small mock of the Messages API
 ([`tests/live-hooks-mock.py`](../tests/live-hooks-mock.py), `127.0.0.1` only,
-started and stopped by the script) answers with one canned `Bash` or `Write`
-tool call, then a plain end of turn. The session gets `ANTHROPIC_BASE_URL`
+started and stopped by the script) answers with one canned `Bash`, `Write`,
+`Agent` or `SendMessage` tool call, then a plain end of turn. The session gets `ANTHROPIC_BASE_URL`
 pointing at the mock and an obviously fake `ANTHROPIC_API_KEY`, for that child
 only; any Anthropic, cloud-provider or proxy variable in your environment is
 dropped, so a real key never reaches it and nothing goes to Anthropic. The
@@ -324,7 +329,7 @@ Claude Code refused the call because of onFailure: block`) or let it through
 (`the command RAN; no onFailure refusal seen`).
 
 `real-config` compares only the files the installer manages in the real config
-directory (`settings.json`, `claude-guard.applied.json` and the three hooks) by
+directory (`settings.json`, `claude-guard.applied.json` and the four hooks) by
 SHA-256 before and after, not the whole directory, which live sessions write
 constantly; #88 asked for a byte-identical directory. The isolation is checked
 from the other side: each session must have left its state under the sandbox's

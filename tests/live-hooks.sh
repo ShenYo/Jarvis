@@ -13,12 +13,15 @@
 #   pretooluse-ask      PreToolUse hook answered "ask" to a checkpoint command; the session acted on it
 #   pretooluse-failclosed  a PreToolUse command that fails makes Claude Code refuse the call (onFailure: block)
 #   posttooluse-syntax  PostToolUse hook told the agent a written .sh file does not parse (exit 2)
+#   round-over-agent    PreToolUse refused an Agent brief for a review round over the limit
+#   round-last-agent    PreToolUse let the last round's brief through and the agent received the round check
+#   round-over-message  PreToolUse refused a SendMessage for a review round over the limit
 #   posttoolbatch-usage PostToolBatch hook warned the agent, mid-turn, that the usage limit is close
 #   real-config         the real config is untouched and the sandbox kept its own
 #
 # No model and no credential is involved. The runs talk to a mock of the
 # Messages API (tests/live-hooks-mock.py) on 127.0.0.1, which answers with a
-# canned Bash or Write tool call, so the rows are free and deterministic. The
+# canned Bash, Write, Agent or SendMessage tool call, so the rows are free and deterministic. The
 # child gets ANTHROPIC_BASE_URL pointing at the mock and an obviously fake
 # ANTHROPIC_API_KEY, set for that child only: any Anthropic, cloud-provider or
 # proxy variable in the caller's environment is dropped, a real key never
@@ -43,7 +46,7 @@
 # sandbox directory behind).
 #
 # "The real config is unchanged" is checked on the files the installer manages
-# (settings.json, claude-guard.applied.json and the three hooks), by SHA-256,
+# (settings.json, claude-guard.applied.json and the four hooks), by SHA-256,
 # not on the whole directory: live sessions write there constantly. That is a
 # departure from #88, which asked for a byte-identical directory. Isolation
 # itself is checked from the other side: each session's id must have its state
@@ -99,7 +102,7 @@ fake_key=live-hooks-mock-fake-key-not-a-credential
 real_cfg="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 unset CLAUDE_CONFIG_DIR
 managed=(settings.json claude-guard.applied.json hooks/claude-guard.py hooks/jarvis-session-notes.py
-         hooks/jarvis-shell-syntax.py)
+         hooks/jarvis-shell-syntax.py hooks/jarvis-review-round.py)
 fingerprint() {
   local f
   for f in "${managed[@]}"; do
@@ -378,11 +381,49 @@ batch_row() {
   fi
 }
 
+# The review-round hook's answer to an Agent or SendMessage call: "deny", or for the last
+# round a context the agent receives while the call goes through.
+round_row() {
+  local row=$1 name=$2 tool=$3 want=$4 file="$root/$2.jsonl" text
+  local word="Round check: round 4 is over the limit of 3"
+  [ "$want" = deny ] || word="Round check: round 3 is the last a safety PR gets"
+  if ! tool_called "$file" "$tool"; then
+    row_fail "$row" "the session never called $tool, so nothing was checked (rerun with JARVIS_TEST_KEEP=1 to read the run)"
+    return
+  fi
+  if [ "$(hook_results "$file" PreToolUse | wc -l | tr -d ' ')" -eq 0 ]; then
+    row_fail "$row" "$tool was called but no PreToolUse hook event appeared: the entry is not installed or not loaded"
+    return
+  fi
+  if ! hook_results "$file" PreToolUse | jq -e --arg w "$word" 'select(.outcome == "success" and .exit_code == 0) |
+      (.stdout // "") | contains($w)' >/dev/null 2>&1; then
+    row_fail "$row" "the PreToolUse hook did not answer with the round check, outcome success and exit 0"
+    return
+  fi
+  text=$(tool_result_text "$file")
+  if [ "$want" = deny ]; then
+    if refused_by_hook "$file" && printf '%s' "$text" | grep -qF -- "$word"; then
+      row_ok "$row" "PreToolUse refused the $tool call with the round check; Claude Code attributes it to the hook"
+    else
+      row_fail "$row" "the hook answered deny, but the session did not refuse the call for it (result: $(short "$text"))"
+    fi
+  elif refused_by_hook "$file"; then
+    row_fail "$row" "the last round was refused; it should go through (result: $(short "$text"))"
+  elif model_got "$name" "$word"; then
+    row_ok "$row" "PreToolUse let the $tool call through and the agent received the round check"
+  else
+    row_fail "$row" "the hook gave the round check, but the session did not pass it to the agent"
+  fi
+}
+
 # --- the runs ------------------------------------------------------------------
 run_claude deny Bash default "live-hooks case: deny"
 run_claude ask Bash default "live-hooks case: ask"
 run_claude write Write acceptEdits "live-hooks case: write"
 run_claude batch Bash default "live-hooks case: batch"
+for name in roundover roundlast roundsend; do
+  run_claude "$name" "Agent,SendMessage" default "live-hooks case: $name"
+done
 # The same Bash call with every PreToolUse command broken, the entry otherwise as installed.
 cp "$sbcfg/settings.json" "$root/settings.keep" || exit 2
 jq --arg e PreToolUse "$break_filter" "$root/settings.keep" >"$sbcfg/settings.json" || exit 2
@@ -396,11 +437,14 @@ pretooluse_row pretooluse-ask "$root/ask.jsonl" ask RAN-ASK
 failclosed_row "$root/failclosed.jsonl"
 posttooluse_row "$root/write.jsonl"
 batch_row "$root/batch.jsonl"
+round_row round-over-agent roundover Agent deny
+round_row round-last-agent roundlast Agent context
+round_row round-over-message roundsend SendMessage deny
 
 # --- the real config is untouched, and the sandbox kept its own -----------------
 after=$(fingerprint)
 outside=
-for name in deny ask write batch failclosed; do
+for name in deny ask write batch failclosed roundover roundlast roundsend; do
   id=$(jq -r 'select(.type == "system" and .subtype == "init") | .session_id' "$root/$name.jsonl" 2>/dev/null | head -1)
   [ -n "$id" ] && [ -e "$sbcfg/session-env/$id" ] || outside="$outside $name"
 done
