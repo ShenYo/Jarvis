@@ -80,8 +80,8 @@ ends" before you push.
 
 ## 7. Run another round, or go to the ending
 
-Read: "Who reviews", "How many rounds", "How the coding agent responds", and the
-last paragraph of "How it ends".
+Read: "Who reviews", "How many rounds", "How the coding agent responds", and "How it
+ends" from "If the last allowed round".
 
 Take the first row that fits:
 

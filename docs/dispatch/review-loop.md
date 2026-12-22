@@ -249,7 +249,7 @@ class governs.
   the limit, finish and prove the fix, then answer these and show the answers
   with the question:
 
-  1. What is the worst that happens if the fix is not reviewed, and can ordinary
+  1. What harm could remain that the fix's checks do not cover, and can ordinary
      use reach it?
   2. How large is the fix, and does each part have a check that fails without it?
   3. Does the fix change behaviour beyond the reported problem?
@@ -257,7 +257,8 @@ class governs.
   Recommend closing, unless ordinary use can reach serious harm (the bar for a
   blocker after round 1, above) or the fix changes behaviour well beyond the
   reported problem. A part with no such check is a reason to add the check, not
-  to ask for a round. The owner decides either way.
+  to ask for a round. For a blocker you declined, answer question 1 for the
+  blocker itself; 2 and 3 do not apply. The owner decides either way.
 
 These limits date from 2026-12-21.
 [ShenYo/Jarvis#187](https://github.com/ShenYo/Jarvis/issues/187) holds the
@@ -452,12 +453,14 @@ Run this single linear flow in order:
 5. **Post (or update) the closing comment** (template below): "Ready for the
    owner's final check" when reviewer rounds ended with no reviewer blocker
    (including a declined bot blocker, listed under "The owner must decide" and
-   the matching template fields), or "Stopped after round `<n>`: needs the
-   owner" only for a stopped loop or a PR returned to draft. List commits pushed
+   the matching template fields) or the owner chose to close, or "Stopped after
+   round `<n>`: needs the owner" only for a stopped loop or a PR returned to draft. List commits pushed
    after the last round under "Fixed after the last round, not re-reviewed" (if
    substantive and not a small fix by [How many rounds](#how-many-rounds), add
-   "another review round?" under "The owner must decide", with the round check
-   from there), and "run it again or merge" there if a known-flaky required check failed.
+   "another review round?" under "The owner must decide", with the
+   [round check](#how-many-rounds), unless the owner already chose to close with
+   those commits in place), and "run it again or merge" under the same field if
+   a known-flaky required check failed.
 
 6. **Arm auto-merge last — only if** nothing needs the owner and every required
    check passed (a failed known-flaky required check still blocks merge).
@@ -514,8 +517,15 @@ blocker** that is not a [small fix](#how-many-rounds), stop
 the loop, fix or answer it, run the ending above with the "Stopped" heading and
 remaining blockers listed, ask whether to run another round, with the
 [round check](#how-many-rounds) and what it recommends, and do not arm
-auto-merge. If the owner chooses to close, run the ending again with the "Ready"
-heading and list the fix under "Fixed after the last round, not re-reviewed".
+auto-merge.
+
+**If the owner chooses to close** when asked about another round, that question
+is settled for the commits they were asked about: run the ending again with the
+"Ready" heading and "Ended by: the owner". List the fix under "Fixed after the
+last round, not re-reviewed", and a blocker you declined under "Declined": the
+choice accepts it, so it no longer remains. Step 6 then applies as usual. A
+later substantive commit raises the question again.
+
 If the loop stops or a resumed PR needs the owner while auto-merge is armed,
 disarm it (`gh pr merge <n> --disable-auto -R <owner/repo>`). An owner-asked
 round is reviewed like round 2 (or whole-PR after a `default`-only loop;
