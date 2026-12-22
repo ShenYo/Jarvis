@@ -966,14 +966,14 @@ transcript < <(usage 100000)
 uf 90 $R5; run "$(prompt j3)"
 check "usage: UserPromptSubmit below 300k carries the usage hint alone" ctx_has "usage limit is 90% used"
 
-# One hint failing does not lose the other, nor a warning already recorded as spoken.
+# One hint failing does not lose the other.
 uf 95 $R5; run "$(jq -nc --arg c "$proj" --arg t "$root/not-yet.jsonl" '{hook_event_name:"UserPromptSubmit",session_id:"k1",cwd:$c,transcript_path:$t}')"
 check "usage: the first prompt, before the transcript exists, carries the usage hint" ctx_has "Stop at the next safe point now"
 py=$(python3 -I -c 'import sys; print(sys.executable)')
 uf 95 $R5; out=$(batch k2 | PATH="$root/no-such-bin" "$py" -I "$hook" 2>/dev/null); rc=$?
 check "usage: without git the warning is still given, with no notes step" test -n "$out" -a "$(ctx_has 'Stop at the next safe point now' && ctx_lacks 'session-notes Skill' && echo y)" = y
 # Both hints want the notes path. It is looked up once, so a slow git cannot take the hook past
-# its 10 s limit, where the warning, already recorded as spoken, would be lost.
+# its 10 s limit, where both would be lost.
 transcript < <(usage 400000)
 both() { test "$rc" = 0 && ctx_has "usage limit is 95% used" && ctx_has "Context is about 400k"; }
 mkdir -p "$root/shim-count" "$root/shim-hang"
@@ -986,6 +986,29 @@ uf 95 $R5; out=$(prompt k5 | PATH="$root/shim-hang:$PATH" python3 -I "$hook" 2>/
 check "usage: a git that hangs is asked once, and both hints are still given" test "$(both && echo y):$(wc -l <"$root/git-hangs" | tr -d ' ')" = y:1
 uf 95 $R5; out=$(prompt k3 | TMPDIR="$root/no-such-tmp" python3 -I "$hook" 2>/dev/null); rc=$?
 check "usage: when the usage hint fails, the 300k hint is still given" test -n "$out" -a "$(ctx_has 'Context is about 400k' && ctx_lacks 'usage limit' && echo y)" = y
+# A project path the locale cannot decode: the notes path is unknown, the warning is still given.
+if [ "$(LC_ALL=en_US.US-ASCII "$py" -I -c 'import locale; print(locale.getpreferredencoding(False))' 2>/dev/null)" = US-ASCII ]; then
+  odd="$root/caf$(printf '\303\251')"
+  mkdir -p "$odd"
+  git -C "$odd" init -q
+  uf 95 $R5; out=$(batch k6 "" "$odd" | jq -ac . | LC_ALL=en_US.US-ASCII "$py" -I "$hook" 2>/dev/null); rc=$?
+  check "usage: a project path the locale cannot decode does not lose the warning" ctx_has "Stop at the next safe point now"
+else echo "skip usage: undecodable project path (no US-ASCII locale here)"; fi
+# The warning is recorded as spoken last: a run cut off before that leaves it for the next one.
+mkdir -p "$root/shim-cut"
+printf '#!/bin/sh\necho $$ >"%s.tmp" && mv "%s.tmp" "%s"\nexec sleep 30\n' \
+  "$root/cut-pid" "$root/cut-pid" "$root/cut-pid" >"$root/shim-cut/git"
+chmod +x "$root/shim-cut/git"
+uf 95 $R5; batch k7 >"$root/k7.json"
+PATH="$root/shim-cut:$PATH" "$py" -I "$hook" <"$root/k7.json" >"$root/k7.out" 2>/dev/null & cut_pid=$!
+tries=0
+while [ ! -e "$root/cut-pid" ] && [ "$tries" -lt 100 ]; do sleep 0.1; tries=$((tries + 1)); done
+kill -9 "$cut_pid" 2>/dev/null; cut=$?
+wait "$cut_pid" 2>/dev/null
+if [ -s "$root/cut-pid" ]; then kill "$(cat "$root/cut-pid")" 2>/dev/null; fi
+run "$(cat "$root/k7.json")"
+check "usage: a run cut off before it spoke leaves the warning for the next one" \
+  test "$cut" = 0 -a ! -s "$root/k7.out" -a "$(spoke && echo y)" = y
 rm -f "$CLAUDE_USAGE_CACHE_FILE"
 
 if [ "$fails" = 0 ]; then echo "all passed"; else echo "$fails failure(s)"; exit 1; fi

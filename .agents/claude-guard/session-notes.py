@@ -133,7 +133,7 @@ def find_notes_path(project, session):
         # The Skill writes only where Git ignores the path.
         ignored = subprocess.run(["git", "-C", root.stdout.strip(), "check-ignore", "-q", path],
                                  timeout=4)
-    except (OSError, subprocess.SubprocessError):
+    except (OSError, ValueError, subprocess.SubprocessError):  # ValueError: a path the locale cannot decode
         return None
     return path if ignored.returncode == 0 else None
 
@@ -389,9 +389,9 @@ def usage_state_path(event):
 
 
 def usage_news(event, now):
-    """[(window, percent used, resets_at, level)] for thresholds crossed and not yet
-    spoken, recorded as spoken before returning; [] when none, or when the record
-    cannot be written (better silent than repeating at every batch).
+    """([(window, percent used, resets_at, level)], state file, its new content) for
+    thresholds crossed and not yet spoken, or None. Nothing is recorded here: main() does
+    that last, so whatever fails before then leaves the warning for the next run.
 
     A record holds while its own resets_at is in the future, so a value that moves by
     a second is not a new window. Jumping past a level speaks only the highest one.
@@ -403,10 +403,10 @@ def usage_news(event, now):
         if crossed:
             levels[name] = max(crossed)
     if not levels:
-        return []
+        return None
     path = usage_state_path(event)
     if not path:
-        return []
+        return None
     try:
         with open(path, "rb") as f:
             old = json.loads(f.read(USAGE_READ_BYTES))
@@ -428,8 +428,12 @@ def usage_news(event, now):
         used, resets = windows[name]
         state[name] = {"level": level, "resets_at": resets}
         news.append((name, used, resets, level))
-    if not news:
-        return []
+    return (news, path, state) if news else None
+
+
+def record_spoken(path, state):
+    """Whether the state file was written. When it was not, the warning is not given:
+    better silent than repeating at every batch."""
     tmp = f"{path}.{os.getpid()}.tmp"
     try:
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -441,8 +445,8 @@ def usage_news(event, now):
             os.unlink(tmp)
         except OSError:
             pass
-        return []
-    return news
+        return False
+    return True
 
 
 def span(seconds):
@@ -455,8 +459,8 @@ def span(seconds):
 
 
 def attempt(hint, *args):
-    """hint(*args), or None when it raises, so one failure cannot take another hint, or a
-    warning already recorded as spoken, down with it."""
+    """hint(*args), or None when it raises, so one failure cannot take another hint down
+    with it."""
     try:
         return hint(*args)
     except Exception:
@@ -464,10 +468,11 @@ def attempt(hint, *args):
 
 
 def usage_hint(event, now):
-    """The usage-limit message for this event, or None."""
-    news = usage_news(event, now)
-    if not news:
+    """(the usage-limit message for this event, state file, its new content), or None."""
+    found = usage_news(event, now)
+    if not found:
         return None
+    news, *record = found
     parts = []
     for name, used, resets, level in news:
         local = datetime.datetime.fromtimestamp(resets)
@@ -479,8 +484,9 @@ def usage_hint(event, now):
     stop = any(level >= USAGE_LEVEL_STOP for *_, level in news)
     text = "Usage limit: " + "; ".join(parts) + ". "
     if event.get("agent_id"):
-        return (text + "Finish the current step and start nothing new. End with a report of what is "
-                "done, what is not, and where the work is. The limit is shared with the main session.")
+        text += ("Finish the current step and start nothing new. End with a report of what is "
+                 "done, what is not, and where the work is. The limit is shared with the main session.")
+        return (text, *record)
     path = notes_path(event)
     save = ("bring the session notes up to date with the session-notes Skill, then " if path else "")
     if stop:
@@ -490,8 +496,9 @@ def usage_hint(event, now):
     else:
         text += ("Start no new long task and no new subagent. Finish the current step, " + save +
                  "suggest /compact to the user. ")
-    return text + ("Subagents share this limit. If the user has already been told and says to go "
-                   "on, go on.")
+    text += ("Subagents share this limit. If the user has already been told and says to go "
+             "on, go on.")
+    return (text, *record)
 
 
 def say(event_name, text):
@@ -519,16 +526,15 @@ def main():
         text = handoff_listing(event)
         if text:
             say(name, text)
-    elif name == "UserPromptSubmit":
+    elif name in ("UserPromptSubmit", "PostToolBatch"):
+        usage = attempt(usage_hint, event, time.time())
         # At a session's first prompt the transcript does not exist yet: context_hint raises.
-        parts = [attempt(usage_hint, event, time.time()), attempt(context_hint, event)]
+        context = attempt(context_hint, event) if name == "UserPromptSubmit" else None
+        # Recorded as spoken last, once everything that can fail or be slow is done.
+        parts = [usage[0] if usage and attempt(record_spoken, *usage[1:]) else None, context]
         parts = [p for p in parts if p]
         if parts:
             say(name, " ".join(parts))
-    elif name == "PostToolBatch":
-        text = attempt(usage_hint, event, time.time())
-        if text:
-            say(name, text)
 
 
 def context_hint(event):
