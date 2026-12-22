@@ -159,15 +159,16 @@ prohibited. When it cannot parse the command at all, it refuses it if it names
   `)`, `<`, `>`, a backtick or `}` counts as a comment here, also where a shell
   would not read one.
   A `((…))` or `$[…]` that holds a single quote, a `#` after a blank or `(`,
-  its own bracket inside double quotes, or a `${…}` holding a quote, backslash,
-  brace or bracket (`${a[0]}` is fine in `((…))`), is refused too: nothing hides
+  double quotes around a bracket, brace, backslash or substitution (`"$n"` and
+  `"${n}"` are fine), or a `${…}` holding a quote, backslash, brace or bracket
+  (`${a[0]}` is fine in `((…))`), is refused too, also after a `$$`: nothing hides
   there from zsh, so `(( '$(cmd)' ))` runs `cmd`. It counts until its own brackets
   balance, so write two nested subshells as `( (cmd) )`, not `((cmd) )`. Move a
   quoted value into a variable first. A `$$'…'` holding a backslash is refused,
   in a substitution or not: write `$$` in double quotes.
   A `<<word` is certainly a heredoc only when everything before it, heredoc
   bodies aside, is plain: ordinary words and operators; `'…'`; `"…"` without a
-  backtick; a balanced `$(…)`; an empty `()`; `$name`, `${name}`, `${name:0:7}`,
+  backtick; a balanced `$(…)` (not `$$(…)`); an empty `()`; `$name`, `${name}`, `${name:0:7}`,
   `${name:-word}`, `${name%word}` and their kin without quotes or brackets in
   the word; the `[` of a test; a comment on a line of its own; and an earlier
   heredoc with a plain word. Anything else before it (a `(` of its own, which
@@ -177,7 +178,7 @@ prohibited. When it cannot parse the command at all, it refuses it if it names
   doubt. The guard then reads the command both ways, with the
   heredoc and without it, and refuses if either reading does (`echo $((1<<n))`
   hides nothing). A `<<` with no later line can hide nothing and is read once,
-  unless its word runs on (`<<n#`). A
+  unless its word is quoted or runs on (`<<n#`). A
   `#` after an escaped or continued blank is read both ways too. So a real
   heredoc in such a place may be refused for what its body says, and the message
   says so: put the heredoc in a command of its own. A command with more such

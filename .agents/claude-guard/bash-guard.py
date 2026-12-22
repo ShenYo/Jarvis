@@ -546,7 +546,9 @@ class _Plain:
         elif c == "`":
             self.doubt = True
         elif c == "$":
-            if after == "(" and t[i + 2:i + 3] != "(":
+            if after == "$" and t[i + 2:i + 3] == "(":
+                self.doubt = True  # $$( is $$ and a (, not a $(...)
+            elif after == "(" and t[i + 2:i + 3] != "(":
                 self.open.append("(")
                 return 2
             if after == "{":
@@ -591,15 +593,20 @@ class _Plain:
 
 
 ARITH_SKIPPED_REASON = (
-    "a ((...)) or $[...] holds a single quote, a # after a blank or a (, a bracket in double "
-    "quotes, or a ${...} with a quote, backslash, brace or bracket: the guard cannot tell what zsh "
-    "runs there; move the value into a variable first")
+    "a ((...)) or $[...] holds a single quote, a # after a blank or a (, double quotes around a "
+    "bracket, a backslash or a substitution, or a ${...} with a quote, backslash, brace or "
+    "bracket: the guard cannot tell what zsh runs there; move the value into a variable first")
 
 # The ${...} the arithmetic reader steps over, by the bracket it counts. The shells disagree on
 # whether a bracket in there counts, so any other ${...} is refused.
 ARITH_EXPANSION = {
     "(": re.compile(r"\$\{[^{}()'\"`\\]*\}"),
     "[": re.compile(r"\$\{[^{}()\[\]'\"`\\]*\}"),
+}
+# The "..." it steps over: nothing in it can hold a quote of its own or count as a bracket.
+ARITH_STRING = {
+    "(": re.compile(r'"(?:[^"\\`$(){}]|\$(?![({\[])|%s)*"' % ARITH_EXPANSION["("].pattern),
+    "[": re.compile(r'"(?:[^"\\`$\[\](){}]|\$(?![({\[])|%s)*"' % ARITH_EXPANSION["["].pattern),
 }
 
 
@@ -613,8 +620,8 @@ def _next_char(text, i):
 def _scan_arithmetic(text, i, depth, left, right):
     """Read arithmetic from `i` until its own `left`/`right` brackets balance. Returns where
     that is and whether it holds text the guard would skip or could end elsewhere: a single
-    quote, a comment, a bracket inside double quotes or a ${...} that is not simple. Nested
-    substitutions read as usual."""
+    quote, a comment, or a "..." or ${...} that is not simple. Nested substitutions read as
+    usual."""
     n, last = len(text), left
     while i < n and depth:
         ch, i = _next_char(text, i)
@@ -636,12 +643,10 @@ def _scan_arithmetic(text, i, depth, left, right):
             i, last = m.end(), "}"
             continue
         if ch == '"':
-            end = i + 1
-            while end < n and text[end] != '"':
-                end += 2 if text[end] == "\\" else 1
-            if left in text[i:end] or right in text[i:end]:
+            m = ARITH_STRING[left].match(text, i)
+            if not m:
                 return i, True
-            i, last = end + 1, ch
+            i, last = m.end(), ch
             continue
         depth += (ch == left) - (ch == right)
         i, last = i + 1, ch
@@ -649,7 +654,8 @@ def _scan_arithmetic(text, i, depth, left, right):
 
 
 def _arithmetic_at(text, i):
-    """(where it ends, whether it hides text) for a ((...)) or $[...] opening at `i`, else None."""
+    """(where it ends, whether it hides text) for a ((...)) or $[...] opening at `i`, else None.
+    The callers look one further at `$$[`, which zsh reads as `$` and `$[`."""
     opener = text[i]
     if opener not in "($":
         return None
@@ -664,8 +670,9 @@ def _arithmetic_at(text, i):
 def cut_heredocs(text):
     """Replace each heredoc with a placeholder word; return text and bodies. Where a `<<` is
     certainly a heredoc it is read as one; anywhere else it is read both as a heredoc and as
-    ordinary text (READINGS). On the last line it can hide nothing, unless its word runs on:
-    the placeholder ends the word, so the # of `<<n#` would then start a comment."""
+    ordinary text (READINGS). On the last line it can hide nothing, unless its word runs on
+    (the placeholder ends the word, so the # of `<<n#` would then start a comment) or is
+    quoted (the placeholder drops quotes that may belong to a string around it)."""
     lines = text.split("\n")
     out, bodies = [], []
     seen = _Plain()
@@ -678,7 +685,8 @@ def cut_heredocs(text):
         for m in re.finditer(r"(?<!<)" + HEREDOC.pattern, line):
             seen.feed(line[fed:m.start()])
             fed = m.start()
-            certain = PLAIN_REDIRECT.match(line, m.start()) and (i >= last or seen.redirects())
+            plain = PLAIN_REDIRECT.match(line, m.start())
+            certain = plain and (i >= last and not plain.group(1) or seen.redirects())
             if not certain and READINGS.other():
                 continue
             pending.append((m.group(1) == "-", m.group(3)))
@@ -942,7 +950,7 @@ def scan_param_expansion(text, start, outer_quote, subs, problems, slash_op=Fals
         if _continued_opener(text, j):
             problems.append(CONTINUED_OPENER_REASON)
         if outer_quote is None and inner_quote is None and ch == "$" and j >= arithmetic_end:
-            found = _arithmetic_at(text, j)
+            found = _arithmetic_at(text, j + text.startswith("$$[", j))
             if found:
                 arithmetic_end = found[0]
                 if found[1]:
@@ -1057,7 +1065,7 @@ def cut_substitutions(text, subs, problems, depth=0):
         if _continued_opener(text, i):
             problems.append(CONTINUED_OPENER_REASON)
         if quote is None and i >= arithmetic_end:
-            found = _arithmetic_at(text, i)
+            found = _arithmetic_at(text, i + text.startswith("$$[", i))
             if found:
                 arithmetic_end = found[0]
                 if found[1]:
@@ -2888,10 +2896,11 @@ def decide(command, cwd):
             break
         res, count = _judge(command, cwd), count + 1
         if res.deny:
-            # The command may be fine in the other reading: say what to change, not that it is
-            # prohibited.
+            # Say what to change if it is a heredoc. What the guard only failed to read is not
+            # called prohibited; a prohibited operation still is.
+            tell = res.unsure if all(w in res.unreadable for w in res.deny) else res.no
             why, res.deny, res.unreadable = "; ".join(res.deny), [], []
-            res.unsure(DOUBT_REASON % why)
+            tell(DOUBT_REASON % why)
         if res.refuses() or (res.ask and not worst.ask):
             worst = res
     return worst
