@@ -80,8 +80,8 @@ ends" before you push.
 
 ## 7. Run another round, or go to the ending
 
-Read: "Who reviews", "How the coding agent responds", and the last paragraph of
-"How it ends".
+Read: "Who reviews", "How many rounds", "How the coding agent responds", and the
+last three paragraphs of "How it ends".
 
 Take the first row that fits:
 
@@ -89,7 +89,7 @@ Take the first row that fits:
 | --- | --- |
 | A `default` report, with anything under `Unsure blockers:` or the owner asking for `strong` during the loop | Step 4: the same round again, on `strong`. |
 | No blocker, or only blockers whose fix the document says needs no further round | Step 8, with the "Ready" heading. |
-| A blocker, with no round left that the document allows without asking, or in a round the owner asked for | Step 8, with the "Stopped" heading: ask whether to run another round, and arm nothing. |
+| A blocker, with no round left that the document allows without asking, or in a round the owner asked for | Step 8, with the "Stopped" heading: do the round check in "How many rounds", show its three answers and its recommendation (close, by default) when you ask whether to run another round, and arm nothing. |
 | Any other blocker | Step 4, for the next round. |
 
 Done when you have named the row.

@@ -68,11 +68,13 @@ in the command's description, or in your message where the tool has none.
 
 ### Hand work to cheaper models, and verify it here
 
-The main session plans, decides, integrates and verifies. Work that is
-explicit, or simple but long, and would take about five or more tool calls or
-a large amount of reading, goes to a subagent on a cheaper model, to save
-tokens and keep this context small. Anything shorter it does itself: a brief
-and a verification cost more than a short task.
+The main session directs: it plans, decides, integrates, and reviews what
+comes back. By default, implementation goes to a subagent on a cheaper model,
+and so does long mechanical work or heavy reading, to save tokens and keep
+this context small. The final call is the main session's: when a task is small
+enough that a brief and a verification would cost more than doing it, it does
+it itself. A session dispatched with a brief is the assignee, not the main
+session: it does that work itself, unless the brief says to hand part of it on.
 
 The main session keeps design, judgment, triage of review findings, Git and
 GitHub operations the safety rules govern, and talking to the user.
@@ -140,6 +142,28 @@ verifying after. Written out: every change needs it. -->
 Once the scope is clear, finish reversible work without asking at each step;
 ask when authority, material risk, or a decision with lasting effects is
 involved.
+
+### Claim a change with a draft pull request
+
+Other sessions and agents cannot see your context, nor you theirs, so the pull
+request is the shared record. Once the direction of a change headed for one is
+decided, and before implementing it (the main session only; a subagent works under its
+claim):
+
+1. **Look**: `gh pr list --state open --limit 200 --json number,title,body,files`.
+   Where another pull request's scope or files overlap yours, ask the user
+   before building. Look before you offer to make a change, too.
+2. **Claim**: push the branch with an empty commit marked `[skip ci]` and open a
+   draft pull request whose body gives the goal, the scope, what is left out and
+   the files expected. Keep that marker out of the title and body, and off the
+   commit where the squash message is built from commit messages, or the merge
+   skips CI. Look again: of two claims, the earlier stands.
+3. **Keep it true**: change the body before widening the scope, and tell the
+   user about a claim you give up. The review loop, its Sourcery request
+   included, starts when the work is done.
+
+In a repository where you may not push or open a pull request, say in your
+report that the work was not claimed.
 
 ## Contracts
 
