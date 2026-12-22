@@ -134,12 +134,12 @@ only the named Skill's folder and lock entry, and added no agent link.
 
 `skills` 1.12.2 (2026-12-22, [#213](https://github.com/ShenYo/Jarvis/pull/213))
 also changed only the named Skills' entries, but rewrote the whole lock with its
-keys sorted, so the line diff touched almost every entry. To see what an
+keys sorted, so the line diff touched every entry. To see what an
 update really changed, compare the lock with the committed one regardless of
 key order (needs `jq`):
 
 ```sh
-diff <(git -C ~/.Jarvis show HEAD:.agents/.skill-lock.json | jq -S .) \
+diff -u <(git -C ~/.Jarvis show HEAD:.agents/.skill-lock.json | jq -S .) \
   <(jq -S . ~/.Jarvis/.agents/.skill-lock.json)
 ```
 
