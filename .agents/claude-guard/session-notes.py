@@ -31,6 +31,7 @@ docs/session-notes.md, "The usage-limit hint"). It speaks once per threshold, wi
 session and subagent, and is silent without that file.
 """
 import datetime
+import functools
 import hashlib
 import itertools
 import json
@@ -116,14 +117,24 @@ def notes_path(event):
     session = event.get("session_id") or ""
     if not project or not session or "/" in session:
         return None
-    root = subprocess.run(["git", "-C", project, "rev-parse", "--show-toplevel"],
-                          capture_output=True, text=True, timeout=5)
-    if root.returncode != 0:
+    return find_notes_path(project, session)
+
+
+@functools.lru_cache(maxsize=None)
+def find_notes_path(project, session):
+    """Asked once a run, a failure included: two hints may want it, and the two calls
+    together must end inside the hook's 10 s limit, or neither hint is given."""
+    try:
+        root = subprocess.run(["git", "-C", project, "rev-parse", "--show-toplevel"],
+                              capture_output=True, text=True, timeout=4)
+        if root.returncode != 0:
+            return None
+        path = os.path.join(root.stdout.strip(), NOTES_DIR, session + ".md")
+        # The Skill writes only where Git ignores the path.
+        ignored = subprocess.run(["git", "-C", root.stdout.strip(), "check-ignore", "-q", path],
+                                 timeout=4)
+    except (OSError, subprocess.SubprocessError):
         return None
-    path = os.path.join(root.stdout.strip(), NOTES_DIR, session + ".md")
-    # The Skill writes only where Git ignores the path.
-    ignored = subprocess.run(["git", "-C", root.stdout.strip(), "check-ignore", "-q", path],
-                             timeout=5)
     return path if ignored.returncode == 0 else None
 
 
@@ -470,7 +481,7 @@ def usage_hint(event, now):
     if event.get("agent_id"):
         return (text + "Finish the current step and start nothing new. End with a report of what is "
                 "done, what is not, and where the work is. The limit is shared with the main session.")
-    path = attempt(notes_path, event)
+    path = notes_path(event)
     save = ("bring the session notes up to date with the session-notes Skill, then " if path else "")
     if stop:
         text += ("Stop at the next safe point now, " + ("save the session notes with the "
@@ -532,7 +543,7 @@ def context_hint(event):
         step = "bring the notes up to date with the session-notes Skill, then suggest"
     else:
         notes = ("This project cannot hold session notes: it is not a Git repository, "
-                 "or Git does not ignore docs/temp/ here.")
+                 "Git does not ignore docs/temp/ here, or Git did not answer.")
         step = "suggest"
     return (f"Context is about {tokens // 1000}k tokens, past the {HINT_TOKENS // 1000}k "
             f"where compacting pays off. {notes} When the work reaches a boundary (committed "

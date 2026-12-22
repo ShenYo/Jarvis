@@ -972,7 +972,18 @@ check "usage: the first prompt, before the transcript exists, carries the usage 
 py=$(python3 -I -c 'import sys; print(sys.executable)')
 uf 95 $R5; out=$(batch k2 | PATH="$root/no-such-bin" "$py" -I "$hook" 2>/dev/null); rc=$?
 check "usage: without git the warning is still given, with no notes step" test -n "$out" -a "$(ctx_has 'Stop at the next safe point now' && ctx_lacks 'session-notes Skill' && echo y)" = y
+# Both hints want the notes path. It is looked up once, so a slow git cannot take the hook past
+# its 10 s limit, where the warning, already recorded as spoken, would be lost.
 transcript < <(usage 400000)
+both() { test "$rc" = 0 && ctx_has "usage limit is 95% used" && ctx_has "Context is about 400k"; }
+mkdir -p "$root/shim-count" "$root/shim-hang"
+printf '#!/bin/sh\necho "$*" >>"%s"\nexec "%s" "$@"\n' "$root/git-calls" "$real_git" >"$root/shim-count/git"
+printf '#!/bin/sh\necho "$*" >>"%s"\nexec sleep 30\n' "$root/git-hangs" >"$root/shim-hang/git"
+chmod +x "$root/shim-count/git" "$root/shim-hang/git"
+uf 95 $R5; out=$(prompt k4 | PATH="$root/shim-count:$PATH" python3 -I "$hook" 2>/dev/null); rc=$?
+check "usage: one prompt gives both hints and looks the notes path up once" test "$(both && echo y):$(wc -l <"$root/git-calls" | tr -d ' ')" = y:2
+uf 95 $R5; out=$(prompt k5 | PATH="$root/shim-hang:$PATH" python3 -I "$hook" 2>/dev/null); rc=$?
+check "usage: a git that hangs is asked once, and both hints are still given" test "$(both && echo y):$(wc -l <"$root/git-hangs" | tr -d ' ')" = y:1
 uf 95 $R5; out=$(prompt k3 | TMPDIR="$root/no-such-tmp" python3 -I "$hook" 2>/dev/null); rc=$?
 check "usage: when the usage hint fails, the 300k hint is still given" test -n "$out" -a "$(ctx_has 'Context is about 400k' && ctx_lacks 'usage limit' && echo y)" = y
 rm -f "$CLAUDE_USAGE_CACHE_FILE"
