@@ -142,6 +142,26 @@ Once the scope is clear, finish reversible work without asking at each step;
 ask when authority, material risk, or a decision with lasting effects is
 involved.
 
+### Look for work in progress, then claim yours
+
+Other sessions and agents cannot see your context, nor you theirs. Before
+offering or starting a change that ends in a pull request:
+
+1. **Look** for work on the same files: open pull requests
+   (`gh pr list --state open --json number,title,body,files`), pushed branches
+   that have none, and this machine's worktrees (`git worktree list`, then each
+   one's uncommitted and unmerged changes). Compare files, not titles; a new
+   claim lists its files only in its body. Where the work overlaps, ask the
+   user before building.
+2. **Claim** it before implementing, where you may push and open pull requests:
+   push the branch with an empty commit marked `[skip ci]` and open a draft
+   pull request naming the goal and the files you expect to change. Then look
+   again: of two claims, the earlier stands. Add a file to the claim before you
+   change it, and tell the user about a claim you give up. The review starts
+   when the work is done, not at the claim.
+
+Where you cannot claim, say so when you report the work.
+
 ## Contracts
 
 <!-- Responsibility: formats other people and tools read: documents,
