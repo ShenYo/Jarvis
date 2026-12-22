@@ -142,6 +142,28 @@ Once the scope is clear, finish reversible work without asking at each step;
 ask when authority, material risk, or a decision with lasting effects is
 involved.
 
+### Claim a change with a draft pull request
+
+Other sessions and agents cannot see your context, nor you theirs, so the pull
+request is the shared record. Once the direction of a change headed for one is
+decided, and before implementing it (the main session only; a subagent works under its
+claim):
+
+1. **Look**: `gh pr list --state open --limit 200 --json number,title,body,files`.
+   Where another pull request's scope or files overlap yours, ask the user
+   before building. Look before you offer to make a change, too.
+2. **Claim**: push the branch with an empty commit marked `[skip ci]` and open a
+   draft pull request whose body gives the goal, the scope, what is left out and
+   the files expected. Keep that marker out of the title and body, and off the
+   commit where the squash message is built from commit messages, or the merge
+   skips CI. Look again: of two claims, the earlier stands.
+3. **Keep it true**: change the body before widening the scope, and tell the
+   user about a claim you give up. The review loop, its Sourcery request
+   included, starts when the work is done.
+
+In a repository where you may not push or open a pull request, say in your
+report that the work was not claimed.
+
 ## Contracts
 
 <!-- Responsibility: formats other people and tools read: documents,
