@@ -990,7 +990,8 @@ both() { test "$rc" = 0 && ctx_has "usage limit is 95% used" && ctx_has "Context
 # A git stand-in here would be a script written and then run at once, and macOS queues the
 # first run of every new script, machine-wide, long enough to pass the hook's 4 s limit
 # (#215). So the calls are logged in process: "count" runs each one with no limit, "hang"
-# cuts each one off as a git that never answers would be.
+# cuts each one off as a git that never answers would be, and "cut" ends the whole run at its
+# first call.
 cat >"$root/calls.py" <<'PYEOF'
 import os, runpy, subprocess, sys
 hook, log, mode = sys.argv[1:4]
@@ -998,6 +999,8 @@ real_run = subprocess.run
 def run(args, *rest, timeout=None, **kwargs):
     with open(log, "a") as f:
         f.write(" ".join(args) + "\n")
+    if mode == "cut":
+        os._exit(9)
     if mode == "count":
         return real_run(args, *rest, **kwargs)
     if timeout is None or timeout >= 10:  # the hang would outlast the hook's own limit
@@ -1022,20 +1025,12 @@ if [ "$(LC_ALL=en_US.US-ASCII "$py" -I -c 'import locale; print(locale.getprefer
   check "usage: a project path the locale cannot decode does not lose the warning" ctx_has "Stop at the next safe point now"
 else echo "skip usage: undecodable project path (no US-ASCII locale here)"; fi
 # The warning is recorded as spoken last: a run cut off before that leaves it for the next one.
-mkdir -p "$root/shim-cut"
-printf '#!/bin/sh\necho $$ >"%s.tmp" && mv "%s.tmp" "%s"\nexec sleep 30\n' \
-  "$root/cut-pid" "$root/cut-pid" "$root/cut-pid" >"$root/shim-cut/git"
-chmod +x "$root/shim-cut/git"
+# Here the run dies at its first git call, which the usage hint makes for the notes path.
 uf 95 $R5; batch k7 >"$root/k7.json"
-PATH="$root/shim-cut:$PATH" "$py" -I "$hook" <"$root/k7.json" >"$root/k7.out" 2>/dev/null & cut_pid=$!
-tries=0
-while [ ! -e "$root/cut-pid" ] && [ "$tries" -lt 100 ]; do sleep 0.1; tries=$((tries + 1)); done
-kill -9 "$cut_pid" 2>/dev/null; cut=$?
-wait "$cut_pid" 2>/dev/null
-if [ -s "$root/cut-pid" ]; then kill "$(cat "$root/cut-pid")" 2>/dev/null; fi
+"$py" -I "$root/calls.py" "$hook" "$root/git-cut" cut <"$root/k7.json" >"$root/k7.out" 2>/dev/null; cut=$?
 run "$(cat "$root/k7.json")"
 check "usage: a run cut off before it spoke leaves the warning for the next one" \
-  test "$cut" = 0 -a ! -s "$root/k7.out" -a "$(spoke && echo y)" = y
+  test "$cut" = 9 -a ! -s "$root/k7.out" -a "$(spoke && echo y)" = y
 # The same for a cut inside the context hint, which is computed after the usage hint: the
 # run dies as it opens the transcript, so no timing is involved.
 cat >"$root/cut.py" <<'PYEOF'
