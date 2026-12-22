@@ -526,17 +526,59 @@ def _scan_paren_sub(text, start):
     return text[start:j - 1], j
 
 
-def _is_arithmetic(sub_text):
-    """The inner text of `$((...))`: zsh reads it as arithmetic, not as a command, when
-    the whole is one pair of parentheses around a body whose parentheses balance."""
+# In a $((...)) body the shells disagree on what these characters mean (zsh balances
+# [ ] and a quote does not quote; dash and bash count parentheses another way), so a body
+# holding one outside a nested substitution is refused rather than read.
+ARITH_UNREADABLE = frozenset("'\"\\[]#;\n")
+# ${n:-0}: a default that is a plain number cannot hide anything, so it is read as 0.
+ARITH_DEFAULT_RE = re.compile(r"\$\{[A-Za-z_][A-Za-z0-9_]*:?[-=+]-?[0-9]+\}")
+ARITH_UNREADABLE_REASON = (
+    "a $((...)) holds a quote, a backslash, [ ], #, ; or a newline, and the shells disagree on "
+    "how they end or read such arithmetic, so the guard cannot tell what runs; "
+    "move the value into a variable first")
+
+
+def _arithmetic_body(sub_text):
+    """The inner text of `$((...))`. None unless zsh reads it as arithmetic: one pair of
+    parentheses around a body whose parentheses balance, not counting those inside a nested
+    substitution. Otherwise (body, clean): `clean` is False when the body holds a character
+    the shells read differently outside a nested substitution."""
     if not (sub_text.startswith("(") and sub_text.endswith(")")):
-        return False
-    depth = 0
-    for ch in sub_text[1:-1]:
+        return None
+    body = ARITH_DEFAULT_RE.sub("0", sub_text[1:-1])
+    depth, clean, i, n = 0, True, 0, len(body)
+    while i < n:
+        ch = body[i]
+        if body.startswith("$(", i):
+            i = _scan_paren_sub(body, i + 2)[1]
+            continue
+        if ch == "`":
+            i = _scan_backtick(body, i + 1, False)[1]
+            continue
+        if ch in ARITH_UNREADABLE:
+            clean = False
         depth += (ch == "(") - (ch == ")")
         if depth < 0:
-            return False
-    return depth == 0
+            return None
+        i += 1
+    return (body, clean) if depth == 0 else None
+
+
+def _continued_opener(text, i):
+    """A `$`, `<`, `>` or `=` at `i` followed by a backslash-newline and then an opener: the
+    shell joins the lines, so `$\\<newline>(cmd)` is `$(cmd)`, which a test on the raw text
+    does not see."""
+    if text[i] not in "$<>=" or not text.startswith("\\\n", i + 1):
+        return False
+    j = i + 1
+    while text.startswith("\\\n", j):
+        j += 2
+    return text[j:j + 1] in ("(", "{", "'", '"')
+
+
+CONTINUED_OPENER_REASON = (
+    "a backslash-newline between $ (or < > =) and ( { ' \" lets zsh join the lines into a "
+    "substitution or expansion the guard does not see; write it on one line")
 
 
 SAFE_PARAM_RE = re.compile(
@@ -598,6 +640,8 @@ def scan_param_expansion(text, start, outer_quote, subs, problems, slash_op=Fals
             parts.append(text[j:j + 2])
             j += 2
             continue
+        if _continued_opener(text, j):
+            problems.append(CONTINUED_OPENER_REASON)
         if text.startswith("$$", j):
             parts.append("$$")
             j += 2
@@ -675,7 +719,7 @@ def scan_param_expansion(text, start, outer_quote, subs, problems, slash_op=Fals
     return "${" + body + ("}" if brace_depth == 0 else ""), j
 
 
-def cut_substitutions(text, subs, problems):
+def cut_substitutions(text, subs, problems, depth=0):
     """Pull out $(...), `...`, <(...) and >(...); turn unquoted newlines
     into `;`. Each substitution becomes a placeholder word, and its text is
     appended to `subs` to be analysed as a command of its own. Live ${...}
@@ -699,6 +743,8 @@ def cut_substitutions(text, subs, problems):
             out.append(text[i:i + 2])
             i += 2
             continue
+        if _continued_opener(text, i):
+            problems.append(CONTINUED_OPENER_REASON)
         if text.startswith("$$", i):
             out.append("$$")
             i += 2
@@ -736,13 +782,20 @@ def cut_substitutions(text, subs, problems):
             continue
         if text.startswith("$((", i):
             sub_text, k = _scan_paren_sub(text, i + 2)
-            if _is_arithmetic(sub_text):
+            parts = _arithmetic_body(sub_text)
+            if parts is not None:
                 # $((...)) is arithmetic: only a substitution inside it runs anything.
-                inner = []
-                body = cut_substitutions(sub_text[1:-1], inner, problems)
-                subs.extend(inner)
-                if PARAM_UNSAFE in body:
-                    problems.append(PARAM_UNSAFE_REASON)
+                body, clean = parts
+                if not clean:
+                    problems.append(ARITH_UNREADABLE_REASON)
+                elif depth >= MAX_DEPTH:
+                    problems.append("$((...)) nests more than %d deep" % MAX_DEPTH)
+                else:
+                    inner = []
+                    body = cut_substitutions(body, inner, problems, depth + 1)
+                    subs.extend(inner)
+                    if PARAM_UNSAFE in body:
+                        problems.append(PARAM_UNSAFE_REASON)
                 out.append("__SUBST__" + (SPLIT if quote is None else ""))
                 i = k
                 continue
@@ -816,7 +869,9 @@ ANSI_C_READ = {"\\n": "\n", "\\t": "\t", "\\'": "'", '\\"': '"'}
 
 SEPARATORS = {";", ";;", "&&", "||", "|", "|&", "&", "(", ")", "{", "}", "!"}
 REDIRECTS = {">", ">>", "<", "<>", ">&", "<&", "&>", "&>>", ">|"}
-KEYWORDS = {"then", "do", "else", "elif", "if", "while", "until", "time", "!"}
+# `always` follows a } in zsh ({ try } always { cleanup }); with a { joined to the next word,
+# the group is read by the brace rule below.
+KEYWORDS = {"then", "do", "else", "elif", "if", "while", "until", "time", "!", "always"}
 
 
 OPERATORS = sorted(SEPARATORS | REDIRECTS | {"<<<"}, key=len, reverse=True)
@@ -1178,6 +1233,13 @@ def analyze_argv(argv, ctx, res, depth, bodies, piped=(), forked=False):
     if not argv or argv[0] in ("for", "case", "select", "function"):
         if argv:
             res.not_rm = True
+        if argv and argv[0] == "function" and any(
+                "__SUBST__" in w or PARAM_UNSAFE in w or (w.startswith("{") and len(w) > 1)
+                for w in argv[1:]):
+            # function >o {rm -rf x;} is an anonymous function in zsh: its body runs.
+            res.unsure("a substitution or a { directly followed by a word after `function` can "
+                       "be the body zsh runs, which the guard does not read; write "
+                       "`function name { cmd; }`")
         return
     stdin = heredoc_bodies(argv, bodies) + stdin_files(argv, ctx) + list(piped)
     argv = unwrap(plain_args(argv), res, wrappers)
@@ -1195,7 +1257,8 @@ def analyze_argv(argv, ctx, res, depth, bodies, piped=(), forked=False):
     if argv[0].startswith("{") and len(argv[0]) > 1:
         # zsh reads {touch M} as a brace group when the { is joined to the next
         # word, and shlex sees one word "{touch". Brace expansion is no
-        # alternative reading here: zsh does not expand {a,b} in command position.
+        # alternative reading in zsh, which does not expand {a,b} in command position;
+        # bash does expand it, which is one more reason to refuse.
         res.unsure("a { directly followed by a word starts a brace group in zsh (`{rm -rf x}` "
                    "runs rm), which the guard does not read; write `{ cmd; }` with a space "
                    "and a `;`")
@@ -2479,7 +2542,7 @@ def decide(command, cwd):
     try:
         analyze_text(command, Ctx(cwd), res)
     except Exception as exc:  # unparseable: fail closed only where it matters
-        if SUSPECT.search(command):
+        if SUSPECT.search(command) or re.search(r"\$\(|`|=\(", command):
             res.no("the guard could not parse the command (%s: %s)" % (type(exc).__name__, exc))
     if res.rm_temp and res.not_rm:
         res.no("rm -r shares the line with another command, which could move or link its "

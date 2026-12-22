@@ -2108,13 +2108,162 @@ probe allow 'until [ "$(date +%s)" -ge $(($(date +%s) + 5)) ]; do sleep 1; done'
 probe allow 'echo $(( (1 + 2) * 3 ))'
 probe deny 'echo $(( $(rm -rf ~/x) + 1 ))'
 probe deny 'echo $(( `git push --force origin main` ))'
-probe deny 'echo $(( ${n:-0} + 1 ))'
+probe allow 'echo $(( ${n:-0} + 1 ))'
+probe deny 'echo $(( ${n:-x} + 1 ))'
 probe deny 'echo $((true) | (rm -rf ~/x))'
 probe deny 'echo $((echo a); rm -rf ~/x)'
 probe deny 'echo $((rm -rf ~/x) )'
 probe deny '$(($(date +%s))) foo'
 probe allow 'a=(1 2 3)'
 probe allow '[[ a == (x|y) ]] && echo ok'
+
+echo "== PR #186 round 1: arithmetic, brace groups, continuations and the fallback"
+# A body of $((...)) holding a quote, backslash, [ ], # ; or a newline outside a nested
+# substitution is refused: the shells disagree on where it ends and what it runs.
+probe deny 'echo $((rm -rf ~/x; echo ]))'
+probe deny 'x=$((rm -rf ~/x; echo ]))'
+probe deny 'echo "$((rm -rf ~/x; echo ]))"'
+probe deny 'eval '"'"'echo $((rm -rf ~/x; echo ]))'"'"
+probe deny 'zsh -c '"'"'echo $((rm -rf ~/x; echo ]))'"'"
+probe deny 'git push --force origin main; echo $((git push --force origin main; echo ]))'
+probe deny 'echo $((rm -rf ~/x; echo '"'['"'))'
+probe deny 'echo $((rm -rf ~/x; echo \( \)))'
+probe deny 'echo $((rm -rf ~/x; echo \( $(echo '"')'"')))'
+probe deny 'bash -c '"'"'echo $((echo "(" ; rm -rf ~/x) ; (echo ")"))'"'"
+probe deny 'echo $((rm -rf ~/x; echo a | sed '"'s/\\(a\\)/b/'"'))'
+probe deny "echo \$(( '( \$(rm -rf ~/x) )))"
+probe deny "echo \$(( '\$(rm -rf ~/x)' ))"
+probe deny $'echo $(( 1 # $(rm -rf ~/x)\n))'
+probe deny 'echo $(( 1 # $(rm -rf ~/x) ))'
+probe deny 'echo $(( "$(rm -rf ~/x)" ))'
+probe deny $'echo $((1\n+ 2))'
+probe deny 'echo $(( 1 ; 2 ))'
+probe deny 'echo $(( "a" + 1 ))'
+probe deny 'echo $(( 1 + \2 ))'
+probe deny 'echo $(( 1 + [2 ))'
+probe deny 'echo $(( 1 + 2] ))'
+probe deny 'echo $(( 1 #c ))'
+probe deny 'echo $(( i + ${#a[@]} ))'
+probe deny 'echo $(( 1 + ${a[0]} ))'
+probe deny 'echo $(( total + ${n:-a} ))'
+probe deny 'echo $(( total + ${n:-$HOME} ))'
+probe deny 'echo $(( total + ${n:-0x1} ))'
+# a body whose parentheses do not balance is read as commands, as on main
+probe deny 'echo $(( rm -rf ~/x ( ))'
+probe deny 'echo $((echo \( ; rm -rf ~/x) b)'
+# a nested substitution is still read, and its own quotes and parentheses are its own
+probe deny 'echo $(( 1 + $(rm -rf ~/x) ))'
+probe deny 'echo $(( 1 + `git push --force origin main` ))'
+probe deny 'echo $(( 1 + $(echo ")") + $(rm -rf ~/x) ))'
+probe allow 'echo $(( 1 + $(echo "(") ))'
+probe allow 'echo $(( $(echo ")") ))'
+probe allow 'echo $(( `echo "1"` + 1 ))'
+probe allow 'echo $(( 1 + $(date +%s) ))'
+# everyday arithmetic stays allowed, a numeric default among it
+probe allow 'echo $(( total + ${n:-0} ))'
+probe allow 'echo $(( ${n:=10} * 2 + ${m:-5} ))'
+probe allow 'echo $(( ${n:-0} + $(date +%s) ))'
+probe allow 'echo $(( (a + b) * (c - d) ))'
+probe allow 'echo $(( i++ + ++j ))'
+probe allow 'echo $(( 1 << 3 | 2 ))'
+probe allow 'echo $((n % 2 == 0 ? 1 : 2))'
+# nesting is capped like every other nesting the guard follows
+nest_open=$(printf '$((%.0s' $(seq 1 1200)); nest_close=$(printf '))%.0s' $(seq 1 1200))
+probe deny "echo ${nest_open}\$(\$(printf r)\$(printf m) -rf ~/x)${nest_close}"
+probe deny 'echo $(($(($(($(($(($(($(($(1))))))))))))))))'
+probe allow 'echo $(( $((1 + 2)) * $((3)) ))'
+# the unquoted result of $((...)) splits in zsh; the double-quoted one does not
+probe deny 'echo ok; $((1))/ls'
+probe allow 'echo ok; "$((1))"/ls'
+
+# `always` after } and an anonymous function: the body is a { joined to a word
+probe deny '{ :; } always {rm -rf ~/x}'
+probe deny '{ :; } always {git push --force origin main}'
+probe deny '{ rm -rf ~/x; } always {:}'
+probe deny '{ :; } always { rm -rf ~/x; }'
+probe deny $'{ :; }\nalways {rm -rf ~/x}'
+probe deny 'true && { :; } always {rm -rf ~/x}'
+probe deny 'function >o {rm -rf ~/x;}'
+probe deny 'function {rm -rf ~/x}'
+probe deny 'function 2>&1 $(echo rm) -rf ~/x'
+probe deny 'function >o `echo rm` -rf ~/x'
+probe deny 'function f {rm -rf ~/x}'
+# the brace rule also reads the strings of python -c, which the guard scans for git, gh and rm
+probe deny 'python3 -c '"'"'import subprocess; p=f"{root}/.git/HEAD"; subprocess.run(["ls"])'"'"
+probe allow 'python3 -c "print('"'"'{} x'"'"'.format(1))"'
+probe deny 'xargs -I{} {}'
+probe deny 'find . -exec {} \;'
+probe allow 'xargs -I{} echo {}'
+probe allow '{ echo a; } always { echo b; }'
+probe allow 'function f { echo a; }'
+probe allow 'f() { echo a; }'
+probe allow 'echo always'
+probe allow 'echo function {a,b}'
+
+# a backslash-newline between $ and an opener: the shell joins the lines
+probe deny $'$\\\n(echo rm) -rf ~/x'
+probe deny $'tou$\\\n(echo ch) M'
+probe deny $'echo $\\\n{x:-rm}'
+probe deny $'echo $\\\n\\\n(echo rm)'
+probe deny $'"$\\\n(echo rm)" -rf ~/x'
+probe deny $'bash -c \'$\\\n(echo rm) -rf ~/x\''
+probe deny $'echo ${x:-$\\\n(echo rm)}'
+probe deny $'echo $\\\n\'rm\''
+probe deny $'cat <\\\n(echo hi)'
+probe deny $'echo >\\\n(echo hi)'
+probe deny $'=\\\n(echo rm) -rf ~/x'
+probe allow $'echo foo\\\nbar'
+probe allow $'FOO=\\\nbar ls'
+probe allow $'ls >\\\nout.txt'
+probe allow $'git commit -m "a \\\nb"'
+probe allow $'echo \'$\\\n(\''
+
+# a command the guard cannot parse is refused when it holds a substitution
+probe deny $'cat <<\\EOF\nit\'s\nEOF\n$(printf r)$(printf m) -rf ~/x'
+probe deny $'echo "it\'s\n$(printf r)$(printf m) -rf ~/x'
+probe deny $'echo \'a\n`printf r``printf m` -rf ~/x'
+probe deny $'echo \'a\n=(printf rm) -rf ~/x'
+probe deny $'echo \'a\n=(echo x) y'
+probe allow $'echo \'a'
+
+# =( recognised wherever a command can start
+probe deny 'true;=(echo rm) -rf ~/x'
+probe deny 'true; =(echo rm) -rf ~/x'
+probe deny 'true&&=(echo rm) -rf ~/x'
+probe deny '(=(echo rm) -rf ~/x)'
+probe deny '{ =(echo rm) -rf ~/x; }'
+# a plain final path component is read, with every character a program name may hold
+probe allow '"$(pwd)"/run-tests.sh'
+probe allow '"$(pwd)"/g++'
+probe allow '"$(pwd)"/a_b.v1'
+probe allow '"$(pwd)"/node_modules/.bin/tsc'
+probe deny '"$(pwd)"/a@b'
+probe deny '"$(pwd)"/a,b'
+probe deny '"$(pwd)"/a:b'
+probe deny '"$(pwd)"/a%b'
+probe deny '"$(pwd)"/'
+
+# the two refusals say "unreadable", not "prohibited"
+reason_is "a command name from a substitution is refused as unreadable, not prohibited" '*cannot be sure what zsh will run*' '$(echo rm) -rf ~/x'
+reason_is "a command name from a substitution names the substitution" '*command name comes from a substitution*' '"$(echo rm)" -rf ~/x'
+reason_is "a { joined to a word is refused as unreadable, not prohibited" '*cannot be sure what zsh will run*' '{rm -rf ~/x}'
+reason_is "a { joined to a word names the brace group" '*starts a brace group in zsh*' '{rm -rf ~/x}'
+reason_is "an arithmetic body the shells read differently is refused as unreadable" '*cannot be sure what zsh will run*' 'echo $((rm -rf ~/x; echo ]))'
+reason_is "an arithmetic body names the characters" '*holds a quote, a backslash*' 'echo $((rm -rf ~/x; echo ]))'
+reason_is "a continued opener is refused as unreadable" '*cannot be sure what zsh will run*' $'$\\\n(echo rm) -rf ~/x'
+reason_is "a continued opener names the continuation" '*backslash-newline between $*' $'$\\\n(echo rm) -rf ~/x'
+reason_is "an anonymous function body is refused as unreadable" '*cannot be sure what zsh will run*' 'function >o {rm -rf ~/x;}'
+
+echo "-- the same rules in Codex mode"
+hook_args="--codex"
+probe deny 'echo $((rm -rf ~/x; echo ]))'
+probe deny '{ :; } always {rm -rf ~/x}'
+probe deny 'function >o {rm -rf ~/x;}'
+probe deny $'$\\\n(echo rm) -rf ~/x'
+probe deny $'cat <<\\EOF\nit\'s\nEOF\n$(printf r)$(printf m) -rf ~/x'
+probe deny "echo ${nest_open}\$(\$(printf r)\$(printf m) -rf ~/x)${nest_close}"
+probe allow 'echo $(( total + ${n:-0} ))'
+hook_args=""
 
 echo "-- agy mode: toolCall/run_command format, ask becomes deny, malformed JSON denies"
 probe_agy() { # expected, command, [cwd], [args_cwd]
@@ -2151,6 +2300,14 @@ probe_agy deny "gh pr merge 1"
 probe_agy deny "git push origin main" "$onmain"
 probe_agy allow "git status"
 probe_agy allow "ls -la"
+echo "-- the same rules in agy mode"
+probe_agy deny 'echo $((rm -rf ~/x; echo ]))'
+probe_agy deny '{ :; } always {rm -rf ~/x}'
+probe_agy deny 'function >o {rm -rf ~/x;}'
+probe_agy deny $'$\\\n(echo rm) -rf ~/x'
+probe_agy deny $'cat <<\\EOF\nit\'s\nEOF\n$(printf r)$(printf m) -rf ~/x'
+probe_agy deny "echo ${nest_open}\$(\$(printf r)\$(printf m) -rf ~/x)${nest_close}"
+probe_agy allow 'echo $(( total + ${n:-0} ))'
 # --require-identity stays OFF for agy even when JARVIS_REQUIRE_AGENT_IDENTITY=1 or ~/.claude/agent-identity.require.json is set (Antigravity IDE shares hooks.json).
 JARVIS_REQUIRE_AGENT_IDENTITY=1 probe_agy allow "git push origin feat/x" "$feat"
 JARVIS_REQUIRE_AGENT_IDENTITY=1 probe_agy allow "gh pr create --title x" "$feat"
