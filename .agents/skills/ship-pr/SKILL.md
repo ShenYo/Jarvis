@@ -58,7 +58,8 @@ is section 5 of `~/.Jarvis/docs/dispatch/prompt-templates.md`. No other review
 Skill replaces this reviewer.
 
 Done when a fresh agent, not a fork, has the brief, with the reason in it when
-the tier is `default`.
+the tier is `default`, and its `Class: <class>, round <n> of <max>` line stands
+in the prompt or message itself, not only in a brief file it points to.
 
 ## 5. Post its report
 

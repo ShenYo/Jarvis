@@ -262,11 +262,13 @@ class governs.
 
   In Claude Code, the guard's
   [`review-round.py`](../../.agents/claude-guard/review-round.py) hook reads
-  the brief's `Class: <class>, round <n> of <max>` line on `Agent` and
-  `SendMessage`, and takes the limit from the class, not from `<max>`. On the
-  last round it shows you the check. It refuses a round over the limit unless
-  the same text also has these four lines, each answered on its own line (for a
-  declined blocker, answer 2 and 3 with "does not apply"):
+  what `Agent` and `SendMessage` send. It looks for a class written as
+  `class <name>` (`Class: safety`, "class is `rules`") with a `round <n>` close
+  to it, and takes the limit from the class, not from `<max>`. The round is the
+  one in the text's last `Class: <class>, round <n>`, else its first round
+  number. On the last round it shows you the check. It refuses a round over the
+  limit unless the same text also has these four lines, each answered on its
+  own line:
 
   ```text
   Round check 1: <harm that could remain, and whether ordinary use reaches it>
@@ -275,11 +277,16 @@ class governs.
   Owner approval: <the owner's words approving this round>
   ```
 
+  For a blocker you declined, answer 2 and 3 with "does not apply". So too for
+  a round the owner asks for with no fix to judge, such as a `strong` round
+  after a `default`-only loop: answer 1 about what the PR changes, and give the
+  owner's request as the approval.
+
   The hook proves the check was written, not that the judgment is right. It
-  sees nothing when the text leaves the `Class:` line out or only points to a
-  brief file, so put that line in the prompt or message itself, and nothing
-  sent through Bash (`hc send`, `codex exec`). Codex and agy have the rule
-  only.
+  sees nothing in a text that names no class or has no round number near it,
+  nor in anything sent through Bash (`hc send`, `codex exec`), so put the
+  `Class:` line in the prompt or message itself, not only in a brief file.
+  Codex and agy have the rule only.
 
 These limits date from 2026-12-21.
 [ShenYo/Jarvis#187](https://github.com/ShenYo/Jarvis/issues/187) holds the

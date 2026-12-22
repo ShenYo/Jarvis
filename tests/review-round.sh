@@ -112,10 +112,55 @@ check "the line in the middle of a line: found" denies
 agent "$(printf 'Class: safety,\nround 4 of 3')"; check "the line wrapped over two lines: found" denies
 agent "$(printf 'Class:\nsafety, round\n4 of 3')"; check "the line wrapped after Class: and round: found" denies
 agent "class: Safety, Round 4 of 3"; check "the line in another case: found" denies
-agent "$(printf 'Class: safety, round 1 of 3 (earlier)\nClass: safety, round 4 of 3')"
-check "two Class lines: the higher round counts" denies
-agent "$(printf 'Class: safety, round 4 of 3\nClass: safety, round 1 of 3')"
-check "two Class lines, higher first: the higher round counts" denies
+
+# The wordings real dispatches use: class and round apart, in either order, marked up.
+agent 'Round 4 for Jarvis PR #192 (class safety), an extra round the owner asked for.'
+check "#192 round 4, round before (class safety): denied" denies
+send 'Round 4 for Jarvis PR #192 (class safety), an extra round the owner asked for.'
+check "#192 round 4 by SendMessage: denied" denies
+for t in '#192, round 3 of 3 (class safety, the last round)' \
+         'Round 3 of 3, the last, for Jarvis PR #186 (class safety)'; do
+  send "$t"; check "$t: context" reminds 3
+done
+send 'The class is `rules`, round 2 of 2'; check "class is \`rules\`: context" reminds 2
+for t in '**Class:** safety, round 4 of 3' 'Class: `safety`, round 4 of 3' 'Class: safety, round 4' \
+         'Class: safety, round 4 (asked by the owner)' 'class claimed: safety; ROUND 4' 'Class claimed as safety. **Round** #4'; do
+  agent "$t"; check "$t: denied" denies
+done
+
+# Ordinary text stays unread.
+agent 'Subclass: code, round 4 of 3'; check "Subclass is not a class: silent" silent
+agent "The code class of the parser needs a test. It has grown large over the last releases and nobody has looked at it since the spring. Separately, the team lost in round 4 of the tournament."
+check "a class word and a round number sentences apart: silent" silent
+agent 'class safety, with no round number'; check "a class without a round: silent" silent
+agent 'The class codebase grew in round 4'; check "a longer word that starts like a class: silent" silent
+agent 'class safety: the background 4 jobs'; check "a longer word that ends in round: silent" silent
+agent 'class safety, the round 4th of May'; check "a number run into letters is no round: silent" silent
+agent 'class safety-first is round 4'; check "a hyphenated word after class is still a class" denies
+pad() { printf '%*s' "$1" '' | tr ' ' x; }
+agent "Round 4 $(pad 98) class safety"; check "100 characters apart, round first: read" denies
+agent "Round 4 $(pad 99) class safety"; check "101 characters apart, round first: silent" silent
+agent "class safety $(pad 98) round 4"; check "100 characters apart, class first: read" denies
+agent "class safety $(pad 99) round 4"; check "101 characters apart, class first: silent" silent
+
+# Which round counts. The brief's own `class X, round N` is the last one in the text.
+agent "$(printf 'Criteria: \x60Class: safety, round 4 of 4\x60 must be denied.\nClass: safety, round 2 of 3.')"
+check "a quoted line before the brief's own: the last one counts, silent" silent
+agent "$(printf 'Class: safety, round 1 of 3 (quoted)\nClass: safety, round 4 of 3')"
+check "two own lines: the last one counts, denied" denies
+agent 'Check the round 1 fixes. Class: safety, round 3 of 3.'
+check "an own line beats an earlier round number" reminds 3
+# Without one, the first round number: a dispatch names its own round first.
+send 'PR #9, round 2 of 2 (class rules). The round 1 fixes are one commit.'
+check "round 2 named before round 1: context for round 2" reminds 2
+agent 'Round 1 on PR #2, class rules. Round 4 of PR #3 showed why this matters.'
+check "a later round 4 about another PR: silent" silent
+send 'Round 2 of 2 on PR #9, head abc1234. Class claimed: rules; check it.'
+check "class a sentence after the round: context" reminds 2
+agent "$(printf 'Review PR #9, round 2 of 2. Review only the diff since round 1.\n%s\nUse the higher bar after round 1 (class \x60rules\x60; check it).' "$(pad 300)")"
+check "class far from its own round, next to an earlier one: the first round counts" reminds 2
+agent 'PR A, round 2 of 2, class rules. PR B, round 1 of 3 (claimed class safety).'
+check "two reviews in one text: the first counts" reminds 2
 
 # The answers and the approval.
 base="$(line safety 4 3)"
@@ -150,6 +195,41 @@ agent "$(with "Answer Round check 1: nothing" "$two" "$three" "$own")"
 check "a label in the middle of a line does not count" asks_for "Round check 1,"
 agent "$(with "Round check 1: <harm>" "$one" "$two" "$three" "$own")"
 check "a filled line counts beside an unfilled one" silent
+
+# Answers that only look filled in.
+agent "$(with "Round check 1: <harm that could remain, and whether" "ordinary use reaches it>" "$two" "$three" "$own")"
+check "a placeholder wrapped onto the next line does not count" asks_for "Round check 1,"
+for v in '[the size of the fix]' 'TODO' 'tbd' 'N/A' '**TODO**.' '<size> TBD' 'TODO <size of the fix>'; do
+  agent "$(with "$one" "Round check 2: $v" "$three" "$own")"
+  check "answer \"$v\" does not count" asks_for "Round check 2,"
+done
+for v in 'pending' 'not asked yet' 'none' 'No.' 'no, not yet' 'TODO ask' 'TBD after review' 'N/A for now' '[the owner'"'"'s words]'; do
+  agent "$(with "$one" "$two" "$three" "Owner approval: $v")"
+  check "approval \"$v\" is no approval" asks_for "Owner approval,"
+done
+for v in 'now, run round 4' 'noted: run it' 'yes, "go ahead"'; do
+  agent "$(with "$one" "$two" "$three" "Owner approval: $v")"
+  check "approval \"$v\" counts" silent
+done
+agent "$(with "$one" "Round check 2: does not apply" "Round check 3: does not apply" "$own")"
+check "\"does not apply\" answers 2 and 3" silent
+agent "$(with "Round check 1: none that ordinary use reaches" "Round check 2: [ci] covers each part" "$three" "$own")"
+check "an answer that starts with none, or holds [..], counts" silent
+agent "$(with "Round check 1: <br> stays unread, as does <hr>" "$two" "$three" "$own")"
+check "words between two tags count" silent
+
+# What the messages say: the class and limit, what to do, and a way out of a wrong refusal.
+agent "$base"; reason=$(field permissionDecisionReason)
+says() { [[ $1 == *"$2"* ]] || { echo "     missing: $2" >&2; return 1; }; }
+check "refusal: the round, limit and class" says "$reason" "round 4 is over the limit of 3 for a safety PR"
+check "refusal: show the answers and ask first" says "$reason" "Show the owner the three answers and ask first"
+check "refusal: quotes the line it read" says "$reason" 'Read from: "Class: safety, round 4 of 3; report as usual."'
+check "refusal: the way out" says "$reason" "If this text does not dispatch a review round, reword the quoted line and send it again."
+agent "$(printf '%s Round 4 for PR #9 (class rules) %s' "$(pad 90)" "$(pad 90)")"
+check "refusal: a long line is quoted in part" says "$(field permissionDecisionReason)" "Read from: \"$(pad 59) Round 4 for PR #9 (class rules) $(pad 35)\"."
+agent "$(line rules 2 2)"; context=$(field additionalContext)
+check "context: the class" says "$context" "round 2 is the last a rules PR gets"
+check "context: a declined blocker" says "$context" "For a blocker you declined, answer question 1 for the blocker itself; 2 and 3 do not apply."
 
 # The refusal says what to add, and pasting it back unfilled is not enough.
 agent "$base"; reason=$(field permissionDecisionReason)
