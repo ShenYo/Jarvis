@@ -158,22 +158,31 @@ prohibited. When it cannot parse the command at all, it refuses it if it names
   a variable outside the substitution. A `#` after a blank, `;`, `&`, `|`, `(`,
   `)`, `<`, `>`, a backtick or `}` counts as a comment here, also where a shell
   would not read one.
-  A `((…))` or `$[…]` that holds a single quote, or a `#` after a blank or `(`,
-  is refused too: neither hides anything from zsh there, so `(( '$(cmd)' ))`
-  runs `cmd`. Move the value into a variable first. Two nested subshells written
-  `((cmd) )` are read as subshells; write `( (cmd) )` when in doubt.
-  Where a `<<word` can be nothing but a redirection, it starts a heredoc. In
-  quotes, a comment, `((…))`, `$((…))`, `$[…]`, `${…}` or `[…]`, after a
-  backslash, and after a quote inside a `${…}` in double quotes, the guard reads
-  the command both ways, with the heredoc and without it, and refuses if either
-  reading does (`echo $((1<<n))` hides nothing). A `#` after an escaped or
-  continued blank is read both ways too. So a real heredoc in such a place may be
-  refused for what its body says: put the heredoc in a command of its own. A
-  command with more such places than 16 readings cover (four or so) is refused,
-  as is one still unread some way when the guard's 6 s budget is spent: split
-  it up.
+  A `((…))` or `$[…]` that holds a single quote, a `#` after a blank or `(`, or
+  its own bracket inside double quotes, is refused too: nothing hides there
+  from zsh, so `(( '$(cmd)' ))` runs `cmd`. It counts until its own brackets
+  balance, so write two nested subshells as `( (cmd) )`, not `((cmd) )`. Move a
+  quoted value into a variable first. A `$$'…'` holding a backslash is refused,
+  in a substitution or not: write `$$` in double quotes.
+  A `<<word` is certainly a heredoc only when everything before it, heredoc
+  bodies aside, is plain: ordinary words and operators; `'…'`; `"…"` without a
+  backtick; balanced `(…)` and `$(…)`; `$name`, `${name}`, `${name:0:7}`,
+  `${name:-word}`, `${name%word}` and their kin without quotes or brackets in
+  the word; the `[` of a test; a comment on a line of its own; and an earlier
+  heredoc with a plain word. Anything else before it (a backslash outside
+  quotes, a `#` after a command on its line, a backtick, `$'…'`, `((…))`,
+  `$((…))`, another `${…}`, the `)` of a case pattern), or a `<<` in quotes,
+  leaves it in doubt. The guard then reads the command both ways, with the
+  heredoc and without it, and refuses if either reading does (`echo $((1<<n))`
+  hides nothing). A `<<` with no later line can hide nothing and is read once. A
+  `#` after an escaped or continued blank is read both ways too. So a real
+  heredoc in such a place may be refused for what its body says: put the heredoc
+  in a command of its own. A command with more such places than 16 readings
+  cover (four or so) is refused, as is one still unread some way when the
+  guard's 6 s budget is spent: split it up.
   A command name holding a brace expansion (`rm{,} -rf x`, `r{m,} x`) is
-  refused: write the command out.
+  refused: write the command out. In an array value (`files=(src/{a,b}.ts)`)
+  braces are ordinary.
   A `$`, `<`, `>` or `=` followed by a backslash-newline and then `(` is
   refused too, as is a `$` followed so by `{` or a quote (`$\<newline>(echo rm)`
   is `$(echo rm)` once zsh joins the lines): write it on one line. Also
