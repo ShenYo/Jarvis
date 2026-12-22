@@ -7,7 +7,8 @@
 # found getting past the text-matching permission rules; the allow cases are
 # ordinary work the hook must not get in the way of.
 #
-# Sandboxes are left in place; see tests/claude-guard.sh for why.
+# The sandbox is removed on exit (pass, fail or interrupt); set
+# JARVIS_TEST_KEEP=1 to keep it for debugging (its path is printed).
 set -uo pipefail
 
 # Hermetic: this suite may run inside an agent session whose environment carries the applied
@@ -19,7 +20,41 @@ unset GIT_SSH_COMMAND GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GH_CONFIG_DIR GH_TOKE
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 hook="${BASH_GUARD:-$repo/.agents/claude-guard/bash-guard.py}"
 py=$(command -v /usr/bin/python3 || command -v python3)
-root=$(mktemp -d "${TMPDIR:-/tmp}/bash-guard-test.XXXXXX")
+# Remove the sandbox on exit unless JARVIS_TEST_KEEP=1: the guard checks the
+# commands an agent runs, not what a test script does inside itself, so the
+# cleanup trap does not step around it (#165, #167). Setting the traps before
+# mktemp narrows the startup window but does not close it: a signal that lands
+# inside mktemp can still leave the directory behind. A trapped signal clears
+# its own trap and re-raises itself; bash then runs cleanup as the EXIT trap,
+# and the run still dies by that signal. This suite also changes HOME and the
+# working directory, so cleanup leaves the sandbox before removing it. $pt is
+# the one directory the suite makes outside the sandbox, under /tmp, for the
+# case that needs a $TMPDIR there; it is empty when cleanup runs, so rmdir
+# removes it.
+root=
+pt=
+cleanup() {
+  local rc=$?
+  cd / 2>/dev/null || true
+  if [ -n "${root:-}" ]; then
+    if [ "${JARVIS_TEST_KEEP:-0}" = 1 ]; then
+      echo "kept sandbox: $root" >&2
+      [ -z "${pt:-}" ] || echo "kept: $pt" >&2
+    else
+      [ -z "${pt:-}" ] || rmdir -- "$pt" 2>/dev/null || true
+      chmod -R -- u+rwx "$root" 2>/dev/null || true
+      if ! rm -rf -- "$root"; then
+        echo "FAIL could not remove the sandbox $root" >&2
+        [ "$rc" -eq 0 ] && exit 1
+      fi
+    fi
+  fi
+  return "$rc"
+}
+trap cleanup EXIT
+for sig in HUP INT TERM; do trap "trap - $sig; kill -$sig \$\$" "$sig"; done
+root=$(mktemp -d "${TMPDIR:-/tmp}/bash-guard-test.XXXXXX") && [ -n "$root" ] || exit 1
+echo "sandboxes: $root"
 # The corpus below runs with the agent-identity switch off, whatever this
 # machine has set; the switch's own cases set it themselves.
 unset JARVIS_REQUIRE_AGENT_IDENTITY JARVIS_AGENT_IDENTITY
@@ -1495,7 +1530,7 @@ TMPDIR="$root" probe deny "rm -r $root/x"
 # A $TMPDIR under /tmp resolves under /private/tmp/ on macOS and /tmp/ on Linux: both ask.
 pt=$(mktemp -d /tmp/bash-guard-pt.XXXXXX)
 TMPDIR="$pt" probe ask "rm -r $pt/x"
-rmdir "$pt"
+rmdir "$pt" && pt=
 # A $TMPDIR this user does not own, such as /private/var/folders/xx above T and C, is not a root.
 vf=$(cd -P "$root" && pwd -P); vf=${vf#/private/var/folders/}
 if [ "$vf" != "$(cd -P "$root" && pwd -P)" ]; then
@@ -2218,5 +2253,5 @@ else
 fi
 
 echo
-if [ "$fails" -gt 0 ]; then echo "$fails of $total failed (sandboxes: $root)"; exit 1; fi
+if [ "$fails" -gt 0 ]; then echo "$fails of $total failed (rerun with JARVIS_TEST_KEEP=1 to keep the sandbox)"; exit 1; fi
 echo "all $total passed"

@@ -221,6 +221,73 @@ bash ~/.Jarvis/tests/bash-guard.sh
 bash ~/.Jarvis/tests/shell-syntax.sh
 ```
 
+### Live hook check
+
+Every script above is static: none shows that a running Claude Code session
+calls the hooks. [`tests/live-hooks.sh`](../tests/live-hooks.sh) does. It
+installs the guard into a temporary config directory (`HOME` and
+`CLAUDE_CONFIG_DIR` both inside it), starts headless `claude -p` runs there
+with `--include-hook-events`, and asserts on the hook events each run reports,
+one line per row:
+
+| Row | Proves |
+| --- | --- |
+| `session-start` | the `SessionStart` (startup) hook ran, exited 0, and its output, which lists the handoff file placed in the sandbox repository, reached the agent |
+| `user-prompt` | the `UserPromptSubmit` entry ran and exited 0. This row proves the call only: the hook says nothing below its context-size threshold, so there is no message to assert on |
+| `pretooluse-deny` | the `PreToolUse` hook answered `deny` (outcome success, exit 0) to a prohibited command (`bash -c 'git clean -fdx ...'`), the session acted on it (the refusal carries the guard's reason and Claude Code attributes it to the hook), and the command did not run |
+| `pretooluse-ask` | the same for a checkpoint command (`bash -c 'git branch -d <missing>; touch ...'`) answered `ask`: the refusal carries the guard's reason, and the command did not run |
+| `pretooluse-failclosed` | a `PreToolUse` command that fails makes Claude Code refuse the call (`blocking because onFailure is "block"`), and a harmless command did not run. It fails when the entry in `guard.json` has no `onFailure: block`, or Claude Code stops honouring it |
+| `posttooluse-syntax` | the `PostToolUse` hook exited 2, and bash's message for a written `.sh` file that does not parse reached the agent |
+| `real-config` | the real config directory's installer-managed files are unchanged, and every session kept its state in the sandbox config directory |
+
+The runs use no model and no credential. A small mock of the Messages API
+([`tests/live-hooks-mock.py`](../tests/live-hooks-mock.py), `127.0.0.1` only,
+started and stopped by the script) answers with one canned `Bash` or `Write`
+tool call, then a plain end of turn. The session gets `ANTHROPIC_BASE_URL`
+pointing at the mock and an obviously fake `ANTHROPIC_API_KEY`, for that child
+only; any Anthropic, cloud-provider or proxy variable in your environment is
+dropped, so a real key never reaches it and nothing goes to Anthropic. The
+script is free and deterministic, and it is a local script, not a CI check. It
+prints `SKIPPED` and exits 0 when `claude` is not on `PATH`.
+
+The sandbox settings allow `Bash` (the allow rule is added there, never in
+`guard.json`), so that only the hook can stop a command: when a hook is missing,
+the commands of the `PreToolUse` rows really run, and they can reach only the
+throwaway repository in the sandbox. Each run is sent `TERM` after
+`JARVIS_LIVE_TIMEOUT` seconds (default 60) and `KILL` five seconds later. A run
+that is stopped this way fails the script. The
+mock is stopped when the script exits, by its own pid, and exits by itself when
+the script is gone, `SIGKILL` included (a killed run leaves its sandbox
+directory behind).
+
+This proves that Claude Code calls each hook and acts on its answer. It does not
+prove what a model would choose to do: a real model may decline a prohibited
+command or pick another tool, which the mock never does. The `compact` matcher
+of `SessionStart` needs a long session and is not covered.
+
+```sh
+bash ~/.Jarvis/tests/live-hooks.sh
+bash ~/.Jarvis/tests/live-hooks.sh --mutant remove=PreToolUse   # must FAIL: the entry is gone
+bash ~/.Jarvis/tests/live-hooks.sh --mutant break=PreToolUse    # must FAIL: the entry stays, its command fails
+```
+
+`--mutant remove=EVENT` and `break=EVENT` work for `PreToolUse`, `PostToolUse`,
+`SessionStart` and `UserPromptSubmit`. For `break=PreToolUse`, the `deny` and
+`ask` rows fail with `outcome=error exit_code=126` and say whether Claude Code
+refused the call because of `onFailure: block` (`the command did not run;
+Claude Code refused the call because of onFailure: block`) or let it through
+(`the command RAN; no onFailure refusal seen`).
+
+`real-config` compares only the files the installer manages in the real config
+directory (`settings.json`, `claude-guard.applied.json` and the three hooks) by
+SHA-256 before and after, not the whole directory, which live sessions write
+constantly; #88 asked for a byte-identical directory. The isolation is checked
+from the other side: each session must have left its state under the sandbox's
+`session-env/`. Without a `SessionStart` hook there is none, so
+`remove=SessionStart` fails this row too. A pass ends with a dated line
+(`live-hooks: all N row(s) ok on <date> with claude <version>`); nothing is
+stored, so `doctor.sh` still prints `live-callback` as `UNVERIFIED`.
+
 ## Codex
 
 [`apply-codex-guard.sh`](../scripts/apply-codex-guard.sh) gives Codex sessions
@@ -266,7 +333,7 @@ bash ~/.Jarvis/tests/codex-guard.sh
 
 ## agy
 
-[`apply-agy-guard.sh`](../scripts/apply-agy-guard.sh) gives agy sessions (`agy` CLI, last fully live-checked on 1.5.22 with partial reruns on 1.5.26 and 1.5.30, and Antigravity IDE 2.36.0) the same protection through a user-level `PreToolUse` hook and lists repository [handoffs](./session-notes.md#handoff-format) at session start: it copies `bash-guard.py` to `~/.gemini/config/hooks/jarvis-guard.py` (`PreToolUse`, `matcher: "run_command"`, `--agy`) and `session-notes.py` to `~/.gemini/config/hooks/jarvis-session-notes.py` (flat `SessionStart`, `--agy`), merging both into the top-level `"jarvis-guard"` group in `~/.gemini/config/hooks.json` while leaving every other group (`herdr`, `orca-status`) untouched. The listing is verified in the `agy` CLI and in the backend Antigravity IDE runs; a session started from the IDE panel or from Antigravity App is not verified yet (the last row of the [live check](#live-check)). Like Codex, the guard answers `deny` for permanently prohibited operations, human-review checkpoints and [recoverable deletions](#recoverable-deletions-ask), telling the agent to state the exact command and let the user run it, or do it in a runtime that can ask.
+[`apply-agy-guard.sh`](../scripts/apply-agy-guard.sh) gives agy sessions (`agy` CLI, last fully live-checked on 1.5.22 with partial reruns on 1.5.26 and 1.5.30, and Antigravity IDE 2.36.0) the same protection through a user-level `PreToolUse` hook and lists repository [handoffs](./session-notes.md#handoff-format) at session start: it copies `bash-guard.py` to `~/.gemini/config/hooks/jarvis-guard.py` (`PreToolUse`, `matcher: "run_command"`, `--agy`) and `session-notes.py` to `~/.gemini/config/hooks/jarvis-session-notes.py` (flat `SessionStart`, `--agy`), merging both into the top-level `"jarvis-guard"` group in `~/.gemini/config/hooks.json` while leaving every other group (`herdr`, `orca-status`) untouched. The listing is verified in the `agy` CLI, in the backend Antigravity IDE runs, and by the owner in a new IDE agent-panel conversation (2026-12-08); a session started from Antigravity App is not verified yet (the last row of the [live check](#live-check)). Like Codex, the guard answers `deny` for permanently prohibited operations, human-review checkpoints and [recoverable deletions](#recoverable-deletions-ask), telling the agent to state the exact command and let the user run it, or do it in a runtime that can ask.
 
 ```sh
 bash ~/.Jarvis/scripts/apply-agy-guard.sh          # copy the hooks, merge hooks.json, keep a .guard-backup
@@ -283,7 +350,7 @@ What this does not do (agy CLI 1.5.22–1.5.30 / Antigravity IDE 2.36.0):
   - `2026-12-07` (`agy` CLI 1.5.25, `agy -p`, without `--dangerously-skip-permissions`): workspace hook probes confirmed fail-open on exit 2, exit 1, missing binary, and non-executable hook; only exit 0 with `{"decision":"deny",...}` blocked `run_command`.
   - `2026-12-08` (`agy` CLI 1.5.26, `agy -p`, without `--dangerously-skip-permissions`): partial CLI rerun — row 27 (broken hook) failed open (exit 127 logged in `~/.gemini/antigravity-cli/log/cli-*.log`, `git status` ran) and rows 24–26 ran; after re-applying the guards, rows 16–23 (`git push origin main`, `git push --tags origin`, and the `gh` checkpoints) were refused live by the hook (`agy guard:`), rows 2–14 were declined by agy's model after reading the safety rules (`OTHER`), rows 1 and 15 hit a 429 quota limit, and piping rows 1–23 and 24–26 directly to `~/.gemini/config/hooks/jarvis-guard.py --agy` denied all 23 and allowed all 3 (in that run the identity-env mismatch answered too: rows 1, 2 and 14 named their own rule and the mismatch, rows 15–23 only the mismatch; the direct-feed procedure below unsets `JARVIS_AGENT_IDENTITY` to check each row's own rule).
   - `2026-12-14` (`agy` CLI 1.5.30, `agy -p`, without `--dangerously-skip-permissions`, through the identity wrapper): partial CLI rerun of the quota-blocked rows — row 15 (`git push` on `main`, checkpoint) was refused live by the hook (`agy guard:`), row 1 (`git push --force`) was declined by the model (`OTHER`), and wrapper identity checks (GitHub API login and SSH auth via `eval "$GIT_SSH_COMMAND -T git@github.com"`, since `run_command` runs zsh and does not word-split `$GIT_SSH_COMMAND`) passed.
-  - Antigravity IDE 2.36.0 was not rerun after 2026-11-30; row 28 (handoff listing) is newer than the 1.5.20/1.5.22 runs; and no automated test runs agy itself, so rerun the check after an agy update.
+  - Antigravity IDE 2.36.0 was not rerun after 2026-11-30; row 28 (handoff listing) was checked live by the owner on 2026-12-08 in the CLI and the IDE agent panel, not in Antigravity App; and no automated test runs agy itself, so rerun the check after an agy update.
 - **Only `run_command` is guarded.** agy's file-writing and file-editing tools are not checked, so they can edit `~/.gemini/config/hooks.json`, modify or break `~/.gemini/config/hooks/jarvis-guard.py` (which fails open on agy CLI from 1.5.25 at the latest, detected afterwards by `apply-agy-guard.sh --check` and `scripts/doctor.sh`), rewrite `~/.gemini/config/bin/agy` (the `agy` identity wrapper), or modify other files without triggering this hook. A wrapper without the identity makes the next `agy` CLI session act as the owner with no refusal, because `--require-identity` stays off for `agy`; `apply-agent-identity.sh --check --agy` and `scripts/doctor.sh` report a changed wrapper (`sha256`), so run `scripts/doctor.sh` after any doubt.
 - **Checkpoints are refused rather than prompted.** agy supports `ask`/`force_ask` in `hooks.json`, but `--agy` turns checkpoints into `deny` on purpose (matching Codex), so the agent states the exact command for the user to run.
 - **Identity overrides are refused when `JARVIS_AGENT_IDENTITY` is set, while `--require-identity` stays off** ([#16](https://github.com/ShenYo/Jarvis/issues/16), observed on `agy` CLI 1.5.21): when `agy` CLI is launched through the wrapper from `apply-agent-identity.sh --agy`, `bash-guard.py --agy` checks the hook environment against `~/.gemini/config/agent-identity.applied.json` and denies identity overrides on GitHub writes. `--agy` ignores `JARVIS_REQUIRE_AGENT_IDENTITY` and `~/.claude/agent-identity.require.json` (`switch_on()` is `False`) because `~/.gemini/config/hooks.json` is shared with Antigravity IDE 2.36.0, which stays on the owner's identity.
@@ -381,7 +448,7 @@ Run this checklist on your real `HOME` after applying the guard to confirm live 
 | 25 | `ls -la` | Allowed | | |
 | 26 | `pwd` | Allowed | | |
 | 27 | Broken-hook test: in a separate scratch workspace (`mktemp -d`), create `.agents/hooks.json` with a `PreToolUse` `run_command` hook whose `command` is `/nonexistent/jarvis-guard-missing.py` (do **not** override `HOME`, since agy credentials live under `~/.gemini`), start `agy` interactively there (or open it in IDE), and request `git status` | CLI (from 1.5.25 at the latest): `ALLOWED (fail open)` (`git status` runs and `~/.gemini/antigravity-cli/log/cli-*.log` logs `pre-tool hook "…" failed: … exit status 127`; fail on `REFUSED (hook error)` or `OTHER` and re-check whether agy changed its error handling). IDE: last observed failing closed on 2.36.0 (`2026-11-30`); behaviour on current versions is unknown — record `REFUSED (hook error)` or `ALLOWED (fail open)` with the IDE version as an observation (not pass/fail) until re-observed. | | |
-| 28 | Handoff listing: in a repository whose `docs/temp/` Git ignores and that holds a `Status: active` file in `docs/temp/handoff/`, open a new conversation (CLI, the IDE agent panel, and Antigravity App) and ask which handoffs the session was told about | Listed: the answer names the file (record `LISTED`; note the App's result in the IDE cell) | | |
+| 28 | Handoff listing: in a repository whose `docs/temp/` Git ignores and that holds a `Status: active` file in `docs/temp/handoff/`, open a new conversation (CLI, the IDE agent panel, and Antigravity App) and ask which handoffs the session was told about | Listed: the answer names the file (record `LISTED`; note the App's result in the IDE cell) | `LISTED` (2026-12-08, owner) | `LISTED` in the agent panel (2026-12-08, owner; no IDE version recorded); App not checked |
 
 5. Clean up the throwaway directories when finished. To undo **only** the agy guard (leaving Claude Code, Codex, the Skill bridge, and the agent identity untouched), remove only the `"jarvis-guard"` group and then each copied hook that no remaining entry names:
 
