@@ -410,6 +410,11 @@ Run this single linear flow in order:
      gh api "repos/<owner>/<repo>/rules/branches/$base"
    ```
 
+   A check can become required while the PR waits, and `gh pr checks` lists only
+   checks that ran, so all of them passing does not show the gap. If a required
+   check is missing there because this head predates it, merge the base branch in
+   and push, then restart at step 1.
+
    Poll in a background task where the CLI has one (`run_in_background` in
    Claude Code), never foreground `--watch` (time limits cut it off; macOS has
    no `timeout`). Bound each wait to 90 minutes from its start (unless repo docs
@@ -476,9 +481,10 @@ Run this single linear flow in order:
      the owner asks to mark ready (and nothing else keeps the draft), continue
      with **Otherwise** below.
    - **Otherwise,** confirm `headRefOid == $head` (if changed, restart at step
-     1), record `PREV` (step 1) for any check that already ran on this head and
-     will re-run on ready, then run `gh pr ready <n> -R <owner/repo>`. If that
-     fails, read `isDraft,labels` back and run `gh pr ready <n> --undo -R <owner/repo>`
+     1), read the required checks again (step 1; one missing on this head is
+     handled there), record `PREV` (step 1) for any check that already ran on
+     this head and will re-run on ready, then run
+     `gh pr ready <n> -R <owner/repo>`. If that fails, read `isDraft,labels` back and run `gh pr ready <n> --undo -R <owner/repo>`
      if it is already ready, then post "Stopped" with the error, arm nothing,
      and tell the owner.
 
