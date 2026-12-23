@@ -1,12 +1,22 @@
 name: macOS
 
-# The full test run on macOS, the only supported platform. It is not a pull
-# request check: GitHub often has no macOS runner to give (#221), so CI tests
-# pull requests on ubuntu and this runs once a commit is on main. Before
-# merging a change to a hook, a guard or a script, run it on the branch:
+# The full test run on macOS, the only supported platform. GitHub often has no
+# macOS runner to give (#221), so CI tests every pull request on ubuntu, and
+# this runs once a commit is on main. A pull request that changes a hook, a
+# guard or a script starts it too. It must not become a required check: a pull
+# request outside these paths never reports it. On any other branch:
 #   gh workflow run macos.yml --ref <branch>
 
 on:
+  pull_request:
+    paths:
+      - .githooks/**
+      - .agents/claude-guard/**
+      - scripts/*.sh
+      - scripts/*.py
+      - statusline/**
+      - sync-personal-skills.sh
+      - .github/workflows/macos.yml
   push:
     branches: [main]
   workflow_dispatch:
@@ -14,9 +24,10 @@ on:
 permissions:
   contents: read
 
-# Grouped by commit, so every merged commit keeps its own result.
+# As in ci.yml: a new push to a pull request cancels the run it replaces, and
+# every merged commit keeps its own result.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.sha }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
 jobs:

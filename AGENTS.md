@@ -52,8 +52,10 @@ hook and its rule in [`docs/git-guideline/`](docs/git-guideline/) (see the
 
 Do not reach for `--no-verify`; the Claude Code guard refuses that flag.
 
-Pull requests are tested on ubuntu only. Before a change to a hook, a guard or
-a shell script merges, run the macOS tests on its branch:
+Every pull request is tested on ubuntu. One that changes a hook, a guard or a
+script also starts `tests (macos-latest)`, which GitHub does not require: wait
+for it before arming auto-merge, and tell the owner if it failed or got no
+runner. For another change that macOS may treat differently, start it with
 `gh workflow run macos.yml -R ShenYo/Jarvis --ref <branch>`.
 
 ## Working rules

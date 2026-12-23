@@ -22,7 +22,7 @@ wrapper 驗證；Antigravity IDE 2.36.0）已具備個人指示、原生 Skills 
 （`~/.agents/skills/`）、guard（最遲自 1.5.25 起 CLI user hook 出錯時會 fail open）與
 CLI wrapper identity（Antigravity IDE 維持 owner 身分）；Gemini CLI 不在支援範圍內。不支援
 Linux 與 Windows（[#168](https://github.com/ShenYo/Jarvis/issues/168)）：PR 的 CI 測試跑在
-ubuntu，merge 後才在 macOS 上跑。
+ubuntu；merge 後，以及 PR 改到 hook、guard 或 script 時，也會在 macOS 上跑。
 
 ## 它解決的問題
 
