@@ -682,6 +682,10 @@ HEREDOC_EARLY_END_REASON = (
 HEREDOC_JOINED_END_REASON = (
     "a backslash-newline in an unquoted heredoc joins two lines into its terminator; quote the "
     "word (<<'EOF') or remove the backslash")
+HEREDOC_CONTINUED_LINE_REASON = (
+    "the line that opens a heredoc ends in a backslash, so the shell runs the next line as part "
+    "of the command, not as the body; write the whole command on the line with the <<, or put the "
+    "next command after the terminator")
 BODY_SUB_HEREDOC_REASON = (
     "a substitution in an unquoted heredoc holds a <<, so the guard cannot tell where the "
     "substitution ends; quote the word (<<'EOF'), or run it before the heredoc and use a variable")
@@ -770,6 +774,8 @@ def cut_heredocs(text, expanded, problems):
         seen.feed(line[fed:] + "\n")
         out.append("".join(pieces) + line[kept:])
         i += 1
+        if pending and i < len(lines) and (len(line) - len(line.rstrip("\\"))) % 2 == 1:
+            problems.append(HEREDOC_CONTINUED_LINE_REASON)
         for strip_tabs, word, quoted, inside in pending:
             body, joined, continued = [], "", False
             while i < len(lines):

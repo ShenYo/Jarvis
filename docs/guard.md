@@ -203,6 +203,10 @@ prohibited. When it cannot parse the command at all, it refuses it if it names
   `\n` does not count as one, so a heredoc spelled with it can still pass
   ([#202](https://github.com/ShenYo/Jarvis/issues/202)). In a `$(…)`, the lines
   around the substitution count too, for `((…))` and for a string.
+  The line that opens a heredoc must not end in a backslash
+  (`cat <<EOF > f && \`): the shell runs the next line as part of the command, not
+  as the body. Write the whole command on that line, or put the next command
+  after the terminator.
   A heredoc in a substitution needs its closing `)` on a line after the
   terminator: `$(cat <<EOF)` on one line is refused, as is a heredoc in
   backticks, and a body line there that starts with the word and holds a `)`,
