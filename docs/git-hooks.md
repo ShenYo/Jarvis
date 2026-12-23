@@ -15,7 +15,7 @@ sets it again. When a hook refuses, it points at the rule it enforces, in
 
 | Hook | Refuses |
 | --- | --- |
-| [`pre-commit`](../.githooks/pre-commit) | A staged diff whose added lines look like a credential, key, token, password or connection string. It names the rule and the file, never the matched value. |
+| [`pre-commit`](../.githooks/pre-commit) | A staged diff whose added lines look like a credential, key, token, password or connection string. It names the rule and the file, never the matched value. Also a staged `.agents/AGENTS.md` or instruction source when the [generated file and its sources](./git-guideline/git-commit.md#generated-instructions) do not agree. |
 | [`commit-msg`](../.githooks/commit-msg) | A subject that is not Conventional Commits, and a larger change with no body saying why it exists. |
 | [`pre-push`](../.githooks/pre-push) | Deleting a remote ref, unless a person confirms it ([below](#deleting-a-remote-branch-or-tag)); rewriting history (a force-push); and pushing directly to the default branch. It decides from the refs being pushed, not from the command text. |
 

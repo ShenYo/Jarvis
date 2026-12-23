@@ -159,7 +159,8 @@ it dangles. It refuses, and replaces nothing, when `~/.claude/CLAUDE.md` is a re
 file, because that file holds instructions someone wrote, or a live link
 elsewhere, because that link was put there on purpose. To adopt the link on a
 machine that already has a `~/.claude/CLAUDE.md`, move what it should keep into
-`.agents/AGENTS.md`, remove it, and run the script again.
+`.agents/instructions.personal.md`, run `bash scripts/build-instructions.sh`,
+remove the old file, and run the bridge again.
 
 **Person-only, when it applies:** deciding what an existing instruction file or
 Skill entry should keep. `bootstrap.sh` asks the bridge first, with
