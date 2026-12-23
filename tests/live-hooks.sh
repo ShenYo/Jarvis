@@ -7,6 +7,8 @@
 # on an exit status alone. One line per row:
 #
 #   session-start       SessionStart (startup) hook ran and the agent received its list of the sandbox's handoff
+#   session-doctor      SessionStart (startup) ran the doctor hook and the agent received the line it took from
+#                       a stand-in ~/.Jarvis/scripts/doctor.sh in the sandbox
 #   user-prompt         UserPromptSubmit hook entry ran, exit 0 (the call only: the hook has no output
 #                       below its context-size threshold, so there is no message to assert on)
 #   pretooluse-deny     PreToolUse hook answered "deny" to a prohibited command; the session acted on it
@@ -46,7 +48,7 @@
 # sandbox directory behind).
 #
 # "The real config is unchanged" is checked on the files the installer manages
-# (settings.json, claude-guard.applied.json and the four hooks), by SHA-256,
+# (settings.json, claude-guard.applied.json and the five hooks), by SHA-256,
 # not on the whole directory: live sessions write there constantly. That is a
 # departure from #88, which asked for a byte-identical directory. Isolation
 # itself is checked from the other side: each session's id must have its state
@@ -102,7 +104,7 @@ fake_key=live-hooks-mock-fake-key-not-a-credential
 real_cfg="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 unset CLAUDE_CONFIG_DIR
 managed=(settings.json claude-guard.applied.json hooks/claude-guard.py hooks/jarvis-session-notes.py
-         hooks/jarvis-shell-syntax.py hooks/jarvis-review-round.py)
+         hooks/jarvis-shell-syntax.py hooks/jarvis-review-round.py hooks/jarvis-doctor.py)
 fingerprint() {
   local f
   for f in "${managed[@]}"; do
@@ -148,6 +150,11 @@ git -C "$work" init -q 2>/dev/null || { echo "live-hooks: git init failed in the
 handoff_name=live-hooks-check.md
 mkdir -p "$work/docs/temp/handoff" && printf 'docs/temp/\n' >"$work/.gitignore" &&
   printf '# live-hooks check\n\nStatus: active\n' >"$work/docs/temp/handoff/$handoff_name" || exit 2
+# The doctor hook runs ~/.Jarvis/scripts/doctor.sh --quick. This stand-in always reports one problem, so
+# that the row can tell the hook's line reached the agent; the real checks are tests/doctor.sh's.
+doctor_word=live-hooks-doctor-marker
+mkdir -p "$sbhome/.Jarvis/scripts" &&
+  printf '#!/usr/bin/env bash\necho "doctor: %s"\nexit 1\n' "$doctor_word" >"$sbhome/.Jarvis/scripts/doctor.sh" || exit 2
 # The usage file every run is pointed at, so the real one never matters. It does not exist until
 # the batch case's own Bash call copies it into place: the usage hint speaks once per session, so
 # with the file there from the start the prompt hook would speak and PostToolBatch would not.
@@ -258,9 +265,10 @@ refused_by_hook() {
 model_got() { grep -qF -- "$2" "$root/mock.log.$1" 2>/dev/null; }
 short() { printf '%s' "$1" | tr '\n' ' ' | cut -c1-110; }
 
-# A hook entry that ran and exited 0. $5 (optional) is a word the hook's own output must contain.
+# A hook entry that ran and exited 0. $5 (optional) is a word the output of one of the event's hooks must
+# contain, and $6 says what that word is.
 session_row() {
-  local row=$1 file=$2 event=$3 script=$4 word=${5-} n bad
+  local row=$1 file=$2 event=$3 script=$4 word=${5-} what=${6-} n bad
   n=$(hook_results "$file" "$event" | wc -l | tr -d ' ')
   if [ "$n" -eq 0 ]; then
     row_fail "$row" "no $event hook event in the run: the entry is not installed or not loaded"
@@ -274,15 +282,15 @@ session_row() {
     row_fail "$row" "the $event entry ran, but hooks/$script is not installed (the entry exits 0 when it is missing)"
   elif [ -z "$word" ]; then
     row_ok "$row" "$event hook ran, exit 0 ($n event(s)); this row proves the call only, the hook has no output to check here"
-  elif hook_results "$file" "$event" | jq -e --arg w "$word" '
-      (.stdout // "") | (fromjson? // {}) | .hookSpecificOutput.additionalContext // "" | contains($w)' >/dev/null 2>&1; then
+  elif hook_results "$file" "$event" | jq -es --arg w "$word" 'any(.[];
+      (.stdout // "") | (fromjson? // {}) | .hookSpecificOutput.additionalContext // "" | contains($w))' >/dev/null 2>&1; then
     if model_got deny "$word"; then
-      row_ok "$row" "$event hook ran, exit 0, and the agent received its output, which lists the sandbox handoff $word"
+      row_ok "$row" "$event hook ran, exit 0, and the agent received its output, which holds $what $word"
     else
-      row_fail "$row" "the $event hook listed the sandbox handoff $word, but the session did not pass it to the agent"
+      row_fail "$row" "the $event hook gave $what $word, but the session did not pass it to the agent"
     fi
   else
-    row_fail "$row" "the $event hook ran and exited 0 but its output does not list the sandbox handoff $word (an empty or failing hook script looks like this)"
+    row_fail "$row" "the $event hook ran and exited 0 but no $event output holds $what $word (an empty or failing hook script looks like this)"
   fi
 }
 
@@ -430,7 +438,8 @@ jq --arg e PreToolUse "$break_filter" "$root/settings.keep" >"$sbcfg/settings.js
 run_claude failclosed Bash default "live-hooks case: failclosed"
 cp "$root/settings.keep" "$sbcfg/settings.json" || exit 2
 
-session_row session-start "$root/deny.jsonl" SessionStart jarvis-session-notes.py "$handoff_name"
+session_row session-start "$root/deny.jsonl" SessionStart jarvis-session-notes.py "$handoff_name" "the sandbox handoff"
+session_row session-doctor "$root/deny.jsonl" SessionStart jarvis-doctor.py "$doctor_word" "the doctor line"
 session_row user-prompt "$root/deny.jsonl" UserPromptSubmit jarvis-session-notes.py
 pretooluse_row pretooluse-deny "$root/deny.jsonl" deny RAN-DENY
 pretooluse_row pretooluse-ask "$root/ask.jsonl" ask RAN-ASK

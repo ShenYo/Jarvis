@@ -4,8 +4,8 @@
 # Every case builds a sandbox HOME (with CODEX_HOME inside it) whose ~/.Jarvis is
 # a link to this checkout, and brings it to the state under test by running the
 # real bridge and apply scripts in it. The real ~/.claude, ~/.codex and identity
-# configuration are never read or written, and `ssh` and `gh` are stubs on PATH
-# that fail and log, so no case needs a network or a credential.
+# configuration are never read or written, and `ssh`, `gh` and `curl` are stubs on
+# PATH that fail and log, so no case needs a network or a credential.
 #
 # DOCTOR=<path> runs another script, e.g. an absent one, to show the cases fail
 # before the code exists.
@@ -54,7 +54,7 @@ echo "sandboxes: $root"
 
 # ssh and gh: never the real ones. Each call is logged; each fails.
 mkdir -p "$root/bin"
-for t in ssh gh; do
+for t in ssh gh curl; do
   printf '#!/bin/sh\necho "%s $*" >>"%s/net.log"\nexit 1\n' "$t" "$root" >"$root/bin/$t"
   chmod +x "$root/bin/$t"
 done
@@ -894,6 +894,160 @@ fixture statusline-no-tomllib
 runpath=$nopy; run statusline-no-tomllib; runpath=""
 expect "statusline no tomllib: UNVERIFIED statusline, no PROBLEM, exit 0" bash -c "
   [ $code = 0 ] && grep -Eq '^UNVERIFIED +statusline ' '$log' && grep -q 'tomllib' '$log' && ! grep -q '^PROBLEM' '$log'"
+
+# --- --quick: the check a session starts with --------------------------------
+clear_ident; runenv=""
+hook="$repo/.agents/claude-guard/doctor-check.py"
+quick()  { run "$1" --quick; }
+silent() { [ "$code" = 0 ] && [ ! -s "$log" ]; }
+# reports <what is wrong> <fix pattern>: exit 1 and one line that holds both.
+reports() { [ "$code" = 1 ] && [ "$(wc -l <"$log" | tr -d ' ')" = 1 ] && grep -q '^doctor: ' "$log" &&
+  grep -Fq -- "$1" "$log" && grep -Eq -- "\(fix: $2" "$log"; }
+netcalls() { cat "$root/net.log" 2>/dev/null | wc -l | tr -d ' '; }
+
+# quick_fixture <name>: every CLI set up, with the identity applied for each.
+quick_fixture() {
+  ident_fixture "$1"
+  mkdir -p "$h/.gemini/config"
+  HOME="$h" CODEX_HOME="$cx" bash "$repo/scripts/apply-agy-guard.sh" >>"$h.setup" 2>&1 || echo "fixture $1: agy guard failed"
+  printf 'agy_ssh_key=~/.ssh/agy_key\n' >>"$identity"
+  put "$h/.ssh/agy_key" "FAKE PRIVATE KEY agy"; chmod 600 "$h/.ssh/agy_key"
+  put "$h/.ssh/agy_key.pub" "ssh-ed25519 AAAAFAKE_agy bot-agent"
+  ident_apply
+  HOME="$h" CODEX_HOME="$cx" JARVIS_AGENT_IDENTITY_FILE="$identity" STUB_DIR="$stubdir" PATH="$runpath" \
+    bash "$repo/scripts/apply-agent-identity.sh" --agy >>"$h.setup" 2>&1 </dev/null || { echo "fixture: applying the agy identity failed"; tail -5 "$h.setup"; }
+  runpath=""   # --quick runs with the stubs that log every call
+}
+save() { cp -p "$1" "$1.saved"; }
+restore() { mv "$1.saved" "$1"; }
+edit_json() { jq "$2" "$1" >"$1.new" && cat "$1.new" >"$1" && rm "$1.new"; }
+
+quick_fixture q
+before_net=$(netcalls); before_state=$(state "$h"); before_repo=$(repo_state)
+quick q
+expect "quick, healthy with every identity applied: exit 0 and no output at all" silent
+expect "quick: no ssh, gh or curl call" test "$(netcalls)" = "$before_net"
+expect "quick: changes no file under HOME or in the checkout" bash -c '[ "$1" = "$2" ] && [ "$3" = "$4" ]' _ \
+  "$before_state" "$(state "$h")" "$before_repo" "$(repo_state)"
+run q
+expect "full run on the same machine reaches the network, so the quick run's silence about it means something" \
+  test "$(netcalls)" -gt "$before_net"
+before_net=$(netcalls)
+
+f="$h/.claude/hooks/claude-guard.py"; save "$f"; printf '# drift\n' >>"$f"; quick q
+expect "quick: a stale Claude hook copy, with its fix" reports "the installed Claude Code guard" "bash .*/scripts/apply-claude-guard.sh\)"
+restore "$f"
+f="$h/.claude/settings.json"; save "$f"; edit_json "$f" 'del(.hooks.PreToolUse)'; quick q
+expect "quick: a guard entry gone from the Claude settings, with its fix" reports "the installed Claude Code guard" "bash .*/scripts/apply-claude-guard.sh\)"
+restore "$f"
+f="$cx/hooks/jarvis-guard.py"; save "$f"; printf '# drift\n' >>"$f"; quick q
+expect "quick: a stale Codex guard, with its fix" reports "the Codex guard is out of date" "bash .*/scripts/apply-codex-guard.sh"
+restore "$f"
+f="$cx/config.toml"; save "$f"; awk '/^trusted_hash = /{next} {print}' "$f.saved" >"$f"; quick q
+expect "quick: Codex does not trust the guard, the fix is /hooks" reports "Codex does not run it" "open /hooks in Codex and trust"
+restore "$f"
+save "$f"; printf '\n[features]\nhooks = false\n' >>"$f"; quick q
+expect "quick: Codex has hooks turned off" reports "Codex does not run it" "open /hooks in Codex"
+restore "$f"
+f="$h/.gemini/config/hooks/jarvis-guard.py"; save "$f"; printf '# drift\n' >>"$f"; quick q
+expect "quick: a stale agy guard, with its fix" reports "the installed agy guard" "bash .*/scripts/apply-agy-guard.sh\)"
+restore "$f"
+f="$h/.claude/settings.json"; save "$f"; edit_json "$f" 'del(.env.GH_CONFIG_DIR)'; quick q
+expect "quick: the Claude identity record and settings differ, with its fix" reports "the Claude Code agent identity" "bash .*/apply-agent-identity.sh\)"
+restore "$f"
+f="$cx/agent-identity.gitconfig"; save "$f"; printf '# drift\n' >>"$f"; quick q
+expect "quick: the Codex identity files differ from the record, with its fix" reports "the Codex agent identity" "bash .*/apply-agent-identity.sh --check --codex "
+restore "$f"
+f="$h/.gemini/config/bin/agy"; save "$f"; printf '# drift\n' >>"$f"; quick q
+expect "quick: the agy wrapper differs from its record, with its fix" reports "the agy agent identity" "bash .*/apply-agent-identity.sh --check --agy "
+restore "$f"
+f="$h/.claude/settings.json"; save "$f"; edit_json "$f" '.env.JARVIS_REQUIRE_AGENT_IDENTITY = "1"'; quick q
+expect "quick: the switch on for Claude Code and off for Codex" reports "agent identity or its switch" "bash .*/apply-agent-identity.sh --check "
+restore "$f"
+f="$h/.claude/agent-identity.require.json"; printf '{"env":{"JARVIS_REQUIRE_AGENT_IDENTITY":"1"}}\n' >"$f"; quick q
+expect "quick: a switch record that no setting backs" reports "the Claude Code agent identity or its switch" "bash .*/apply-agent-identity.sh --check "
+rm "$f"
+quick q
+expect "quick: silent again once each change is undone" silent
+
+save "$cx/hooks/jarvis-guard.py"; printf '# drift\n' >>"$cx/hooks/jarvis-guard.py"
+save "$h/.gemini/config/hooks/jarvis-guard.py"; printf '# drift\n' >>"$h/.gemini/config/hooks/jarvis-guard.py"
+before_state=$(state "$h"); before_repo=$(repo_state)
+quick q
+expect "quick: two problems are one line that names both, each with its fix" bash -c "
+  [ '$code' = 1 ] && [ \$(wc -l <'$log') -eq 1 ] && grep -q '2 problem' '$log' &&
+  grep -q 'apply-codex-guard.sh' '$log' && grep -q 'apply-agy-guard.sh' '$log'"
+expect "quick, with problems: changes no file under HOME or in the checkout" bash -c '[ "$1" = "$2" ] && [ "$3" = "$4" ]' _ \
+  "$before_state" "$(state "$h")" "$before_repo" "$(repo_state)"
+expect "quick: none of these runs made an ssh, gh or curl call" test "$(netcalls)" = "$before_net"
+
+# The hook on the same machine: the line as JSON for the person and the agent.
+hook_run() { # <home> [<env assignment>]: sets $code and $log
+  log="$1.hook"
+  printf '{"hook_event_name":"SessionStart","source":"startup"}' |
+    env ${2:+"$2"} HOME="$1" CODEX_HOME="$1/.codex" JARVIS_AGENT_IDENTITY_FILE="$1/idcfg/agent-identity" python3 -I "$hook" >"$log" 2>&1
+  code=$?
+}
+said() { [ "$code" = 0 ] && jq -e --arg w "$1" '(.systemMessage | contains($w)) and
+  .hookSpecificOutput.hookEventName == "SessionStart" and .hookSpecificOutput.additionalContext == .systemMessage and
+  (.systemMessage | contains("\n") | not)' "$log" >/dev/null; }
+hook_run "$h"
+expect "hook: problems reach the session as one line, exit 0" said "2 problem"
+restore "$cx/hooks/jarvis-guard.py"; restore "$h/.gemini/config/hooks/jarvis-guard.py"
+hook_run "$h"
+expect "hook: a healthy machine gets no output" silent
+
+fixture q-error; printf 'this is not json\n' >"$h/.claude/settings.json"; quick q-error
+expect "quick: a check that cannot run is one line with exit 2, not silence" bash -c "
+  [ '$code' = 2 ] && [ \$(wc -l <'$log') -eq 1 ] && grep -q '^doctor:.*Could not check: claude-guard' '$log'"
+h="$root/q-empty"; cx="$h/.codex"; mkdir -p "$h"; quick q-empty
+expect "quick: Jarvis not installed: silent" silent
+fixture q-nocodex nocodex; quick q-nocodex
+expect "quick: Codex and agy not installed: silent" silent
+ident_fixture q-never; runpath=""; quick q-never
+expect "quick: an identity configured but never applied is not installed: silent" silent
+rm "$h/.claude/hooks/jarvis-doctor.py"; quick q-never
+expect "quick: the doctor hook copy missing is a Claude guard problem" reports "the installed Claude Code guard" "bash .*/scripts/apply-claude-guard.sh\)"
+clear_ident
+fixture q-switch
+jq '.env.JARVIS_REQUIRE_AGENT_IDENTITY = "1"' "$h/.claude/settings.json" >"$h/s.new" && cat "$h/s.new" >"$h/.claude/settings.json"
+quick q-switch
+expect "quick: the switch on with no identity is a problem" reports "the Claude Code agent identity or its switch" "bash .*/apply-agent-identity.sh --check "
+fixture q-cswitch
+HOME="$h" CODEX_HOME="$cx" bash "$repo/scripts/apply-codex-guard.sh" --require-identity >>"$h.setup" 2>&1
+: >"$cx/config.toml"; trust "$cx"   # the argument changed the hook's hash, as /hooks would record it
+quick q-cswitch
+expect "quick: the Codex switch on with no identity is a problem" reports "the Codex agent identity or its switch" "bash .*/apply-agent-identity.sh --check --codex "
+fixture q-notoml; runpath=$nopy; quick q-notoml; runpath=""
+expect "quick: trust that cannot be read is not reported as a problem" silent
+log="$root/offline.log"
+HOME="$h" bash "$repo/scripts/apply-agent-identity.sh" --offline >"$log" 2>&1 </dev/null; code=$?
+expect "apply-agent-identity: --offline without --check is a usage error" test "$code" = 2
+
+# --- the SessionStart hook never blocks or goes silent on a failure ----------
+# A stand-in checkout whose doctor.sh is the given body.
+standin() { h="$root/$1"; mkdir -p "$h/.Jarvis/scripts"; printf '%s\n' "$2" >"$h/.Jarvis/scripts/doctor.sh"; }
+h="$root/h-nocheckout"; mkdir -p "$h"; hook_run "$h"
+expect "hook: no checkout: one line, exit 0" said "is missing, so the agent setup was not checked"
+standin h-crash 'echo "boom" >&2; exit 7'; hook_run "$h"
+expect "hook: the check fails: one line with the exit status and the reason, exit 0" said "failed (exit 7: boom)"
+standin h-silent 'exit 1'; hook_run "$h"
+expect "hook: a failure that printed nothing is still said" said "failed (exit 1)"
+standin h-slow 'sleep 60 & sleep 60'
+started=$SECONDS; hook_run "$h"; took=$((SECONDS - started))
+expect "hook: a check over the time limit is stopped and said, exit 0" said "did not finish in 5 s"
+expect "hook: the time limit holds (under 9 s, inside the entry's 10 s)" test "$took" -lt 9
+standin h-ctl 'printf "doctor: a\033[31m b\n"; exit 1'; hook_run "$h"
+expect "hook: control characters are removed from the line" bash -c "
+  jq -e '.systemMessage == \"doctor: a[31m b\"' '$log' >/dev/null"
+
+# The settings command around the hook: its copy missing, or broken.
+cmd=$(jq -r '.hooks.SessionStart[] | .hooks[] | select(.command | contains("jarvis-doctor.py")) | .command' "$repo/.agents/claude-guard/guard.json")
+entry_run() { log="$1.entry"; env HOME="$1" sh -c "$cmd" </dev/null >"$log" 2>/dev/null; code=$?; }
+h="$root/h-nohook"; mkdir -p "$h/.claude/hooks"; entry_run "$h"
+expect "entry: hook copy missing: one line, exit 0" bash -c "[ '$code' = 0 ] && grep -q '^doctor: .*jarvis-doctor.py is missing' '$log'"
+printf 'this is not python (\n' >"$h/.claude/hooks/jarvis-doctor.py"; entry_run "$h"
+expect "entry: hook copy crashes: one line, exit 0" bash -c "[ '$code' = 0 ] && grep -q '^doctor: the quick check crashed' '$log'"
 
 echo
 if [ "$fails" -gt 0 ]; then echo "$fails of $total failed"; exit 1; fi

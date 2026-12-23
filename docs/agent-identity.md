@@ -77,6 +77,9 @@ bash ~/.Jarvis/scripts/apply-agent-identity.sh --unapply  # remove exactly what 
 bash ~/.Jarvis/tests/agent-identity.sh
 ```
 
+`--check --offline` runs only the checks that read this machine: no SSH, `gh`, repository or
+git-behaviour check. `doctor.sh --quick` uses it at the start of a session.
+
 ## What a run writes
 
 `--setup` is interactive. After asking, it creates the config file from values
