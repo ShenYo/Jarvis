@@ -26,7 +26,6 @@ import argparse
 import io
 import json
 import os
-import re
 import signal
 import subprocess
 import sys
@@ -49,12 +48,8 @@ OUTCOMES = {
 CWDS = ("feature", "subdir", "main", "scratch")
 # The release the table's Friday column records.
 FRIDAY_RELEASE = "v1.9.0"
-# What the Jarvis hook says when it refuses or asks because it could not read
-# something, not because a rule matched.
-NOT_READ = (
-    r"the request body \(.*?\) could not be read, so it was not checked",
-    r"the request body is not JSON, so [^;]* cannot be ruled out",
-)
+# What the Jarvis hook says when it refuses because it could not read something, not because a rule
+# matched.
 NOT_JUDGED = (
     "The guard cannot be sure what zsh will run here",  # every refusal is a doubt
     "the guard did not finish in time",
@@ -187,17 +182,12 @@ def payload_of(command, cwd):
 
 
 def only_unread(reason):
-    """True when no rule stands behind a refusal or a question: a case that
-    expects it would still pass with the rule it names taken out."""
-    if any(text in reason for text in NOT_JUDGED):
-        return True
-    said = reason.split(". This is a human-review checkpoint")[0]
-    said = said.partition(" guard: ")[2]
-    for pattern in NOT_READ:
-        said, found = re.subn(pattern, "", said)
-        if found and not said.strip("; "):
-            return True
-    return False
+    """True when no rule stands behind a refusal: a case that expects it would
+    still pass with the rule it names taken out."""
+    # The auto-merge form is a rule of its own, though its refusal closes like an unread command's.
+    if "gh pr merge --auto/--disable-auto is refused" in reason:
+        return False
+    return any(text in reason for text in NOT_JUDGED)
 
 
 def ask_jarvis(hook, mode, case, command, cwd, env):

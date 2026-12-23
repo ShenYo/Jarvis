@@ -276,7 +276,7 @@ probe ask "cd $onmain && cd $feat && cd - && git push"
 probe ask "(cd $feat); git push" "$onmain"
 probe ask "pushd $onmain && git push"
 probe ask 'gh api graphql --input q.json' "$root/sandbox"
-probe ask 'gh api graphql --input missing.json' "$root/sandbox"
+probe deny 'gh api graphql --input missing.json' "$root/sandbox"
 probe ask 'gh api -X PATCH repos/o/r/git/refs/heads/main -f sha=abc'
 
 echo "== human-review checkpoints"
@@ -289,7 +289,8 @@ probe ask 'gh api -X PUT repos/o/r/pulls/12/merge'
 probe ask 'gh api repos/o/r/pulls/12/reviews -f event=APPROVE'
 probe ask 'gh api graphql -f query="mutation { mergePullRequest(input: {pullRequestId: \"x\"}) { clientMutationId } }"'
 probe ask 'gh api -X PATCH repos/o/r -f visibility=public'
-probe ask 'gh api -X PUT repos/o/r/branches/main/protection --input p.json'
+probe deny 'gh api -X PUT repos/o/r/branches/main/protection --input p.json'
+probe ask 'gh api -X PUT repos/o/r/branches/main/protection -F enforce_admins=true'
 probe ask 'gh repo edit --visibility public'
 probe ask 'gh pr comment 12 --body "/merge"'
 probe ask 'git push origin main'
@@ -1181,16 +1182,16 @@ EOF
 )
 assert "a flood of ! arguments is not copied once for each of them" [ "$kept" = 1 ]
 echo "-- refused: the repository is not named, or is named two ways, or the environment redirects gh"
-gh_stub probe ask 'gh pr merge 12 --auto'
+gh_stub probe deny 'gh pr merge 12 --auto'
 reason_is "no -R: the reason asks for an explicit repository" "*--auto needs an explicit -R owner/repo*docs/git-guideline/safety-boundary.md*" 'gh pr merge 12 --auto'
-gh_stub probe ask "gh pr merge 12 --auto --squash"
-gh_stub probe ask "gh pr merge https://github.com/url/repo/pull/12 --auto -R other/repo"
+gh_stub probe deny "gh pr merge 12 --auto --squash"
+gh_stub probe deny "gh pr merge https://github.com/url/repo/pull/12 --auto -R other/repo"
 GH_REPO=other/repo gh_stub probe ask "gh pr merge 12 --auto -R $R"
 GH_HOST=ghe.example gh_stub probe ask "gh pr merge 12 --auto -R $R"
 echo "-- refused: anything around the command, or any other form, without asking GitHub"
 : >"$stub/log"
 more() { # the command, and the glob its reason must match
-  gh_stub probe ask "$1"
+  gh_stub probe deny "$1"
   reason_is "the reason names what disqualified: $1" "$2" "$1"
 }
 more "GIT_DIR=/other/.git gh pr merge 12 --auto -R $R" '*starts with an assignment (GIT_DIR=*docs/git-guideline/safety-boundary.md*'
@@ -1201,11 +1202,11 @@ more "gh pr merge 12 --auto -R $R || true" '*not the only command*'
 more "gh pr merge 12 --auto -R $R;true" '*not the only command*`;`*'
 more "gh pr merge 12 --auto -R $R&&true" '*not the only command*`&`*'
 more "gh pr merge 12 --auto -R $R|cat" '*not the only command*`|`*'
-gh_stub probe ask 'gh pr merge 12 --auto -R example/sh$x'
-gh_stub probe ask 'gh pr merge 12 --auto -R example/shared$HOME'
-gh_stub probe ask "gh pr merge 12 --auto -R example/*"
-gh_stub probe ask "gh pr merge 12 --auto -R ~/x"
-gh_stub probe ask "gh pr merge 12 --auto -R example/sh{a,b}red"
+gh_stub probe deny 'gh pr merge 12 --auto -R example/sh$x'
+gh_stub probe deny 'gh pr merge 12 --auto -R example/shared$HOME'
+gh_stub probe deny "gh pr merge 12 --auto -R example/*"
+gh_stub probe deny "gh pr merge 12 --auto -R ~/x"
+gh_stub probe deny "gh pr merge 12 --auto -R example/sh{a,b}red"
 more "gh pr merge 12 --auto -R $R | cat" '*not the only command*`|`*'
 more "echo -R other/x | xargs gh pr merge 12 --auto" '*needs an explicit -R*'
 more "echo --delete-branch | xargs gh pr merge 12 --auto -R $R" '*not the only command*'
@@ -1280,9 +1281,9 @@ printf 'base=release' >"$root/sandbox/b-form.txt"
 gh_stub probe ask 'gh api -X PATCH repos/o/r/pulls/12 --input b-esc.json' "$root/sandbox"
 reason_is "an escaped base key is a retarget" "$base_pat" 'gh api -X PATCH repos/o/r/pulls/12 --input b-esc.json' "$root/sandbox"
 gh_stub probe ask 'gh api -X PATCH repos/o/r/pulls/12 --input b-esc2.json' "$root/sandbox"
-gh_stub probe ask 'gh api -X PATCH repos/o/r/pulls/12 --input b-broken.json' "$root/sandbox"
+gh_stub probe deny 'gh api -X PATCH repos/o/r/pulls/12 --input b-broken.json' "$root/sandbox"
 reason_is "a body that is not JSON is a retarget" "*not JSON*cannot be ruled out*" 'gh api -X PATCH repos/o/r/pulls/12 --input b-broken.json' "$root/sandbox"
-gh_stub probe ask 'gh api -X PATCH repos/o/r/pulls/12 --input b-form.txt' "$root/sandbox"
+gh_stub probe deny 'gh api -X PATCH repos/o/r/pulls/12 --input b-form.txt' "$root/sandbox"
 gh_stub probe ask 'gh api -X PATCH repos/o/r/pulls/12 --input=b-esc.json' "$root/sandbox"
 gh_stub probe allow 'gh api -X PATCH repos/o/r/pulls/12 --input b-title.json' "$root/sandbox"
 gh_stub probe allow 'gh api -X GET repos/o/r/pulls/12 --input b-broken.json' "$root/sandbox"
@@ -1318,12 +1319,14 @@ gh_stub probe deny 'gh api graphql -fquery="mutation { deleteRef(input: {refId: 
 for c in 'gh api -X PATCH repos/o/r/pulls/12 --input b-esc.json' 'gh api -X PATCH repos/o/r/pulls/12 --input=b-esc.json' \
          'gh api graphql --input q-merge-esc.json' 'gh api graphql --input=q-merge-esc.json' 'gh api graphql --input q-base-esc.json' \
          'gh api -X PATCH repos/o/r/pulls/12 --input st-esc.json' 'gh api repos/o/r/pulls/12/reviews --input ev-esc.json' \
-         'gh api graphql --input not.json' 'gh api -X PATCH repos/o/r/pulls/12 --input not.json' 'gh api -X PUT repos/o/r/pulls/12/merge --input not.json' \
-         'gh api -X PATCH repos/o/r/issues/12 --input not.json' \
          "echo '{\"b\\u0061se\": \"release\"}' | gh api -X PATCH repos/o/r/pulls/12 --input -" \
          "echo '{\"query\": \"mutation { \\u006dergePullRequest(input: {pullRequestId: 1}) { clientMutationId } }\"}' | gh api graphql --input -" \
-         'cat q.json | gh api graphql --input -' 'curl -s https://example.invalid/b | gh api -X PATCH repos/o/r/pulls/12 --input -'; do
+         'cat q.json | gh api graphql --input -'; do
   gh_stub probe ask "$c" "$root/sandbox"
+done
+for c in 'gh api graphql --input not.json' 'gh api -X PATCH repos/o/r/pulls/12 --input not.json' 'gh api -X PUT repos/o/r/pulls/12/merge --input not.json' \
+         'gh api -X PATCH repos/o/r/issues/12 --input not.json' 'curl -s https://example.invalid/b | gh api -X PATCH repos/o/r/pulls/12 --input -'; do
+  gh_stub probe deny "$c" "$root/sandbox"
 done
 reason_is "an escaped base key in a body: the reason names the risk" "$base_pat" 'gh api -X PATCH repos/o/r/pulls/12 --input b-esc.json' "$root/sandbox"
 reason_is "a body that is not JSON: the reason says it cannot be read" "*not JSON*cannot be ruled out*" 'gh api graphql --input not.json' "$root/sandbox"
@@ -1373,7 +1376,67 @@ r=$(reason_of 'gh api -X PATCH repos/o/r/pulls/12 --input not.json' "$root/sandb
 if [[ "$r" == *"not JSON"* && "$r" != *"could not be read"* ]]; then echo "ok   a readable body that is not JSON: only the not-JSON clause"; else echo "FAIL a readable body that is not JSON: only the not-JSON clause: $r"; fails=$((fails + 1)); fi
 echo "-- every armed pull request in a compound is refused with it"
 reset_stub
-gh_stub probe ask "gh pr merge 12 --auto -R $R && gh pr merge 13 --auto -R $R"
+gh_stub probe deny "gh pr merge 12 --auto -R $R && gh pr merge 13 --auto -R $R"
+
+echo "== what the guard cannot read is refused with the rewrite, and only a decision is asked (#242)"
+reset_stub
+# $root/detached: a repository with a shared remote and no branch checked out.
+git_init "$root/detached"; git -C "$root/detached" remote add origin "$shared"
+git -C "$root/detached" switch -q --detach
+echo "-- pushes Git gave no answer about"
+for c in 'git -C "$d" push origin feat/x' 'cd "$d" && git push' 'git -C /nonexistent/wt push -u origin feat/x' \
+         'git worktree add ../w -b w && git -C ../w push -u origin w' 'git push -u origin "$b"' \
+         'git push origin $(git branch --show-current)' 'git push origin refs/heads/$b' \
+         'git -C "$d" push origin refs/heads/feat/x'; do
+  probe deny "$c"
+  reason_is "the rewrite is named, and nothing is called prohibited: $c" \
+    "*Write the path and the branch out*push in a call of its own*cannot be sure what zsh will run*" "$c"
+done
+probe deny 'git push origin feat/x' "$root/nonexistent"
+echo "-- where Git did answer, nothing changes"
+probe allow 'git push -u origin feat/x'
+probe ask 'git push' "$onmain"
+probe ask 'git push' "$root/detached"
+probe ask 'git push origin v1.0.0' "$onmain"
+probe allow 'git -C "$d" push --dry-run origin "$b"'
+echo "-- a push with a reason of its own never passes, whatever else is unreadable"
+probe ask 'git push origin main'
+probe ask 'git push --tags'
+probe ask 'git push --all'
+for c in 'git -C "$d" push origin main' 'git push origin main "$b"' 'git -C "$d" push --tags' 'git -C "$d" push --all'; do
+  probe deny "$c"
+done
+echo "-- an auto-merge in the wrong form: the exact command, and where a text belongs"
+c="cd /tmp && gh pr merge 12 --auto --squash -R $R"
+gh_stub probe deny "$c"
+reason_is "the exact command and the file for a text" \
+  "*Send exactly \`gh pr merge 12 --auto --squash -R $R\` as the whole command*belongs in a file*" "$c"
+reason_is "a disable in a compound names its own command" \
+  "*Send exactly \`gh pr merge 12 --disable-auto\` as the whole command*" 'cd /tmp && gh pr merge 12 --disable-auto'
+reason_is "a form that cannot be completed gets the template" \
+  "*Send exactly \`gh pr merge <n> --auto -R owner/repo\` as the whole command*" 'gh pr merge 12 --auto --admin'
+c="python3 -c 'import subprocess; subprocess.run(\"gh pr merge 12 --auto -R $R\", shell=True)'"
+gh_stub probe deny "$c"
+reason_is "a text inside a script" "*belongs in a file*" "$c"
+gh_stub probe deny "gh -R $R pr merge 12 --auto"
+echo "-- a merge without --auto is asked, a text in a script included"
+gh_stub probe ask 'python3 -c "import subprocess; subprocess.run(\"gh pr merge 12 --squash\", shell=True)"'
+gh_stub probe ask 'cd /tmp && gh pr merge 12 --squash'
+echo "-- an unreadable or non-JSON request body"
+printf 'not json' >"$root/sandbox/not.json"
+for c in 'gh api -X PATCH repos/o/r/pulls/12 --input "$f"' 'gh api graphql --input missing.json' \
+         'gh api -X PATCH repos/o/r/pulls/12 --input not.json' 'gh api repos/o/r/issues -F body=@missing.md'; do
+  gh_stub probe deny "$c" "$root/sandbox"
+  reason_is "a file with a literal path is asked for: $c" "*with a literal path, which exists before the call*" "$c" "$root/sandbox"
+done
+echo "-- a refused part and an asked part: the refusal wins"
+gh_stub probe deny 'gh pr merge 12 --squash && git push origin "$b"'
+gh_stub probe deny 'git push origin main && gh api graphql --input missing.json'
+echo "-- with no agent identity, an unread command is still not called prohibited"
+export JARVIS_REQUIRE_AGENT_IDENTITY=1
+r=$(reason_of 'git -C "$d" push origin feat/x'); total=$((total + 1))
+if [[ "$r" == *"cannot be sure"* && "$r" != *"prohibited"* ]]; then echo "ok   unread with no identity: not called prohibited"; else echo "FAIL unread with no identity: not called prohibited: $r"; fails=$((fails + 1)); fi
+unset JARVIS_REQUIRE_AGENT_IDENTITY
 reset_stub
 
 echo "-- the login gh runs with: the agent's own, and nobody's token"
@@ -1940,8 +2003,8 @@ probe allow 'n=${n:-0}; echo $(( n + 1 ))'
 probe allow 'time ls ${HOME:-/tmp}'
 probe allow 'echo "$$${x:-a}"'
 probe allow 'echo "\$${x:-a}"'
-probe ask 'cd "${TMPDIR:-/tmp}" && git push' "$onmain"
-probe ask 'cd "${x:-/}" && cd .. && git push' "$feat"
+probe deny 'cd "${TMPDIR:-/tmp}" && git push' "$onmain"
+probe deny 'cd "${x:-/}" && cd .. && git push' "$feat"
 # The scratchpad root is fixed in the guard, so the suite loads the guard as a
 # module and points SCRATCH_ROOT_FMT at directories of its own.
 sp="$root/scratch"; mkdir -p "$sp"

@@ -78,9 +78,9 @@ PROHIBITED = (
     "themselves."
 )
 UNREADABLE = (
-    "The guard cannot be sure what zsh will run here, so it refuses the "
-    "command; the operation itself may be fine. Rewrite it in plainer syntax, "
-    "or ask the user to run it."
+    "The guard cannot be sure what zsh will run here, or cannot check the "
+    "command as written, so it refuses it; the operation itself may be fine. "
+    "Rewrite it in plainer syntax, or as said above, or ask the user to run it."
 )
 CHECKPOINT = "This is a human-review checkpoint: a person decides it."
 RECOVERABLE = (
@@ -403,8 +403,9 @@ class Result:
             self.deny.append(why)
 
     def unsure(self, why):
-        """Deny because the guard cannot be sure what zsh will run, not
-        because the operation is prohibited."""
+        """Deny because the guard cannot be sure what zsh will run, or cannot
+        check the command as written, not because the operation is
+        prohibited. The caller can rewrite it, so nothing is asked."""
         self.no(why)
         if why not in self.unreadable:
             self.unreadable.append(why)
@@ -2187,6 +2188,11 @@ def push_rule(o, directory, res):
     if sandbox_remote(directory, remote):
         return  # the checkpoint guards a shared remote, not a scratch repo
     res.github_write("git push")
+    unread = push_unreadable(directory, refspecs)
+    if unread:  # the checks below still run: a push with a reason of its own keeps it
+        res.unsure("the guard cannot look up this git push: %s. Write the path and the branch "
+                   "out, and when the worktree or branch is made in the same call, push in a "
+                   "call of its own" % unread)
     # A release tag is a checkpoint: consumers pin to it and no agent may
     # delete one, so pushing it waits for the person to say yes.
     tag_push(o, refspecs, directory, res)
@@ -2208,6 +2214,16 @@ def push_rule(o, directory, res):
         if dest in defaults or dest in ("HEAD", "") or "*" in dest:
             res.check("git push to %s may update the default branch, which bypasses "
                       "the pull request" % (dest or "every matching branch"))
+
+
+def push_unreadable(directory, refspecs):
+    """Why Git cannot answer about this push, or None."""
+    if any("$" in spec or "`" in spec or "__SUBST__" in spec for spec in refspecs):
+        return "a branch or refspec comes from a variable or a substitution"
+    if run_git(directory, "rev-parse", "--git-dir") is None:
+        return ("Git gave no answer for the directory it runs in, which is unknown, comes from a "
+                "variable, cannot be read or does not exist yet")
+    return None
 
 
 def tag_push(o, refspecs, directory, res):
@@ -2512,13 +2528,13 @@ def analyze_gh(args, ctx, res, stdin=()):
         delete_branch = "d" in o.short or has_long(o, "--delete-branch", 5)
         if action == "merge":
             rest = args[2:]
-            if args[:2] != ["pr", "merge"] or not any(a in ("--auto", "--disable-auto") for a in rest):
+            if not any(a in ("--auto", "--disable-auto") for a in rest):
                 res.check("gh pr merge merges a pull request")
             else:
                 form, why = auto_merge_form(rest)
                 why = why or not_simple(res.command)
                 if why:
-                    res.check(auto_merge_refusal(why))
+                    res.unsure(auto_merge_rewrite(why, form, rest))
                 elif form["mode"] == "auto":
                     res.auto_merges.append(form)   # verified once the identity is judged
                 # --disable-auto reduces what merges, so it is the agent's call
@@ -2553,6 +2569,10 @@ def gh_short_value(args, flag):
         if a == flag and k + 1 < len(args):
             return args[k + 1]
     return ""
+
+
+BODY_REWRITE = ("pass it as a file of JSON (or of the field's text) with a literal path, which exists before "
+                "the call")
 
 
 def analyze_gh_api(args, o, res, ctx, stdin=()):
@@ -2630,10 +2650,11 @@ def analyze_gh_api(args, o, res, ctx, stdin=()):
         res.no("a GitHub API DELETE request")
         return
     if unread and (endpoint == "graphql" or method != "GET"):
-        res.check("the request body (%s) could not be read, so it was not checked"
-                  % ", ".join(unread))
+        res.unsure("the request body (%s) could not be read, so it was not checked: %s"
+                   % (", ".join(unread), BODY_REWRITE))
     if not_json and (endpoint == "graphql" or method != "GET") and re.search(r"^graphql$|(pulls|issues)/\d+(/|$)", endpoint):
-        res.check("the request body is not JSON, so a merge, a close or a change of base in it cannot be ruled out")
+        res.unsure("the request body is not JSON, so a merge, a close or a change of base in it cannot be "
+                   "ruled out: " + BODY_REWRITE)
     if endpoint == "graphql":
         if GRAPHQL_DENY.search(body):
             res.no("the GraphQL mutation deletes a ref, repository or protection rule")
@@ -2778,13 +2799,28 @@ def auto_merge_form(rest):
         return None, "%s is not a pull request number or a github.com pull request URL" % target
     if mode == "auto" and repo is None:
         return None, "--auto needs an explicit -R owner/repo or a pull request URL"
-    return {"mode": mode, "number": number, "repo": repo}, None
+    return {"mode": mode, "number": number, "repo": repo, "strategy": strategy}, None
 
 
 def auto_merge_refusal(why):
     return ("gh pr merge --auto/--disable-auto is refused: %s. Merging is the owner's call; the agent may arm "
             "auto-merge only as the single command `gh pr merge <n> --auto -R owner/repo` where GitHub "
             "requires the owner's approval, and the rules for that are in %s" % (why, AUTO_MERGE_DOC))
+
+
+def auto_merge_rewrite(why, form, rest):
+    """The refusal of an auto-merge whose form is what is wrong, with the command to send instead."""
+    if form:
+        words = ["gh pr merge", form["number"], "--auto" if form["mode"] == "auto" else "--disable-auto"]
+        words += [form["strategy"]] if form["strategy"] else []
+        words += ["-R", form["repo"]] if form["repo"] else []
+        command = " ".join(words)
+    elif "--auto" in rest:
+        command = "gh pr merge <n> --auto -R owner/repo"
+    else:
+        command = "gh pr merge <n> --disable-auto"
+    return ("%s. Send exactly `%s` as the whole command. A script that only holds that text belongs in "
+            "a file, written with the file tool" % (auto_merge_refusal(why), command))
 
 
 def applied_identity():
@@ -3188,6 +3224,11 @@ def emit(decision, reason):
     sys.stdout.flush()
 
 
+def denial_tail(res):
+    """"Prohibited" is not said of a command that was only not read."""
+    return UNREADABLE if all(w in res.unreadable for w in res.deny) else PROHIBITED
+
+
 def run():
     try:
         data = json.load(sys.stdin)
@@ -3232,14 +3273,13 @@ def run():
         reasons = list(res.deny)
         reasons.append("%s writes to GitHub" % ", ".join(res.writes))
         reasons += res.hijack
-        advice = (PROHIBITED + " " if res.deny else "") + (no_identity() + " " if res.unset else "")
+        advice = (denial_tail(res) + " " if res.deny else "") + (no_identity() + " " if res.unset else "")
         suffix = HIJACK_SUFFIX if res.hijack else ""
         if res.hijack and res.setup_broken and switch_on():
             suffix += " " + switch_note()
         emit("deny", (GUARD + ": " + "; ".join(reasons) + ". " + advice + suffix).rstrip())
     elif res.deny:
-        tail = UNREADABLE if all(w in res.unreadable for w in res.deny) else PROHIBITED
-        emit("deny", GUARD + ": " + "; ".join(res.deny) + ". " + tail)
+        emit("deny", GUARD + ": " + "; ".join(res.deny) + ". " + denial_tail(res))
     elif res.ask and (CODEX or AGY):
         cp = CODEX_CHECKPOINT if CODEX else AGY_CHECKPOINT
         emit("deny", GUARD + ": " + "; ".join(res.ask) + ". " + cp)
