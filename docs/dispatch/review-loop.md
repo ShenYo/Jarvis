@@ -520,7 +520,9 @@ Run this single linear flow in order:
    line. macOS runners run short at times. Without asking, record `PREV` for that
    job, re-run it (`gh run rerun <run-id> --failed -R <owner/repo>`), and wait
    again with `CHECK` set to its name and `end` left as it was. If no runner has
-   taken it by then, it counts as failed.
+   taken it by then, or it is still queued, it counts as failed, unless the check
+   is not required and the repo's docs let you go on without it: then follow them,
+   and list it under "Not verified".
 
 2. **List review threads again (still a draft):**
 
