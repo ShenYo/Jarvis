@@ -47,8 +47,8 @@ agent_vars="JARVIS_AGENT_IDENTITY CLAUDECODE AI_AGENT CODEX_THREAD_ID CODEX_SAND
 
 # A person may delete a remote ref: they type its name on the terminal. An
 # agent may not, and neither may a push with no terminal to ask on. This stops
-# mistakes, not an agent that hides its variables and fakes a terminal; the
-# guard on agent commands and the written rule cover that.
+# mistakes. An agent that hides its variables and fakes a terminal, or types
+# into a person's terminal, gets past it: only the written rule forbids that.
 confirm_deletion() { # <ref as shown> <remote sha>
   local ref=$1 sha=$2 var answer=""
   for var in $agent_vars; do
@@ -123,7 +123,8 @@ while read -r local_ref local_sha remote_ref remote_sha; do
   short_remote=${remote_ref#refs/heads/}
 
   # 1. Deleting a remote ref. The refspec spelling does not matter: a deletion
-  #    always arrives with an all-zero local sha.
+  #    arrives with an all-zero local sha. Not covered: Git does not tell this
+  #    hook which refs `git push --mirror` deletes.
   #    The default branch is never deleted from here.
   if [ "$local_sha" = "$zero" ]; then
     [ "$short_remote" != "$default_ref" ] \

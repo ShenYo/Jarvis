@@ -46,7 +46,8 @@ expect() { # want (refused|accepted), name, then the command
   local want=$1 name=$2 got; shift 2
   total=$((total + 1))
   [ ! -f "$root/last.log" ] || mv "$root/last.log" "$root/previous.log"
-  if "$@" >"$root/last.log" 2>&1; then got=accepted; else got=refused; fi
+  "$@" >"$root/last.log" 2>&1
+  case $? in 0) got=accepted ;; 124) got="a timeout" ;; *) got=refused ;; esac
   if [ "$got" = "$want" ]; then
     echo "ok   $want: $name"
   else
@@ -92,22 +93,28 @@ expect refused "a staged AWS access key" g commit -q -m "chore: add config"
 g reset -q -- config.txt
 
 # Run a command as a person would, on a terminal and with no agent variable set,
-# or with no terminal at all. A case that hangs is killed after 20 seconds.
+# or with no terminal at all. Each question gets the next of the answers, which
+# "|" separates; "^D" ends the input, and a question past the last gets Enter.
+# A case that hangs is killed after 20 seconds and fails, whatever it wanted.
 cat >"$root/as.py" <<'EOF'
 import os, pty, select, signal, subprocess, sys, time
 mode, answer, cmd = sys.argv[1], sys.argv[2], sys.argv[3:]
 agent = ("CLAUDE", "CODEX_", "ANTIGRAVITY_", "GEMINI_", "AI_AGENT", "JARVIS_AGENT")
 env = {k: v for k, v in os.environ.items() if not k.startswith(agent)}
 if mode == "no-tty":
-    sys.exit(subprocess.run(cmd, env=env, start_new_session=True, timeout=20).returncode)
+    try:
+        sys.exit(subprocess.run(cmd, env=env, start_new_session=True, timeout=20).returncode)
+    except subprocess.TimeoutExpired:
+        sys.exit(124)
 pid, fd = pty.fork()
 if pid == 0:
     os.execvpe(cmd[0], cmd, env)
-seen, asked, end = b"", False, time.time() + 20
+answers = answer.split("|")
+seen, asked, end = b"", 0, time.time() + 20
 while True:
     if time.time() > end:
         os.kill(pid, signal.SIGKILL)
-        break
+        sys.exit(124)
     if not select.select([fd], [], [], 0.2)[0]:
         continue
     try:
@@ -117,9 +124,10 @@ while True:
     if not data:
         break
     seen += data
-    if not asked and b"to cancel: " in seen:
-        asked = True
-        os.write(fd, answer.encode() + b"\n")
+    if seen.count(b"to cancel: ") > asked:
+        reply = answers[asked] if asked < len(answers) else ""
+        asked += 1
+        os.write(fd, b"\x04" if reply == "^D" else reply.encode() + b"\n")
 os.write(1, seen)
 status = os.waitpid(pid, 0)[1]
 sys.exit(os.WEXITSTATUS(status) if os.WIFEXITED(status) else 1)
@@ -133,9 +141,9 @@ push=(git -C "$w" push -q origin)
 echo "== pre-push"
 expect refused "a push to the default branch" g push -q origin main
 expect accepted "a push to a feature branch" g push -q origin HEAD:refs/heads/feat/a
-expect refused "an agent deleting a remote branch" env CLAUDECODE=1 "${push[@]}" --delete feat/a
+expect refused "an agent deleting a remote branch" on_tty feat/a env CLAUDECODE=1 "${push[@]}" --delete feat/a
 g push -q origin HEAD:refs/heads/feat/c
-expect refused "an agent deleting through an empty source" env CLAUDECODE=1 "${push[@]}" :feat/c
+expect refused "an agent deleting through an empty source" on_tty feat/c env CLAUDECODE=1 "${push[@]}" :feat/c
 for var in JARVIS_AGENT_IDENTITY CLAUDECODE AI_AGENT CODEX_THREAD_ID CODEX_SANDBOX CODEX_CI ANTIGRAVITY_AGENT ANTIGRAVITY_CONVERSATION_ID GEMINI_CLI; do
   expect refused "a deletion on a terminal with $var set" on_tty feat/c env "$var=1" "${push[@]}" :feat/c
   expect accepted "... and it names $var" grep -q "$var is set here" "$root/previous.log"
@@ -145,6 +153,12 @@ expect accepted "... and it says so" grep -q "no terminal to confirm" "$root/pre
 expect refused "a deletion answered with Enter" on_tty "" "${push[@]}" :feat/c
 expect refused "a deletion answered with another name" on_tty feat/a "${push[@]}" :feat/c
 expect accepted "... and it was asked about" grep -q "was not confirmed" "$root/previous.log"
+for part in c feat eat/; do
+  expect refused "a deletion answered with only '$part'" on_tty "$part" "${push[@]}" :feat/c
+done
+expect refused "a deletion answered with the end of input" on_tty "^D" "${push[@]}" :feat/c
+expect refused "two deletions with only the first confirmed" on_tty "feat/a|" "${push[@]}" :feat/a :feat/c
+expect accepted "... and the first is left too" remote_has refs/heads/feat/a
 expect accepted "every refused deletion left the branch" remote_has refs/heads/feat/c
 expect accepted "a person deleting a branch by typing its name" on_tty feat/c "${push[@]}" :feat/c
 expect accepted "... and it is gone" remote_lacks refs/heads/feat/c

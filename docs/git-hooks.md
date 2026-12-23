@@ -56,7 +56,8 @@ hook to be present.
 ## Deleting a remote branch or tag
 
 Run the push in your own terminal. `pre-push` shows the ref and its commit, and
-deletes it once you type its name; anything else cancels:
+deletes it once you type its name as shown (`refs/tags/<tag>` for a tag);
+anything else cancels:
 
 ```sh
 git push origin --delete <branch>
@@ -64,10 +65,14 @@ git push origin --delete <branch>
 
 It refuses without asking when a variable that an agent CLI sets, such as
 `CLAUDECODE` or `JARVIS_AGENT_IDENTITY`, is present, or when there is no
-terminal. So `!` inside a Claude Code session does not work. The default branch
-is refused for everyone. An agent that hid those variables and faked a terminal
-would pass: the hook stops mistakes, while the guard on agent commands and the
-[safety boundary](./git-guideline/safety-boundary.md) say what an agent may do.
+terminal. So `!` inside a Claude Code session does not work. Deleting the
+default branch is refused for everyone.
+
+Two gaps remain. Git does not tell the hook which refs `git push --mirror`
+deletes, so that form is neither asked about nor refused here; the guard refuses
+it from an agent. And the hook stops mistakes, not intent: an agent that hid
+those variables and faked a terminal, or typed into yours, would pass. Only the
+[safety boundary](./git-guideline/safety-boundary.md) forbids that.
 
 ## If a hook refuses something it should not
 
