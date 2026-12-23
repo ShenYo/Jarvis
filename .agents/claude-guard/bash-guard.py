@@ -1638,7 +1638,7 @@ def segments(text):
     files = set()  # where in seg zsh sees a file: the word after `>!`
 
     def tails():
-        found = [seg[at:] for at in starts if at < len(seg)]
+        found = [seg[at:] for at in starts]
         if files:
             found.append([w for at, w in enumerate(seg) if at not in files])
         return found
