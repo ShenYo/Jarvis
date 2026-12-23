@@ -1,10 +1,10 @@
 # If the owner cannot maintain the repositories
 
 > **中文摘要**：owner 暫時或永久無法維護 Jarvis 與 Friday 時，會停下什麼、第二位維護者需要哪些權限、接手時依序做什麼。
-> 目前沒有指定人選：這是 owner 的決定，選項與進度在 [#91](https://github.com/ShenYo/Jarvis/issues/91)。
+> owner 已決定採用 GitHub successor，並以 fork 為備案（2026-12-23）；人選尚未設定，兩者都不涵蓋 owner 暫時不在的情況；進度在 [#91](https://github.com/ShenYo/Jarvis/issues/91)。
 > 沒有人接手時，任何人都可以 fork 繼續用，不需要 owner 的任何帳號或密碼。
 
-**Open owner decision: there is no backup maintainer yet.** The choice, and which of the arrangements below to set up, is tracked in [#91](https://github.com/ShenYo/Jarvis/issues/91). This document names nobody. It covers the two public repositories, ShenYo/Jarvis and [ShenYo/Friday](https://github.com/ShenYo/Friday). A suspended machine account is a different case, with the owner still there: see [Keeping a machine current](./keep-machine-current.md#f-the-machine-account-is-suspended-or-restored).
+**The owner's decision (2026-12-23): a GitHub successor, with a fork as the fallback for everyone else** ([the arrangements](#arrangements)). The successor is not set yet: the owner invites one in the GitHub account settings and that person accepts, and [#91](https://github.com/ShenYo/Jarvis/issues/91) tracks it. Until then only the fork holds. Neither covers a temporary absence: releases and merges wait for the owner. This document names nobody. It covers the two public repositories, ShenYo/Jarvis and [ShenYo/Friday](https://github.com/ShenYo/Friday). A suspended machine account is a different case, with the owner still there: see [Keeping a machine current](./keep-machine-current.md#f-the-machine-account-is-suspended-or-restored).
 
 GitHub's documentation was read on 2026-12-23.
 
@@ -41,7 +41,7 @@ What only the owner holds today:
 
 Neither repository's workflows use a secret, so there is none to hand over. Passwords, recovery codes and keys never go into a repository, an issue or a handoff.
 
-## Arrangements the owner can choose
+## Arrangements
 
 | Arrangement | Covers | Leaves open |
 | --- | --- | --- |
