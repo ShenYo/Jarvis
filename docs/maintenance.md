@@ -58,7 +58,9 @@ creates missing links; `sync-personal-skills.sh --check` reports them as
 `MISSING`, `DANGLING` or `CONFLICT` and changes nothing. `scripts/doctor.sh`
 runs that check together with the guard, Skill-lock and identity checks; it
 repairs nothing, apart from one SSH probe that may add `github.com` to
-`~/.ssh/known_hosts`. For a manual read-only inspection, use:
+`~/.ssh/known_hosts`. `scripts/doctor.sh --quick` runs only the guard and identity checks, with no
+network, and prints nothing unless something is wrong; a Claude Code session
+runs it [at startup and resume](./guard.md). For a manual read-only inspection, use:
 
 ```sh
 test -L ~/.agents && test "$(cd -P ~/.agents && pwd)" = "$(cd -P ~/.Jarvis/.agents && pwd)"

@@ -183,9 +183,9 @@ expect "remove: no guard deny rule is left except the person's own two" q "(.per
 expect "remove: the person's rule, env and other keys remain" q '.env.MY_VAR == "kept" and .theme == "dark"'
 expect "remove: guard hooks, auto-mode rules and ask rules are gone" q '(.hooks // {}) == {} and (.autoMode // {}) == {} and ((.permissions.ask // []) | length) == 0'
 expect "remove: identity env is gone" q '(.env | keys) == ["MY_VAR"]'
-expect "remove: the guard record and the four copied hooks are gone" bash -c "
+expect "remove: the guard record and the five copied hooks are gone" bash -c "
   [ ! -e '$CFG/claude-guard.applied.json' ] && [ ! -e '$CFG/hooks/claude-guard.py' ] &&
-  [ ! -e '$CFG/hooks/jarvis-session-notes.py' ] && [ ! -e '$CFG/hooks/jarvis-shell-syntax.py' ] && [ ! -e '$CFG/hooks/jarvis-review-round.py' ]"
+  [ ! -e '$CFG/hooks/jarvis-session-notes.py' ] && [ ! -e '$CFG/hooks/jarvis-shell-syntax.py' ] && [ ! -e '$CFG/hooks/jarvis-review-round.py' ] && [ ! -e '$CFG/hooks/jarvis-doctor.py' ]"
 expect "remove: the identity records are gone (both runtimes)" bash -c "
   [ ! -e '$CFG/agent-identity.applied.json' ] && [ ! -e '$CX/agent-identity.applied.json' ]"
 expect "remove: bridge links into the checkout are gone" bash -c "
@@ -235,8 +235,8 @@ mini() {
   [ "${2:-}" = nobridge ] || sbx bash "$repo/sync-personal-skills.sh" >"$root/$1.setup" 2>&1 || echo "FAIL mini $1: bridge"
   sbx bash "$repo/scripts/apply-claude-guard.sh" >>"$root/$1.setup" 2>&1 || echo "FAIL mini $1: guard"
 }
-hooks_all() { [ -e "$CFG/hooks/claude-guard.py" ] && [ -e "$CFG/hooks/jarvis-session-notes.py" ] && [ -e "$CFG/hooks/jarvis-shell-syntax.py" ] && [ -e "$CFG/hooks/jarvis-review-round.py" ]; }
-guard_whole() { # <settings sha before>: settings, record and the four hooks as they were
+hooks_all() { [ -e "$CFG/hooks/claude-guard.py" ] && [ -e "$CFG/hooks/jarvis-session-notes.py" ] && [ -e "$CFG/hooks/jarvis-shell-syntax.py" ] && [ -e "$CFG/hooks/jarvis-review-round.py" ] && [ -e "$CFG/hooks/jarvis-doctor.py" ]; }
+guard_whole() { # <settings sha before>: settings, record and the five hooks as they were
   [ "$(fsum "$CFG/settings.json")" = "$1" ] && [ -e "$CFG/claude-guard.applied.json" ] && hooks_all; }
 other="Bash(my-own-rule *)"
 
@@ -300,7 +300,7 @@ mini s6; echo '# mine' >>"$CFG/hooks/claude-guard.py"
 jq --arg c "python3 $CFG/hooks/jarvis-session-notes.py --mine" '.hooks.UserPromptSubmit += [{hooks: [{type: "command", command: $c}]}]' \
   "$CFG/settings.json" >"$root/s6.s" && cp "$root/s6.s" "$CFG/settings.json"
 mrun --remove
-{ [ "$rc" = 0 ] && [ -e "$CFG/hooks/claude-guard.py" ] && [ -e "$CFG/hooks/jarvis-session-notes.py" ] && [ ! -e "$CFG/hooks/jarvis-shell-syntax.py" ] && [ ! -e "$CFG/hooks/jarvis-review-round.py" ] &&
+{ [ "$rc" = 0 ] && [ -e "$CFG/hooks/claude-guard.py" ] && [ -e "$CFG/hooks/jarvis-session-notes.py" ] && [ ! -e "$CFG/hooks/jarvis-shell-syntax.py" ] && [ ! -e "$CFG/hooks/jarvis-review-round.py" ] && [ ! -e "$CFG/hooks/jarvis-doctor.py" ] &&
   logg "^left     $CFG/hooks/claude-guard.py  (not byte-identical" && logg "^left     $CFG/hooks/jarvis-session-notes.py  (an entry in .* still names it" &&
   grep -q -- '--mine' "$CFG/settings.json"; } &&
   ok "S6/B1 an edited hook and a hook the person's entry names stay; the other two go" || bad "S6/B1 hooks" "$log"

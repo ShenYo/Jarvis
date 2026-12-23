@@ -33,6 +33,13 @@
 #   ERROR       the check itself could not run (it exited 2); doctor then exits 2
 # Only PROBLEM makes the exit status 1. UNVERIFIED does not: read those lines.
 #
+# --quick is for the start of a session (the SessionStart hook runs it): the three guards, and the record
+# and switch of each identity that was applied or switched on (or left files behind without its record),
+# all read from this machine (no network).
+# It prints nothing when there is no problem, and one line naming each problem and its fix otherwise. It
+# leaves out the bridge, skill-lock, statusline, duplicate-name and live-callback checks, says nothing
+# about what is only UNVERIFIED, and does not check the SSH key, gh login or repository access.
+#
 # It repairs nothing and writes no file of its own. One exception it cannot
 # remove: the identity check's SSH probe uses StrictHostKeyChecking=accept-new,
 # so on first contact OpenSSH adds github.com to ~/.ssh/known_hosts. It honours
@@ -44,14 +51,16 @@
 # doctor prints one line saying so, with the setup guide, and exits 0, without running a check. Any one of
 # them present is an install, whole or partial, and the checks run as usual.
 #
-# Usage: doctor.sh
+# Usage: doctor.sh [--quick]
 #   Exit: 0 no problem, or not installed; 1 at least one PROBLEM; 2 usage or internal error.
 set -uo pipefail
 
 usage() { sed -n '/^# Usage:/,/2 usage or internal error/s/^# \{0,1\}//p' "$0"; }
 
+quick=0
 case "${1-}" in
   "") ;;
+  --quick) quick=1 ;;
   -h|--help) usage; exit 0 ;;
   *) usage >&2; exit 2 ;;
 esac
@@ -101,6 +110,7 @@ for p in "$claude_home/claude-guard.applied.json" "$claude_home/agent-identity.a
          "$HOME/.claude/agent-identity.require.json" \
          "$claude_home/hooks/claude-guard.py" "$claude_home/hooks/jarvis-session-notes.py" \
          "$claude_home/hooks/jarvis-shell-syntax.py" "$claude_home/hooks/jarvis-review-round.py" \
+         "$claude_home/hooks/jarvis-doctor.py" \
          "$HOME/.gemini/config/hooks/jarvis-guard.py" \
          "$HOME/.gemini/config/hooks/jarvis-session-notes.py"; do
   { [ -e "$p" ] || [ -L "$p" ]; } && installed=1
@@ -120,7 +130,7 @@ if [ "$installed" = 0 ]; then
 fi
 if [ "$installed" = 0 ] && [ -f "$claude_home/settings.json" ]; then
   jq -e '(.env.JARVIS_REQUIRE_AGENT_IDENTITY == "1") or
-         ([.. | strings | select(test("hooks/(claude-guard|jarvis-session-notes|jarvis-shell-syntax|jarvis-review-round)\\.py"))] | length > 0)' \
+         ([.. | strings | select(test("hooks/(claude-guard|jarvis-session-notes|jarvis-shell-syntax|jarvis-review-round|jarvis-doctor)\\.py"))] | length > 0)' \
     "$claude_home/settings.json" >/dev/null 2>&1 && installed=1
 fi
 if [ "$installed" = 0 ] && [ -e "$codex_home/hooks.json" ] && [ "$(jq -r '
@@ -136,6 +146,7 @@ if [ "$installed" = 0 ] && [ -e "$HOME/.gemini/config/hooks.json" ]; then
   jq -e '."jarvis-guard" != null' "$HOME/.gemini/config/hooks.json" >/dev/null 2>&1 && installed=1
 fi
 if [ "$installed" = 0 ]; then
+  [ "$quick" = 0 ] || exit 0
   echo "doctor: Jarvis is not installed on this machine (no ~/.agents link, guard, bridge link, hook copy or identity record). Next: see docs/setup-new-machine.md"
   if [ -e "$codex_home/hooks/jarvis-guard.py" ]; then
     echo "note: the Codex guard is still installed ($codex_home/hooks/jarvis-guard.py); it has no uninstaller, see docs/uninstall.md"
@@ -146,9 +157,10 @@ fi
 n_ok=0 n_problem=0 n_skipped=0 n_unverified=0 n_error=0
 first_fix="" first_error=""
 out="" rc=0 checkfix=""
+found="" unrun=""   # --quick: each problem with its fix, and each check that could not run
 
 result() { # <word> <name> <text>
-  printf '%-11s %-15s %s\n' "$1" "$2" "$3"
+  [ "$quick" = 1 ] || printf '%-11s %-15s %s\n' "$1" "$2" "$3"
   case $1 in
     ok) n_ok=$((n_ok + 1)) ;;
     PROBLEM) n_problem=$((n_problem + 1)) ;;
@@ -164,6 +176,7 @@ result() { # <word> <name> <text>
 # the screen.
 detail() {
   local line count=0
+  [ "$quick" = 0 ] || return 0
   while IFS= read -r line; do
     [ -n "$line" ] || continue
     case $line in "OK  "*|*"already carry the guard"*|*"switch is "*) continue ;; esac   # what passed is not the news
@@ -175,10 +188,23 @@ detail() {
              LC_ALL=C sed "s/$(printf '\302')[$(printf '\200')-$(printf '\237')]//g")"
 }
 
+what() { # <check name>: what is wrong when it is a PROBLEM, for the one line of --quick
+  case $1 in
+    claude-guard) echo "the installed Claude Code guard is missing or out of date" ;;
+    codex-guard) echo "the Codex guard is missing or out of date, or Codex does not run it" ;;
+    agy-guard) echo "the installed agy guard is missing or out of date" ;;
+    identity) echo "the Claude Code agent identity or its switch is not as recorded" ;;
+    identity-codex) echo "the Codex agent identity or its switch is not as recorded" ;;
+    identity-agy) echo "the agy agent identity is not as recorded" ;;
+    *) echo "$1" ;;
+  esac
+}
+
 problem() { # <name> <text> <fix command> <captured output> [<grep -E pattern for the excerpt>]
   result PROBLEM "$1" "$2"
   detail "$4" "${5-}"
-  printf '%-11s %-15s %s\n' "" "" "fix: $3"
+  [ "$quick" = 1 ] || printf '%-11s %-15s %s\n' "" "" "fix: $3"
+  found="$found${found:+; }$(what "$1") (fix: $3)"
   [ -n "$first_fix" ] || first_fix=$3
 }
 
@@ -186,6 +212,7 @@ failed_to_run() { # <name> <captured output>
   result ERROR "$1" "could not run (exit $rc); this is an error of the check, not a finding about the machine"
   detail "$2"
   [ -n "$first_error" ] || first_error=$1
+  unrun="$unrun${unrun:+, }$1"
 }
 
 warn_pattern='^WARN  |: WARN:'
@@ -260,13 +287,38 @@ judge() {
 }
 
 # check <name> <ok text> <fix> <kind> <command...>
+# --quick only starts the command here, so that all the checks run at once (a session is waiting); collect
+# judges them afterwards, in the order they were started. Each check's output and exit status come back over
+# a pipe of its own (descriptors 3 and up; bash 3.2 cannot choose one), so doctor writes no file to pass
+# them on (the checks themselves still use temporary files).
+n_started=0
 check() {
   local name=$1 okmsg=$2 fix=$3 kind=$4
   shift 4
+  if [ "$quick" = 1 ]; then
+    started_name[n_started]=$name started_ok[n_started]=$okmsg started_fix[n_started]=$fix
+    started_kind[n_started]=$kind started_checkfix[n_started]=$checkfix
+    eval "exec $((n_started + 3))< <(\"\$@\" 2>&1 </dev/null; printf '\\n%s' \$?)"
+    n_started=$((n_started + 1))
+    return
+  fi
   out=$("$@" 2>&1 </dev/null); rc=$?
   judge "$name" "$okmsg" "$fix" "$kind"
 }
 
+collect() {
+  local i=0
+  while [ "$i" -lt "$n_started" ]; do
+    out=$(eval "cat <&$((i + 3))")
+    rc=${out##*$'\n'} out=${out%$'\n'*}
+    checkfix=${started_checkfix[i]}
+    judge "${started_name[i]}" "${started_ok[i]}" "${started_fix[i]}" "${started_kind[i]}"
+    i=$((i + 1))
+  done
+}
+
+# The blocks under this condition are the full run's only; --quick runs the guards and the identities.
+if [ "$quick" = 0 ]; then
 echo "doctor: checking the agent setup of this machine (changes nothing; see the header for one SSH exception)"
 
 check bridge "every Skill is linked into every installed tool, none points at the wrong target" \
@@ -295,6 +347,7 @@ if [ "$rc" = 0 ]; then
 else
   judge skill-lock "" "restore the Skill from git or update it through its CLI, never patch it (see AGENTS.md)" plain
 fi
+fi # full run only
 
 check claude-guard "the installed guard is the repository's" \
   "bash $here/scripts/apply-claude-guard.sh" plain \
@@ -316,6 +369,7 @@ else
   result skipped agy-guard "agy is not set up ($HOME/.gemini/config does not exist)"
 fi
 
+if [ "$quick" = 0 ]; then
 check statusline "the installed statusline matches the repository's for each installed CLI" \
   "bash $here/scripts/apply-statusline.sh" plain \
   bash "$here/scripts/apply-statusline.sh" --check
@@ -408,18 +462,19 @@ if [ -d "$HOME/.gemini/config" ]; then
 else
   result skipped dup-agy "agy is not set up ($HOME/.gemini/config does not exist)"
 fi
+fi # full run only
 
 # The identity is optional only when nothing of it exists: no config file, no switch, no applied record.
 # A switch or a record without the file is a machine that refuses, or has kept, GitHub writes: the
 # check runs and says so. A path that exists but is not a regular file is left to the check to report.
-claude_evidence=0 codex_evidence=0 shared_evidence=0
+claude_evidence=0 codex_evidence=0 shared_evidence=0 claude_switch=0 codex_switch=0
 { [ -e "$identity_file" ] || [ -L "$identity_file" ]; } && shared_evidence=1
-[ "${JARVIS_REQUIRE_AGENT_IDENTITY:-}" = 1 ] && shared_evidence=1
-jq -e '.env.JARVIS_REQUIRE_AGENT_IDENTITY == "1"' "$claude_home/settings.json" >/dev/null 2>&1 && shared_evidence=1
+[ "${JARVIS_REQUIRE_AGENT_IDENTITY:-}" = 1 ] && claude_switch=1
+jq -e '.env.JARVIS_REQUIRE_AGENT_IDENTITY == "1"' "$claude_home/settings.json" >/dev/null 2>&1 && claude_switch=1
 # The require record is looked up where apply-agent-identity.sh (claude_switch_state) looks: in the Claude config
 # directory and in ~/.claude. A record that cannot be read counts as on there, so any record counts here.
 for rec in "$claude_home/agent-identity.require.json" "$HOME/.claude/agent-identity.require.json"; do
-  { [ -e "$rec" ] || [ -L "$rec" ]; } && shared_evidence=1
+  { [ -e "$rec" ] || [ -L "$rec" ]; } && claude_switch=1
 done
 # Codex's switch is an argument of its hook command: --require-identity after --codex (as codex_switch_state reads it).
 if [ -e "$codex_home/hooks.json" ] && [ "$(jq -r '
@@ -429,16 +484,36 @@ if [ -e "$codex_home/hooks.json" ] && [ "$(jq -r '
       elif ((.command // "") | [splits("[ \t]+")] as $w | ($w | index("--codex")) as $i
             | $i != null and (($w[$i + 1:]) | index("--require-identity") != null)) then "on"
       else "off" end' "$codex_home/hooks.json" 2>/dev/null)" = on ]; then
-  shared_evidence=1
+  codex_switch=1
 fi
 { [ -e "$claude_home/agent-identity.applied.json" ] || [ -L "$claude_home/agent-identity.applied.json" ]; } && claude_evidence=1
 { [ -e "$codex_home/agent-identity.applied.json" ] || [ -L "$codex_home/agent-identity.applied.json" ]; } && codex_evidence=1
+offline="" claude_lost=0
+if [ "$quick" = 1 ]; then
+  # An identity that was never applied is not installed, and not a problem: only its record, its switch or
+  # what an apply leaves behind makes --quick check it (the last so that a lost record is noticed). The
+  # config file alone does not.
+  offline=--offline shared_evidence=0
+  # For Claude Code the identity check passes on settings alone, so a lost record is judged here.
+  [ "$claude_evidence" = 1 ] ||
+    ! jq -e '.env.JARVIS_AGENT_IDENTITY != null' "$claude_home/settings.json" >/dev/null 2>&1 || claude_lost=1
+  { [ -e "$codex_home/agent-identity.gitconfig" ] || [ -L "$codex_home/agent-identity.gitconfig" ] ||
+    grep -q '^# >>> jarvis agent-identity:' "$codex_home/config.toml" 2>/dev/null; } && codex_evidence=1
+  [ "$claude_switch" = 0 ] || claude_evidence=1
+  [ "$codex_switch" = 0 ] || codex_evidence=1
+else
+  [ "$claude_switch$codex_switch" = 00 ] || shared_evidence=1
+fi
 
-if [ "$shared_evidence" = 1 ] || [ "$claude_evidence" = 1 ]; then
+if [ "$claude_lost" = 1 ]; then
+  # An apply writes no record while every key is already in place, so the keys go first.
+  problem identity "the identity is in the settings and its record is gone" \
+    "remove its keys (GIT_AUTHOR_*, GIT_COMMITTER_*, GIT_SSH_COMMAND, GIT_CONFIG_*, GH_CONFIG_DIR, JARVIS_AGENT_IDENTITY) from env in $claude_home/settings.json, then bash $here/scripts/apply-agent-identity.sh" ""
+elif [ "$shared_evidence" = 1 ] || [ "$claude_evidence" = 1 ]; then
   checkfix="bash $here/scripts/apply-agent-identity.sh --check   (its fix: and Next: lines say what to do)"
   check identity "the agent identity is configured, applied and reachable" \
     "bash $here/scripts/apply-agent-identity.sh" identity \
-    bash "$here/scripts/apply-agent-identity.sh" --check
+    bash "$here/scripts/apply-agent-identity.sh" --check ${offline:+"$offline"}
 else
   result skipped identity "not configured (optional): no config file ($identity_file), no switch, no applied record"
 fi
@@ -447,7 +522,7 @@ if [ "$shared_evidence" = 1 ] || [ "$codex_evidence" = 1 ]; then
     checkfix="bash $here/scripts/apply-agent-identity.sh --check --codex   (its fix: and Next: lines say what to do)"
     check identity-codex "the Codex agent identity is configured, applied and trusted" \
       "bash $here/scripts/apply-agent-identity.sh --codex" identity \
-      bash "$here/scripts/apply-agent-identity.sh" --check --codex
+      bash "$here/scripts/apply-agent-identity.sh" --check --codex ${offline:+"$offline"}
   else
     result skipped identity-codex "Codex is not set up ($codex_home does not exist)"
   fi
@@ -456,13 +531,16 @@ else
 fi
 agy_evidence=0
 { [ -e "$agy_home/agent-identity.applied.json" ] || [ -L "$agy_home/agent-identity.applied.json" ]; } && agy_evidence=1
-grep -q '^agy_ssh_key=' "$identity_file" 2>/dev/null && agy_evidence=1
+[ "$quick" = 0 ] && grep -q '^agy_ssh_key=' "$identity_file" 2>/dev/null && agy_evidence=1
+# The wrapper an apply writes, known by its second line, as the wrapper itself knows it.
+[ "$quick" = 1 ] && LC_ALL=C sed -n 2p "$agy_home/bin/agy" 2>/dev/null |
+  grep -q '^# Managed by Jarvis apply-agent-identity.sh --agy' && agy_evidence=1
 if [ "$agy_evidence" = 1 ]; then
   if [ -d "$agy_home" ] || [ -e "$agy_home/agent-identity.applied.json" ]; then
     checkfix="bash $here/scripts/apply-agent-identity.sh --check --agy   (its fix: and Next: lines say what to do)"
     check identity-agy "the agy agent identity is configured and applied" \
       "bash $here/scripts/apply-agent-identity.sh --agy" identity \
-      bash "$here/scripts/apply-agent-identity.sh" --check --agy
+      bash "$here/scripts/apply-agent-identity.sh" --check --agy ${offline:+"$offline"}
   else
     result skipped identity-agy "agy is not set up ($agy_home does not exist)"
   fi
@@ -470,6 +548,17 @@ elif [ ! -d "$agy_home" ]; then
   result skipped identity-agy "agy is not set up ($agy_home does not exist)"
 else
   result skipped identity-agy "not configured (optional: no agy_ssh_key in $identity_file, no applied record)"
+fi
+
+if [ "$quick" = 1 ]; then
+  collect
+  [ -n "$found$unrun" ] || exit 0
+  line="doctor:"
+  [ -z "$found" ] || line="$line agent setup has $n_problem problem(s): $found."
+  [ -z "$unrun" ] || line="$line Could not check: $unrun (run bash $here/scripts/doctor.sh)."
+  printf '%s\n' "$line" | LC_ALL=C tr -d '\000-\011\013-\037\177'
+  [ -z "$unrun" ] || exit 2
+  exit 1
 fi
 
 result UNVERIFIED live-callback \
