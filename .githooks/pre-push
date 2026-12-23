@@ -10,9 +10,9 @@
 #
 # stdin carries one line per ref:  <local ref> <local sha> <remote ref> <remote sha>
 #
-# Scope: this refuses, it does not ask. Everything here is either permanently
-# prohibited or reserved for a person by
-# docs/git-guideline/safety-boundary.md.
+# Scope: this refuses, and asks only about deleting a remote ref, which a person
+# may do from a terminal. Everything here is either prohibited for agents or
+# reserved for a person by docs/git-guideline/safety-boundary.md.
 
 set -uo pipefail
 
@@ -39,6 +39,32 @@ refuse() {
   echo "Nothing was pushed. See $(doc_of safety-boundary.md)." >&2
   echo "Do not reach for --no-verify: the collaborative Git guard refuses it." >&2
   exit 1
+}
+
+# Variables the agent CLIs set for the commands they run. Any one of them means
+# an agent, or a command typed inside its session, is pushing.
+agent_vars="JARVIS_AGENT_IDENTITY CLAUDECODE AI_AGENT CODEX_THREAD_ID CODEX_SANDBOX CODEX_CI ANTIGRAVITY_AGENT ANTIGRAVITY_CONVERSATION_ID GEMINI_CLI"
+
+# A person may delete a remote ref: they type its name on the terminal. An
+# agent may not, and neither may a push with no terminal to ask on. This stops
+# mistakes. An agent that hides its variables and fakes a terminal, or types
+# into a person's terminal, gets past it: only the written rule forbids that.
+confirm_deletion() { # <ref as shown> <remote sha>
+  local ref=$1 sha=$2 var answer=""
+  for var in $agent_vars; do
+    [ -z "${!var:-}" ] \
+      || refuse "this would delete '$ref' on '$remote_name'. Deleting a ref is permanently agent-prohibited, because an agent cannot reliably tell a merged branch from one that only looks merged. Ask the user to run it in their own terminal, outside any agent session ($var is set here)."
+  done
+  # Opened in a subshell first: a failed redirection must reach the refusal.
+  (: </dev/tty >/dev/tty) 2>/dev/null \
+    || refuse "this would delete '$ref' on '$remote_name', and there is no terminal to confirm it on. Run it in a terminal, outside any agent session."
+  {
+    echo "This push deletes '$ref' (${sha:0:7}) on '$remote_name'. The remote keeps no backup."
+    printf "Type the name to delete it, or press Enter to cancel: "
+  } >/dev/tty
+  read -r answer </dev/tty || answer=""
+  [ "$answer" = "$ref" ] \
+    || refuse "the deletion of '$ref' on '$remote_name' was not confirmed."
 }
 
 command -v git >/dev/null 2>&1 || refuse "git is unavailable (failing closed)"
@@ -97,9 +123,14 @@ while read -r local_ref local_sha remote_ref remote_sha; do
   short_remote=${remote_ref#refs/heads/}
 
   # 1. Deleting a remote ref. The refspec spelling does not matter: a deletion
-  #    always arrives with an all-zero local sha.
+  #    arrives with an all-zero local sha. Not covered: Git does not tell this
+  #    hook which refs `git push --mirror` deletes.
+  #    The default branch is never deleted from here.
   if [ "$local_sha" = "$zero" ]; then
-    refuse "this would delete '$short_remote' on '$remote_name'. Deleting a ref is permanently agent-prohibited, because an agent cannot reliably tell a merged branch from one that only looks merged. Ask the user to run it directly."
+    [ "$short_remote" != "$default_ref" ] \
+      || refuse "this would delete the default branch '$default_ref' on '$remote_name'."
+    confirm_deletion "$short_remote" "$remote_sha"
+    continue
   fi
 
   # 2. Rewriting history. Non-fast-forward is the property that matters, so
