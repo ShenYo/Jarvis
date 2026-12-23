@@ -136,7 +136,7 @@ installed_on=$(jq -r '
   <<<"$current" 2>/dev/null) || installed_on=false
 case "$req" in on) sw=1 ;; off) sw=0 ;; *) if [ "$installed_on" = true ]; then sw=1; else sw=0; fi ;; esac
 [ "$sw" = 0 ] || cmd="$cmd --require-identity"
-group=$(jq -n --arg c "$cmd" '{matcher: "^Bash$", hooks: [{type: "command", command: $c, timeout: 10,
+group=$(jq -n --arg c "$cmd" '{matcher: "^(Bash|apply_patch)$", hooks: [{type: "command", command: $c, timeout: 10,
   statusMessage: "Codex guard: checking the command"}]}')
 # A fresh install starts with the switch off. If Claude Code's switch is on, say that Codex is now the
 # uncovered side. Claude's switch is on when the process environment says so, when the env of its

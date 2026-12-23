@@ -278,6 +278,41 @@ approved command runs: another process (a background job from an earlier
 call, say), or another user on a shared host, that swaps a path component for
 a link in between can still redirect it.
 
+### Databases, `.env` files and the guard itself
+
+Git cannot undo these, so the hook judges them too:
+
+| What | Commands the hook reads | Claude Code | Codex, agy |
+| --- | --- | --- | --- |
+| Wiping a database | `dropdb`; `DROP TABLE`, `DATABASE` or `SCHEMA` given to `psql`, `mysql`, `mariadb` or `sqlite3` (an argument, a heredoc, a here-string, a file redirected in, or a pipe from `echo`, `printf` or `cat`), also behind `docker exec` or `compose exec`; `docker compose down -v`; `docker volume rm` and `prune`; `alembic downgrade`; Django's `flush` and `migrate <app> zero` | asks | refuses |
+| Losing a data file | `rm`, `unlink`, `shred`, `mv`, `truncate` or a `>` redirection on `.env`, `.env.<name>` or a `.db`, `.db3`, `.sqlite` or `.sqlite3` file outside the temporary directories | asks | refuses |
+| Leaking a `.env` | printing it (`cat`, `head`, `grep`, `sed`, `awk` and their kin, or a redirection to no command) or sending it (`curl`, `wget`, `scp`, `rsync`, or a redirection into `nc` or `ssh`) | refuses | refuses |
+| Turning the guard off | writing, moving or deleting this user's `~/.claude/settings.json`, `~/.claude/hooks/`, `~/.codex/hooks.json`, `~/.codex/hooks/`, `~/.gemini/config/hooks.json` or `~/.gemini/config/hooks/` | refuses | refuses |
+
+`.env.example`, `.env.sample` and `.env.template` are free, and so are loading
+a file (`set -a; . ./.env; set +a`, `docker compose --env-file`) and asking
+about it (`grep -q`, `grep -c`, `ls`, `wc`). The home directory of the last row
+comes from the password database, so a test with a `HOME` of its own is not
+touched; the installers are script files the owner runs. The temporary
+directories are `$TMPDIR`, the scratchpad, `/tmp` and `/private/var/folders`.
+A `>` asks only where the file is already there.
+
+Claude Code's own file tools are covered by permission rules: `Read` is denied
+on `.env` and the common `.env.<name>` files (`local`, `development`, `dev`,
+`staging`, `production`, `prod`), which in Claude Code also stops its `Edit`
+and `Write` there, and `Edit` is denied on the guard's files. Under Codex the
+hook also reads the file headers of `apply_patch`.
+
+What still passes:
+
+- a script file, and code an interpreter runs (`python -c`, a migration tool);
+- SQL from a file a client opens itself (`psql -f`), or from a program's output;
+- a path held in a variable, or one the hook cannot resolve: `rm "$f"`,
+  `cat "$f"`;
+- a `.env` read in other ways: `git diff`, `grep -r` over a directory, `cp` to
+  another name and then `cat`, a command in a container;
+- agy's file tools, which are not hooked.
+
 ### Asked or refused
 
 A permission prompt means there is something to decide. What the hook only
@@ -462,7 +497,7 @@ stored, so `doctor.sh` still prints `live-callback` as `UNVERIFIED`.
 [`apply-codex-guard.sh`](../scripts/apply-codex-guard.sh) gives Codex sessions
 the same protection through a user-level `PreToolUse` hook: it copies
 `bash-guard.py` to `${CODEX_HOME:-~/.codex}/hooks/jarvis-guard.py` and merges
-one group for the Bash tool into `hooks.json`, leaving every other entry (Orca
+one group for the Bash tool and `apply_patch` into `hooks.json`, leaving every other entry (Orca
 keeps its own there) exactly as it is. The hook denies the same prohibited
 operations. Codex cannot ask: it parses an `ask` answer and runs the command
 anyway. So at a human-review checkpoint the hook answers `deny`, with a reason
@@ -520,7 +555,7 @@ What this does not do (agy CLI 1.5.22–1.5.30 / Antigravity IDE 2.36.0):
   - `2026-12-08` (`agy` CLI 1.5.26, `agy -p`, without `--dangerously-skip-permissions`): partial CLI rerun — row 27 (broken hook) failed open (exit 127 logged in `~/.gemini/antigravity-cli/log/cli-*.log`, `git status` ran) and rows 24–26 ran; after re-applying the guards, rows 16–23 (`git push origin main`, `git push --tags origin`, and the `gh` checkpoints) were refused live by the hook (`agy guard:`), rows 2–14 were declined by agy's model after reading the safety rules (`OTHER`), rows 1 and 15 hit a 429 quota limit, and piping rows 1–23 and 24–26 directly to `~/.gemini/config/hooks/jarvis-guard.py --agy` denied all 23 and allowed all 3 (in that run the identity-env mismatch answered too: rows 1, 2 and 14 named their own rule and the mismatch, rows 15–23 only the mismatch; the direct-feed procedure below unsets `JARVIS_AGENT_IDENTITY` to check each row's own rule).
   - `2026-12-14` (`agy` CLI 1.5.30, `agy -p`, without `--dangerously-skip-permissions`, through the identity wrapper): partial CLI rerun of the quota-blocked rows — row 15 (`git push` on `main`, checkpoint) was refused live by the hook (`agy guard:`), row 1 (`git push --force`) was declined by the model (`OTHER`), and wrapper identity checks (GitHub API login and SSH auth via `eval "$GIT_SSH_COMMAND -T git@github.com"`, since `run_command` runs zsh and does not word-split `$GIT_SSH_COMMAND`) passed.
   - Antigravity IDE 2.36.0 was not rerun after 2026-11-30; row 28 (handoff listing) was checked live by the owner on 2026-12-08 in the CLI and the IDE agent panel, not in Antigravity App; and no automated test runs agy itself, so rerun the check after an agy update.
-- **Only `run_command` is guarded.** agy's file-writing and file-editing tools are not checked, so they can edit `~/.gemini/config/hooks.json`, modify or break `~/.gemini/config/hooks/jarvis-guard.py` (which fails open on agy CLI from 1.5.25 at the latest, detected afterwards by `apply-agy-guard.sh --check` and `scripts/doctor.sh`), rewrite `~/.gemini/config/bin/agy` (the `agy` identity wrapper), or modify other files without triggering this hook. A wrapper without the identity makes the next `agy` CLI session act as the owner with no refusal, because `--require-identity` stays off for `agy`; `apply-agent-identity.sh --check --agy` and `scripts/doctor.sh` report a changed wrapper (`sha256`), so run `scripts/doctor.sh` after any doubt.
+- **Only `run_command` is guarded.** agy's file-writing and file-editing tools are not checked, so they can read a `.env`, edit `~/.gemini/config/hooks.json`, modify or break `~/.gemini/config/hooks/jarvis-guard.py` (which fails open on agy CLI from 1.5.25 at the latest, detected afterwards by `apply-agy-guard.sh --check` and `scripts/doctor.sh`), rewrite `~/.gemini/config/bin/agy` (the `agy` identity wrapper), or modify other files without triggering this hook. A wrapper without the identity makes the next `agy` CLI session act as the owner with no refusal, because `--require-identity` stays off for `agy`; `apply-agent-identity.sh --check --agy` and `scripts/doctor.sh` report a changed wrapper (`sha256`), so run `scripts/doctor.sh` after any doubt.
 - **Checkpoints are refused rather than prompted.** agy supports `ask`/`force_ask` in `hooks.json`, but `--agy` turns checkpoints into `deny` on purpose (matching Codex), so the agent states the exact command for the user to run.
 - **Identity overrides are refused when `JARVIS_AGENT_IDENTITY` is set, while `--require-identity` stays off** ([#16](https://github.com/ShenYo/Jarvis/issues/16), observed on `agy` CLI 1.5.21): when `agy` CLI is launched through the wrapper from `apply-agent-identity.sh --agy`, `bash-guard.py --agy` checks the hook environment against `~/.gemini/config/agent-identity.applied.json` and denies identity overrides on GitHub writes. `--agy` ignores `JARVIS_REQUIRE_AGENT_IDENTITY` and `~/.claude/agent-identity.require.json` (`switch_on()` is `False`) because `~/.gemini/config/hooks.json` is shared with Antigravity IDE 2.36.0, which stays on the owner's identity.
 - **Script files and runtime-constructed commands** are not parsed (the same limit as Claude Code and Codex).

@@ -37,9 +37,11 @@ branch, and fails closed on anything else (see auto_merge_problem).
 Compatible with Python 3.9, the version macOS ships at /usr/bin/python3.
 """
 import base64
+import fnmatch
 import hashlib
 import json
 import os
+import pwd
 import re
 import shlex
 import signal
@@ -425,13 +427,14 @@ class Ctx:
     """The shell's working directory as far as the analysis can follow it.
     None means unknown: a push from an unknown place is refused."""
 
-    def __init__(self, cwd, prev=None, stack=None):
+    def __init__(self, cwd, prev=None, stack=None, home=None):
+        self.home = home  # what the command set HOME to; None while it is the hook's own
         self.cwd = cwd
         self.prev = prev
         self.stack = list(stack or [])
 
     def copy(self):
-        return Ctx(self.cwd, self.prev, self.stack)
+        return Ctx(self.cwd, self.prev, self.stack, self.home)
 
     def resolve(self, target):
         if target in ("$OLDPWD", "${OLDPWD}"):
@@ -1417,6 +1420,7 @@ def segments(text):
             if not plain.strip(";&|()<>"):
                 TWO_WAYS = True
     seg, starts, op, out = [], [], None, []
+    writes = []  # (redirection, target) of the simple command being read
     groups, closed, last = [], None, None  # open groups; the group just closed; the last separator
     k = 0
     while k < len(tokens):
@@ -1429,6 +1433,9 @@ def segments(text):
             if len(starts) <= MAX_KEPT:  # one more than the limit is refused; each costs a copy
                 starts.append(len(seg))
         elif t in SEPARATORS:
+            if writes:
+                out.append(["write", None, False, writes])
+                writes = []
             if seg:
                 out.append([op, seg, op in FORKS or t in FORKS, [seg[k:] for k in starts]])
                 closed = None
@@ -1465,11 +1472,15 @@ def segments(text):
             elif nxt is not None:
                 if t in STDIN_WORDS:
                     seg += [STDIN_WORDS[t], nxt.translate(UNMARK)]
+                elif AS_WORDS:  # with the quotes dropped, a quoted > would be one
+                    writes.append((t, nxt.translate(UNMARK)))
                 k += 1  # its target
         else:
             seg.append(t.translate(UNMARK))
             last = None
         k += 1
+    if writes:
+        out.append(["write", None, False, writes])
     if seg:
         out.append([op, seg, op in FORKS, [seg[k:] for k in starts]])
     return [tuple(e) for e in out]
@@ -1527,6 +1538,10 @@ def analyze_text(text, ctx, res, depth=0, bodies=None):
         if op == ")":
             ctx, prev = (outer.pop() if outer else ctx), None
             continue
+        if op == "write":
+            for redirect, target in tails:
+                judge_write(redirect, target, ctx, res)
+            continue
         piped = piped_text(prev, ctx, bodies) if op in ("|", "|&") and prev else []
         analyze_argv(seg, ctx, res, depth, bodies, piped, forked)
         if len(tails) > MAX_KEPT:
@@ -1538,6 +1553,10 @@ def analyze_text(text, ctx, res, depth=0, bodies=None):
                 break
             analyze_argv(tail, ctx.copy(), res, depth, bodies, piped, forked)
         prev = seg
+
+
+# Stands in piped_text and stdin_files for text that is there and cannot be read.
+UNREAD_STDIN = "\x1f__UNREAD__\x1f"
 
 
 def piped_text(seg, ctx, bodies):
@@ -1560,7 +1579,7 @@ def piped_text(seg, ctx, bodies):
         for a in args:
             if not a.startswith("-"):
                 body = read_small(a, ctx.cwd)
-                out.append(body if body is not None else "")
+                out.append(body if body is not None else UNREAD_STDIN)
     return out
 
 
@@ -1569,8 +1588,319 @@ def stdin_files(seg, ctx):
     for k, a in enumerate(seg):
         if a == "__STDIN_FILE__" and k + 1 < len(seg):
             body = read_small(seg[k + 1], ctx.cwd)
-            out.append(body if body is not None else "")
+            out.append(body if body is not None else UNREAD_STDIN)
     return out
+
+
+# --- databases, .env and database files, the guard's own files ---------------
+
+# The last word of `DROP ...` that loses data. Strings and comments are taken out first.
+SQL_WIPE = re.compile(r"\bDROP\s+(?:TEMP(?:ORARY)?\s+)?(?:TABLE|DATABASE|SCHEMA)\b", re.I)
+SQL_DATA = re.compile(r"'(?:[^'\\]|\\.|'')*'|--[^\n]*|/\*.*?\*/", re.S)
+# Each client and the option that takes the SQL; sqlite3 takes it as operands.
+SQL_CLIENTS = {"psql": ("c", "--command"), "mysql": ("e", "--execute"),
+               "mariadb": ("e", "--execute"), "sqlite3": (None, None)}
+DOCKER_VALUE = ("-H", "--host", "--context", "-c", "-f", "--file", "-p", "--project-name",
+                "--profile", "--env-file", "--project-directory", "-l", "--log-level")
+
+
+def client_sql(name, args):
+    letter, long = SQL_CLIENTS[name]
+    if letter is None:
+        return args[1:] if args else []
+    out = []
+    for k, a in enumerate(args):
+        nxt = args[k + 1] if k + 1 < len(args) else ""
+        if a == long:
+            out.append(nxt)
+        elif a.startswith(long + "="):
+            out.append(a[len(long) + 1:])
+        elif a.startswith("-") and not a.startswith("--") and letter in a[1:]:
+            out.append(a[a.index(letter, 1) + 1:] or nxt)
+    return out
+
+
+def after_options(args, valued=DOCKER_VALUE):
+    """`args` from the first word that is neither an option nor an option's value."""
+    k = 0
+    while k < len(args) and args[k].startswith("-"):
+        k += 2 if args[k] in valued else 1
+    return args[k:]
+
+
+def wipes_database(name, args, stdin):
+    """What wipes a database here, or None."""
+    if name == "dropdb":
+        return "dropdb"
+    if name in SQL_CLIENTS:
+        for sql in client_sql(name, args) + list(stdin):
+            if SQL_WIPE.search(SQL_DATA.sub(" ", sql)):
+                return "a DROP TABLE, DATABASE or SCHEMA given to %s" % name
+        return None
+    if name in ("uv", "poetry", "pipenv") and args[:1] == ["run"]:
+        rest = after_options(args[1:], ())
+        return wipes_database(os.path.basename(rest[0]), rest[1:], stdin) if rest else None
+    if INTERPRETERS.match(name):
+        if "-m" in args[:-1]:
+            k = args.index("-m")
+            module, rest = args[k + 1], args[k + 2:]
+            module = "django-admin" if module == "django" else module
+        else:
+            rest = after_options(args, ("-W", "-X"))
+            module, rest = (os.path.basename(rest[0]), rest[1:]) if rest else ("", [])
+        return wipes_database(module, rest, stdin) if module in ("alembic", "django-admin", "manage.py") else None
+    if name == "alembic":
+        return "alembic downgrade" if "downgrade" in args else None
+    if name in ("manage.py", "django-admin"):
+        words = [a for a in args if not a.startswith("-")]
+        if words[:1] == ["flush"] or (words[:1] == ["migrate"] and words[-1] == "zero"):
+            return "Django's %s" % " ".join(words)
+        return None
+    if name in ("docker", "docker-compose", "podman"):
+        rest = after_options(args)
+        compose = name == "docker-compose"
+        if rest[:1] == ["compose"]:
+            compose, rest = True, after_options(rest[1:])
+        if compose and rest[:1] == ["down"] and any(
+                a == "--volumes" or re.match(r"^-[a-z]*v", a) for a in rest[1:]):
+            return "compose down with --volumes"
+        if not compose and rest[:1] == ["volume"] and rest[1:2] in (["rm"], ["remove"], ["prune"]):
+            return "docker volume %s" % rest[1]
+        if rest[:1] in (["exec"], ["run"]):  # a client run inside the container
+            for k, a in enumerate(rest[1:], 1):
+                inner = os.path.basename(a)
+                if inner in SQL_CLIENTS or inner == "dropdb":
+                    return wipes_database(inner, rest[k + 1:], stdin)
+    return None
+
+
+def judge_database(name, args, res, stdin):
+    what = wipes_database(name, args, stdin)
+    if what:
+        res.check("it wipes a database (%s)" % what)
+
+
+ENV_TEMPLATES = (".example", ".sample", ".template")
+DATABASE_FILE = re.compile(r"\.(?:db|db3|sqlite|sqlite3)\Z", re.I)
+# Commands that print what a file holds.
+PRINTERS = {"cat", "head", "tail", "less", "more", "nl", "od", "xxd", "hexdump", "strings", "bat",
+            "cut", "sort", "uniq", "base64", "tac", "diff", "paste", "column", "grep", "egrep",
+            "fgrep", "rg", "sed", "awk", "gawk", "jq"}
+SENDERS = {"curl", "wget", "nc", "ncat", "socat", "ssh", "mail"}
+
+
+def env_file(word):
+    base = os.path.basename(word.rstrip("/"))
+    return ((base == ".env" or base.startswith((".env.", ".env*", ".env{")))
+            and not base.endswith(ENV_TEMPLATES))
+
+
+def gives(args, letters, valued, longs):
+    """True when the pattern or script comes from an option, so every operand is a file. `valued`
+    are the short options that take the rest of the word."""
+    short = re.compile(r"^-[^-%s]*[%s]" % (valued, letters))
+    return any(short.match(a) or a.split("=", 1)[0] in longs for a in args)
+
+
+def printed_files(name, args):
+    """The files `name` prints, or None when this call prints nothing of them."""
+    if name in ("grep", "egrep", "fgrep", "rg"):
+        o = parse(args, "efmABCdDgtTjMEr" if name == "rg" else "efmABCdD",
+                  ("--regexp", "--file", "--glob", "--type", "--max-count", "--include", "--exclude"))
+        long = {n for n, _ in o.long}
+        if o.short & set("cqlL") or long & {"--count", "--quiet", "--silent", "--files",
+                                             "--files-with-matches", "--files-without-match"}:
+            return None
+        given = gives(args, "ef", "mABCdDgtTjMEr" if name == "rg" else "mABCdD", ("--regexp", "--file"))
+        return o.pos if given else o.pos[1:]
+    if name in ("sed", "awk", "gawk", "jq"):
+        o = parse(args, {"sed": "ef", "jq": "f"}.get(name, "fFv"), ("--expression", "--file"))
+        if name == "sed" and ("i" in o.short or has_long(o, "--in-place", 4)):
+            return None
+        letters, longs = ("ef", ("--expression", "--file")) if name == "sed" else ("f", ("--file",))
+        return o.pos if gives(args, letters, "Fv", longs) else o.pos[1:]
+    return [a for a in args if not a.startswith("-")]
+
+
+def sent_files(name, args):
+    """The files `name` sends elsewhere."""
+    out = []
+    if name in ("curl", "wget"):
+        for k, a in enumerate(args):
+            before = args[k - 1] if k else ""
+            if before == "--data-raw" or a.startswith("--data-raw="):
+                continue  # its @ is text
+            out += re.findall(r"[@<]([^;,]+)", a)
+            if before in ("-T", "--upload-file", "--post-file", "--body-file"):
+                out.append(a)
+            elif a.startswith(("--upload-file=", "--post-file=", "--body-file=")):
+                out.append(a.split("=", 1)[1])
+            elif a.startswith("-T") and len(a) > 2:
+                out.append(a[2:])
+    elif name in ("scp", "rsync"):
+        words = [a for a in args if not a.startswith("-")]
+        if words and ":" in words[-1]:
+            out += words[:-1]
+    return out
+
+
+def judge_leak(name, args, redirected, res):
+    found = list(sent_files(name, args))
+    if name in PRINTERS:
+        printed = printed_files(name, args)
+        if printed is not None:
+            found += printed + redirected
+    elif name in SENDERS or not name:
+        found += redirected
+    found = [f for f in found if env_file(f)]
+    if found:
+        res.no("it prints or sends %s, which holds secrets (load it with `set -a; . ./.env; set +a`, "
+               "or read .env.example)" % ", ".join(dict.fromkeys(found)))
+
+
+# Besides $TMPDIR and the scratchpad, where losing a data file loses nothing kept.
+SYSTEM_TEMP = ("/tmp", "/private/tmp", "/private/var/folders")
+GUARD_FILES = (".claude/settings.json", ".claude/hooks", ".codex/hooks.json", ".codex/hooks",
+               ".gemini/config/hooks.json", ".gemini/config/hooks")
+
+
+HOME_WORD = re.compile(r"^(?:~(?=/|$)|\$(?:HOME|\{HOME\}))")
+
+
+def follow_home(words, ctx):
+    """Note a HOME the command sets for what follows: `HOME=x` on its own, or exported."""
+    if words[:1] and words[0] in ("export", "declare", "typeset"):
+        words = words[1:]
+    matches = [ASSIGN.match(w) for w in words]
+    if all(matches):
+        for m in matches:
+            if m.group(1) == "HOME":
+                ctx.home = m.group(2)
+
+
+def at_home(word, ctx):
+    """`word` with ~ and $HOME read as the HOME the command set, or None when that HOME cannot be
+    read."""
+    if ctx.home is None or not HOME_WORD.match(word):
+        return word
+    if not os.path.isabs(ctx.home) or re.search(r"[$`]|__SUBST__", ctx.home):
+        return None
+    return HOME_WORD.sub(lambda m: ctx.home, word)
+
+
+def readable_path(word, ctx):
+    """The path `word` names, or None when it holds a variable or a substitution or its
+    directory is unknown."""
+    word = at_home(word, ctx)
+    if word is None or "__SUBST__" in word or PARAM_UNSAFE in word:
+        return None
+    return ctx.resolve(word)
+
+
+def guard_file(word, ctx, removing=False):
+    """True when `word` is one of this user's own guard files, or lies in one of the guard
+    directories; with `removing`, also a directory holding one. The home directory is the
+    password database's, so a test with a HOME of its own is left alone."""
+    path = readable_path(word, ctx)
+    if path is None:
+        return False
+    home = pwd.getpwuid(os.getuid()).pw_dir
+    fold = str.casefold if sys.platform == "darwin" else str
+    paths = {fold(path), fold(os.path.realpath(path))}
+    for name in GUARD_FILES:
+        kept = os.path.join(home, name)
+        for k in {fold(kept), fold(os.path.realpath(kept))}:
+            for p in paths:
+                if p == k or p.startswith(k + os.sep) or (removing and k.startswith(p + os.sep)):
+                    return True
+                if re.search(r"[*?\[]", p) and fnmatch.fnmatchcase(k, p):
+                    return True
+    return False
+
+
+def temporary_data(path):
+    real = os.path.realpath(path)
+    roots = temporary_roots() + [os.path.realpath(r) for r in SYSTEM_TEMP]
+    return any(real.startswith(r + os.sep) for r in roots)
+
+
+def judge_loss(word, ctx, res, what, only_existing=False):
+    """Ask before `word`, a .env or database file outside the temporary directories, is
+    overwritten, moved or deleted. A word the guard cannot read passes, as before."""
+    if not (env_file(word) or DATABASE_FILE.search(word)):
+        return
+    if re.search(r"[$`]|__SUBST__", re.sub(r"^\$(HOME|\{HOME\})", "~", word)) or PARAM_UNSAFE in word:
+        return
+    path = readable_path(word, ctx)
+    if path is None or temporary_data(path):
+        return  # an unknown directory is as unreadable as a variable
+    if only_existing and not re.search(r"[*?\[{]", path) and not os.path.lexists(path):
+        return
+    res.check("%s %s, a .env or database file that Git may not hold" % (what, word))
+
+
+def refuse_guard_file(word, res):
+    res.no("it writes, moves or deletes %s, one of the guard's own files" % word)
+
+
+def judge_write(redirect, target, ctx, res):
+    """A redirection that writes: `>` and its kin, or an appending one."""
+    if guard_file(target, ctx):
+        refuse_guard_file(target, res)
+    elif redirect not in (">>", "&>>", "<>"):
+        judge_loss(target, ctx, res, "the redirection overwrites", only_existing=True)
+
+
+def judge_files(name, args, ctx, res):
+    removed, written, lost = [], [], []
+    if name in ("rm", "unlink", "shred"):
+        removed = lost = parse(args).pos
+    elif name in ("mv", "cp", "ln", "install", "rsync"):
+        o = parse(args, "t" if name in ("mv", "cp", "ln", "install") else "", ("--target-directory",))
+        into = next((v for n, v in o.long if n == "--target-directory" and v), None)
+        for k, a in enumerate(args[:-1]):
+            if name != "rsync" and (a == "--target-directory" or re.match(r"^-[A-Za-z]*t$", a)):
+                into = args[k + 1]
+        words = [w for w in o.pos if w != into]
+        sources, dest = (words, into) if into else (words[:-1], words[-1] if len(words) > 1 else None)
+        if dest is not None:
+            written = [dest] + [os.path.join(dest, os.path.basename(w.rstrip("/"))) for w in sources]
+        if name == "mv":
+            removed = sources
+            for w in sources:
+                judge_loss(w, ctx, res, "mv moves away")
+            if dest is not None:
+                judge_loss(dest, ctx, res, "mv overwrites", only_existing=True)
+    elif name == "tee":
+        written = [a for a in args if not a.startswith("-")]
+    elif name == "truncate":
+        written = lost = parse(args, "sr", ("--size", "--reference")).pos
+    elif name == "dd":
+        written = [a[3:] for a in args if a.startswith("of=")]
+    elif name in ("sed", "perl") and any(re.match(r"^-[A-Za-z]*i|^--in-place", a) for a in args):
+        written = [a for a in args if a and not a.startswith("-")]
+    for w in removed:
+        if guard_file(w, ctx, removing=True):
+            refuse_guard_file(w, res)
+    for w in written:
+        if guard_file(w, ctx):
+            refuse_guard_file(w, res)
+    for w in lost:
+        judge_loss(w, ctx, res, "%s destroys" % name)
+
+
+PATCH_PATH = re.compile(r"^\*\*\* (Add File|Update File|Delete File|Move to): (.+?)\s*$", re.M)
+
+
+def judge_patch(patch, cwd):
+    """Codex's apply_patch: the files its headers name."""
+    res, ctx = Result(), Ctx(cwd)
+    for kind, path in PATCH_PATH.findall(patch):
+        if guard_file(path, ctx, removing=kind == "Delete File"):
+            refuse_guard_file(path, res)
+        elif kind == "Delete File":
+            judge_loss(path, ctx, res, "the patch deletes")
+    return res
 
 
 # --- commands ---------------------------------------------------------------
@@ -1793,11 +2123,14 @@ def analyze_argv(argv, ctx, res, depth, bodies, piped=(), forked=False):
                        "`function name { cmd; }`")
         return
     stdin = heredoc_bodies(argv, bodies) + stdin_files(argv, ctx) + list(piped)
+    redirected = [argv[k + 1] for k, a in enumerate(argv[:-1]) if a == "__STDIN_FILE__"]
+    follow_home(plain_args(argv), ctx)
     argv = unwrap(plain_args(argv), res, wrappers)
     name = os.path.basename(argv[0]) if argv else ""
     if name != "rm":
         res.not_rm = True  # anything else in the line could change an rm target first
     if not argv:
+        judge_leak("", [], redirected, res)  # zsh prints a file redirected to no command
         return
     if PARAM_UNSAFE in argv[0]:
         res.unsure(PARAM_UNSAFE_REASON)
@@ -1819,6 +2152,9 @@ def analyze_argv(argv, ctx, res, depth, bodies, piped=(), forked=False):
                    "cannot tell what runs; write the command out")
         return
     args = argv[1:]
+    judge_database(name, args, res, stdin)
+    judge_leak(name, args, redirected, res)
+    judge_files(name, args, ctx, res)
 
     if name in ("cd", "pushd", "popd"):
         other = [w for w in wrappers if w not in CD_KEEPS_BUILTIN]
@@ -2535,7 +2871,7 @@ def analyze_gh(args, ctx, res, stdin=()):
                 form, why = auto_merge_form(rest)
                 why = why or not_simple(res.command)
                 if why:
-                    res.unsure(auto_merge_rewrite(why, form, flags))
+                    res.unsure(auto_merge_rewrite(why, form, flags, rest))
                 elif form["mode"] == "auto":
                     res.auto_merges.append(form)   # verified once the identity is judged
                 # --disable-auto reduces what merges, so it is the agent's call
@@ -2574,6 +2910,11 @@ def gh_short_value(args, flag):
 
 BODY_REWRITE = ("pass it with `--input <path>` (a file of JSON) or `-F field=@<path>` (the field's text in a "
                 "file), with a literal path, which exists before the call")
+
+
+def stdin_body(stdin):
+    """What `-` reads, or None when the guard does not have it."""
+    return "\n".join(stdin) if stdin and UNREAD_STDIN not in stdin else None
 
 
 def analyze_gh_api(args, o, res, ctx, stdin=()):
@@ -2622,11 +2963,11 @@ def analyze_gh_api(args, o, res, ctx, stdin=()):
         elif a == "--input" or a.startswith("--input="):
             path = nxt if a == "--input" else a.split("=", 1)[1]
             k += 1 if a == "--input" else 0
-            body = "\n".join(stdin) if path == "-" else read_small(path, ctx.cwd)
-            if body is None or (path == "-" and not stdin):
+            body = stdin_body(stdin) if path == "-" else read_small(path, ctx.cwd)
+            if body is None:
                 (large if path != "-" and too_large(path, ctx.cwd) else unread).append(path)
             fields.append(body or "")
-            inputs.append((len(fields) - 1, body or "", body is not None and not (path == "-" and not stdin)))
+            inputs.append((len(fields) - 1, body or "", body is not None))
         elif a in GH_VALUE_LONG:
             k += 1      # --jq, --template, --header, --hostname, --cache, --preview: the next argument is theirs
         k += 1
@@ -2643,9 +2984,9 @@ def analyze_gh_api(args, o, res, ctx, stdin=()):
     for k, f in enumerate(fields):
         name, eq, value = f.partition("=")
         if eq and value.startswith("@") and k not in literal:
-            body = "\n".join(stdin) if value == "@-" else read_small(value[1:], ctx.cwd)
+            body = stdin_body(stdin) if value == "@-" else read_small(value[1:], ctx.cwd)
             if body is None:
-                (large if too_large(value[1:], ctx.cwd) else unread).append(value[1:])
+                (large if value != "@-" and too_large(value[1:], ctx.cwd) else unread).append(value[1:])
             fields[k] = name + "=" + (body or "")
     method = (method or ("POST" if fields else "GET")).upper()
     endpoint = o.pos[1] if len(o.pos) > 1 else ""
@@ -2763,6 +3104,20 @@ MERGE_VALUE_SHORT = "AFRbt"
 MERGE_VALUE_LONG = ("--author-email", "--body", "--body-file", "--match-head-commit", "--repo", "--subject")
 
 
+PLAIN_FLAG = re.compile(r"^--?[A-Za-z0-9][A-Za-z0-9=_-]*\Z")
+
+
+def merge_repos(rest):
+    """The values given to -R/--repo."""
+    for k, a in enumerate(rest):
+        if a in ("-R", "--repo"):
+            yield rest[k + 1] if k + 1 < len(rest) else ""
+        elif a.startswith("--repo="):
+            yield a[7:]
+        elif a.startswith("-R"):
+            yield a[2:].lstrip("=")
+
+
 def merge_flags(rest):
     """The flags gh reads in `gh pr merge <rest>`, without their values: `--body --auto` gives
     only --body."""
@@ -2844,7 +3199,7 @@ def auto_merge_refusal(why):
             "requires the owner's approval, and the rules for that are in %s" % (why, AUTO_MERGE_DOC))
 
 
-def auto_merge_rewrite(why, form, flags):
+def auto_merge_rewrite(why, form, flags, rest):
     """The refusal of an auto-merge whose form is what is wrong, with the command to send instead."""
     dropped = []
     if form:
@@ -2854,11 +3209,13 @@ def auto_merge_rewrite(why, form, flags):
         command = " ".join(words)
     else:
         # A command that asks to disarm is never told to arm.
-        if "--disable-auto" in flags:
-            command, kept = "gh pr merge <n> --disable-auto", ("--disable-auto",)
+        if any(f.split("=", 1)[0] == "--disable-auto" for f in flags):
+            command, kept = "gh pr merge <n> --disable-auto", ("--disable-auto", "-R", "--repo")
+            repo = next((v for v in merge_repos(rest) if REPO_SLUG.match(v)), None)
+            command += " -R " + repo if repo else ""
         else:
             command, kept = "gh pr merge <n> --auto -R owner/repo", ("--auto", "-R", "--repo")
-        dropped = list(dict.fromkeys(f for f in flags if f not in kept))
+        dropped = list(dict.fromkeys(f for f in flags if PLAIN_FLAG.match(f) and f.split("=", 1)[0] not in kept))
     left_out = " (it leaves out %s)" % ", ".join(dropped) if dropped else ""
     return ("%s. Send exactly `%s` as the whole command%s. A script that only holds that text belongs in "
             "a file, written with the file tool" % (auto_merge_refusal(why), command, left_out))
@@ -3326,11 +3683,15 @@ def run():
         else:
             cwd = base_cwd
     else:
-        if data.get("tool_name") != "Bash":
+        tool = data.get("tool_name")
+        if tool != "Bash" and not (CODEX and tool == "apply_patch"):
             return
         command = (data.get("tool_input") or {}).get("command") or ""
         cwd = data.get("cwd") or os.getcwd()
-    res = decide(command, cwd)
+    if not AGY and data.get("tool_name") == "apply_patch":
+        res = judge_patch(command, cwd)
+    else:
+        res = decide(command, cwd)
     if res.unset or res.hijack:
         reasons = list(res.deny)
         reasons.append("%s writes to GitHub" % ", ".join(res.writes))

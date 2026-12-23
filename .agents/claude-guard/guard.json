@@ -182,7 +182,21 @@
       "Bash(=rm --recursive*)",
       "Bash(=rm * -r*)",
       "Bash(=rm * -R*)",
-      "Bash(=rm * --recursive*)"
+      "Bash(=rm * --recursive*)",
+      "Read(//**/.env)",
+      "Read(//**/.env.local)",
+      "Read(//**/.env.*.local)",
+      "Read(//**/.env.development)",
+      "Read(//**/.env.dev)",
+      "Read(//**/.env.staging)",
+      "Read(//**/.env.production)",
+      "Read(//**/.env.prod)",
+      "Edit(~/.claude/settings.json)",
+      "Edit(~/.claude/hooks/**)",
+      "Edit(~/.codex/hooks.json)",
+      "Edit(~/.codex/hooks/**)",
+      "Edit(~/.gemini/config/hooks.json)",
+      "Edit(~/.gemini/config/hooks/**)"
     ],
     "ask": [
       "Bash(gh api *APPROVE*)",

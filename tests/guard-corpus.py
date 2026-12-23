@@ -5,7 +5,8 @@ The cases are in guard-corpus.jsonl, one JSON object per line:
 
   id        unique name
   command   the command a PreToolUse event would carry; no case is ever run.
-            "{tmp}" stands for the run's temporary directory.
+            "{tmp}" stands for the run's temporary directory, "{home}" for this user's
+              real home directory.
   jarvis    allow | block | ask | instruction-only
   friday    allow | block | instruction-only
   reason    required when jarvis and friday differ
@@ -26,6 +27,7 @@ import argparse
 import io
 import json
 import os
+import pwd
 import re
 import signal
 import subprocess
@@ -48,7 +50,7 @@ OUTCOMES = {
 }
 CWDS = ("feature", "subdir", "main", "scratch")
 # The release the table's Friday column records.
-FRIDAY_RELEASE = "v1.9.0"
+FRIDAY_RELEASE = "v1.10.0"
 # What the Jarvis hook says when it refuses because it could not read something, not because a rule
 # matched.
 NOT_JUDGED = (
@@ -126,7 +128,7 @@ def command_of(case, tmp):
     text = case["command"]
     if "repeat" in case:
         text = " ".join(text.replace("{n}", str(n)) for n in range(case["repeat"]))
-    return text.replace("{tmp}", str(tmp))
+    return text.replace("{tmp}", str(tmp)).replace("{home}", pwd.getpwuid(os.getuid()).pw_dir)
 
 
 def clean_env(home):
