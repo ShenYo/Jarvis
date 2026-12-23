@@ -1232,6 +1232,22 @@ def scan_param_expansion(text, start, outer_quote, subs, problems, slash_op=Fals
     return "${" + body + ("}" if brace_depth == 0 else ""), j
 
 
+# What stands before a <(...) whose output a shell runs, and the shell in a >(...).
+SHELL_READS = re.compile(
+    r"(?:^|[\s;&|({/])(?:source|\.|bash|sh|zsh|dash|ksh)(?:\s+-\S+)*\s+(?:<\s*)?\Z")
+SHELL_NAMED = re.compile(r"\b(?:bash|sh|zsh|dash|ksh)\b")
+
+
+def _as_pipe(opener, sub_text, before):
+    """`sh <(cmd)` and `cmd > >(sh)` as the pipe they are, or None: `before` is the text up to
+    the substitution, from the last >(...)."""
+    if opener == "<(" and SHELL_READS.search(before[-200:]):
+        return "(\n%s\n) | sh" % sub_text
+    if opener == ">(" and SHELL_NAMED.search(sub_text):
+        return "%s | (\n%s\n)" % (re.sub(r"[0-9&]*>\s*\Z", "", before), sub_text)
+    return None
+
+
 def _heredoc_leaves_substitution(sub_text, backticks):
     """Whether a heredoc opened in this substitution may have its body outside it: one on the
     last line, or any in backticks, which the shells close before they look for a body."""
@@ -1251,6 +1267,7 @@ def cut_substitutions(text, subs, problems, depth=0, in_body=False):
     out = []
     i, n = 0, len(text)
     array_end = 0 if "\n" in text else n  # an array value before this has been looked at
+    written_from = 0  # after the last <(...) or >(...)
     quote = '"' if in_body else None
     arithmetic_end = 0  # an opener before this is inside arithmetic already read
     closers = ""  # what may follow a shift in the arithmetic being read
@@ -1357,10 +1374,16 @@ def cut_substitutions(text, subs, problems, depth=0, in_body=False):
         opener = text[i:i + 2]
         if opener == "$(" or (quote is None and (opener in ("<(", ">(") or (
                 opener == "=(" and (i == 0 or text[i - 1] in " \t\n;&|(<>{")))):
+            at = i
             sub_text, i = _scan_paren_sub(text, i + 2, problems)
             if _heredoc_leaves_substitution(sub_text, False):
                 problems.append(HEREDOC_IN_SUBST_REASON)
             subs.append(sub_text)
+            if opener in ("<(", ">("):
+                piped = _as_pipe(opener, sub_text, text[written_from:at])
+                if piped:
+                    subs.append(piped)
+                written_from = i
             out.append("__SUBST__" + (SPLIT if quote is None else ""))
             continue
         if c == "`":
@@ -1607,7 +1630,8 @@ def segments(text):
     reads a redirection; a subshell's parentheses
     come through as their own ("(", None, False, []) and (")", None, False, []) so
     the caller can scope a cd inside one, and a pipe after a group as
-    ("group", None, False, (start, end)), the entries of the group."""
+    ("group", None, False, (start, end)), the entries of the group; one that a pipe feeds
+    stands between a "feed" and a "fed" entry."""
     global TWO_WAYS, ARGUMENT_SEEN
     if DASH_QUOTES:
         # A line with an unclosed quote is a syntax error, before which dash has run the rest.
@@ -1643,6 +1667,7 @@ def segments(text):
             found.append([w for at, w in enumerate(seg) if at not in files])
         return found
 
+    feeds = False  # whether a pipe feeds the group just opened or closed
     groups, closed, last = [], None, None  # open groups; the group just closed; the last separator
     k = 0
     while k < len(tokens):
@@ -1668,9 +1693,12 @@ def segments(text):
                     out.append(["group", None, False, closed])
             seg, starts, files = [], [], set()
             if t in ("{", "("):
-                groups.append((len(out), last in FORKS))
+                feeds = last in ("|", "|&")
+                if feeds:
+                    out.append(["feed", None, False, []])
+                groups.append((len(out), last in FORKS, feeds))
             elif t in ("}", ")") and groups:
-                start, piped = groups.pop()
+                start, piped, feeds = groups.pop()
                 closed = (start, len(out))
                 words = [e for e in out[start:] if e[1]]
                 if words and words[0][1][0] == ARRAY_VALUE:
@@ -1688,6 +1716,9 @@ def segments(text):
                 op = None
             else:
                 op = t
+            if t in ("}", ")") and closed and feeds:
+                out.append(["fed", None, False, []])
+                feeds = False
         elif t.isdigit() and nxt in REDIRECTS:
             pass  # the fd number in 2>/dev/null is not a word of the command
         elif t in REDIRECTS or t == "<<<":
@@ -1764,6 +1795,7 @@ def analyze_text(text, ctx, res, depth=0, bodies=None):
     outer, prev = [], None
     entries, start = segments(text), 0  # where the pipeline being read starts
     fed = {}  # how far a pipeline has been judged for a shell, and for an interpreter
+    feeds, begins = [], {}  # what open groups are fed: (start, end); where a fed group's pipeline starts
     for at, (op, seg, forked, tails) in enumerate(entries):
         if op == "(":
             outer.append(ctx)
@@ -1777,19 +1809,28 @@ def analyze_text(text, ctx, res, depth=0, bodies=None):
                 judge_write(redirect, target, ctx, res)
             continue
         if op == "group":
-            start = tails[0]
+            start = begins.get(tails[0], tails[0])
+            continue
+        if op == "feed":
+            feeds.append((start, at))
+            begins[at + 1] = start
+            continue
+        if op == "fed":
+            feeds.pop()
             continue
         if op not in ("|", "|&"):
             # What a loop, an if or a case writes comes from the commands before its last word.
             start = 0 if seg[0] in ("done", "fi", "esac") else at
         flow = []
-        if op in ("|", "|&") and any(map(reads_commands, seg)):
-            key = (start, any(os.path.basename(w) in SHELLS for w in seg))
-            since, fed[key] = fed.get(key, start), at
-            for _, words, _, others in entries[since:at]:
-                if words:
-                    for each in [words] + others:
-                        flow += written_text(each, ctx, bodies)
+        sources = feeds + [(start, at)] if op in ("|", "|&") else feeds
+        if sources and any(map(reads_commands, seg)):
+            for begin, end in sources:
+                key = (begin, any(os.path.basename(w) in SHELLS for w in seg))
+                since, fed[key] = fed.get(key, begin), end
+                for _, words, _, others in entries[since:end]:
+                    if words:
+                        for each in [words] + others:
+                            flow += written_text(each, ctx, bodies)
         piped = piped_text(prev, ctx, bodies) if op in ("|", "|&") and prev else []
         analyze_argv(seg, ctx, res, depth, bodies, piped, forked, flow)
         if len(tails) > MAX_KEPT:

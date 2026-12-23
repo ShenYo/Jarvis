@@ -2350,6 +2350,18 @@ probe allow "for i in 1 2; do echo \"it's \$i\"; done | sort"
 probe allow "( echo \"$F\" ) | grep push"
 probe allow "echo \"$F\"; echo ls | sh"
 
+echo "== a pipe into a group, and <( ) and >( ) with a shell"
+for c in "echo \"$F\" | (sh)" "echo \"$F\" | { sh; }" "echo \"$F\" | ( ls && bash -s )" "echo \"$F\" | { cat; } | sh" \
+         "bash <(echo \"$F\")" "source <(echo \"$F\")" ". <(echo \"$F\")" "sh < <(echo \"$F\")" "bash -x <(echo ls; echo \"$F\")" \
+         "echo \"$F\" > >(sh)" "echo \"$F\" | tee >(sh)" "echo ls > >(bash); echo \"$F\" > >(bash)"; do
+  probe deny "$c"
+done
+for c in 'echo ls | (sh)' "echo \"$F\" | (cat); sh -c ls" "echo \"$F\" | { grep push; }" 'source <(kubectl completion zsh)' \
+         'bash <(echo ls)' "diff <(echo \"$F\") <(echo b)" "bash x.sh <(echo \"$F\")" 'exec > >(tee log.txt) 2>&1' \
+         "echo \"$F\" > >(cat)" 'make 2> >(bash filter.sh >&2)' 'echo a | (cat; echo b) | sort'; do
+  probe allow "$c"
+done
+
 echo "== a brace expansion in the arguments of a judged command"
 probe deny 'git reset --har{d,}'
 probe deny 'git reset --har{d..d}'

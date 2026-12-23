@@ -285,7 +285,8 @@ directory before it: write `f() { …; }` or `git -C`.
 What a pipeline feeds to a shell or an interpreter is judged where the guard can
 read it: a heredoc, a file given to `cat`, and what `echo` and `printf` are given,
 also inside a `( … )`, a `{ … }`, a loop, an `if` or `repeat`, and through a filter
-(`echo … | cat | sh`). It does not know which commands of a loop run, so it judges
+(`echo … | cat | sh`), into a group (`… | (sh)`), and through `sh <(…)`,
+`source <(…)`, `sh < <(…)` and `… > >(sh)`. It does not know which commands of a loop run, so it judges
 each on its own and all of them together. Strings of `python -c`, `node -e` and
 similar code are judged with their escapes read, and so is a program with the list
 of its arguments (`execFileSync("find", [".", "-delete"])`).
