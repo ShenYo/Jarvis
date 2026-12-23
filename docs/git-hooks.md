@@ -66,7 +66,8 @@ git push origin --delete <branch>
 It refuses without asking when a variable that an agent CLI sets, such as
 `CLAUDECODE` or `JARVIS_AGENT_IDENTITY`, is present, or when there is no
 terminal. So `!` inside a Claude Code session does not work. Deleting the
-default branch is refused for everyone.
+default branch is refused for everyone; the hook reads which one that is from
+this clone's `origin/HEAD`, so a stale one protects the old default branch.
 
 Two gaps remain. Git does not tell the hook which refs `git push --mirror`
 deletes, so that form is neither asked about nor refused here; the guard refuses

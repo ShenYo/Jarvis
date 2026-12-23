@@ -94,7 +94,7 @@ g reset -q -- config.txt
 
 # Run a command as a person would, on a terminal and with no agent variable set,
 # or with no terminal at all. Each question gets the next of the answers, which
-# "|" separates; "^D" ends the input, and a question past the last gets Enter.
+# "|" separates; "^D" ends the input, after the text before it, and a question past the last gets Enter.
 # A case that hangs is killed after 20 seconds and fails, whatever it wanted.
 cat >"$root/as.py" <<'EOF'
 import os, pty, select, signal, subprocess, sys, time
@@ -127,7 +127,10 @@ while True:
     if seen.count(b"to cancel: ") > asked:
         reply = answers[asked] if asked < len(answers) else ""
         asked += 1
-        os.write(fd, b"\x04" if reply == "^D" else reply.encode() + b"\n")
+        if reply.endswith("^D"):
+            os.write(fd, reply[:-2].encode() + b"\x04\x04")
+        else:
+            os.write(fd, reply.encode() + b"\n")
 os.write(1, seen)
 status = os.waitpid(pid, 0)[1]
 sys.exit(os.WEXITSTATUS(status) if os.WIFEXITED(status) else 1)
@@ -157,6 +160,7 @@ for part in c feat eat/; do
   expect refused "a deletion answered with only '$part'" on_tty "$part" "${push[@]}" :feat/c
 done
 expect refused "a deletion answered with the end of input" on_tty "^D" "${push[@]}" :feat/c
+expect refused "a deletion answered with the name but no Enter" on_tty "feat/c^D" "${push[@]}" :feat/c
 expect refused "two deletions with only the first confirmed" on_tty "feat/a|" "${push[@]}" :feat/a :feat/c
 expect accepted "... and the first is left too" remote_has refs/heads/feat/a
 expect accepted "every refused deletion left the branch" remote_has refs/heads/feat/c
