@@ -316,33 +316,45 @@ Git cannot undo these, so the hook judges them too:
 
 | What | Commands the hook reads | Claude Code | Codex, agy |
 | --- | --- | --- | --- |
-| Wiping a database | `dropdb`; `DROP TABLE`, `DATABASE` or `SCHEMA` given to `psql`, `mysql`, `mariadb` or `sqlite3` (an argument, a heredoc, a here-string, a file redirected in, or a pipe from `echo`, `printf` or `cat`), also behind `docker exec` or `compose exec`; `docker compose down -v`; `docker volume rm` and `prune`; `alembic downgrade`; Django's `flush` and `migrate <app> zero` | asks | refuses |
-| Losing a data file | `rm`, `unlink`, `shred`, `mv`, `truncate` or a `>` redirection on `.env`, `.env.<name>` or a `.db`, `.db3`, `.sqlite` or `.sqlite3` file outside the temporary directories | asks | refuses |
-| Leaking a `.env` | printing it (`cat`, `head`, `grep`, `sed`, `awk` and their kin, or a redirection to no command) or sending it (`curl`, `wget`, `scp`, `rsync`, or a redirection into `nc` or `ssh`) | refuses | refuses |
-| Turning the guard off | writing, moving or deleting this user's `~/.claude/settings.json`, `~/.claude/hooks/`, `~/.codex/hooks.json`, `~/.codex/hooks/`, `~/.gemini/config/hooks.json` or `~/.gemini/config/hooks/` | refuses | refuses |
+| Wiping a database | `dropdb`; `DROP TABLE`, `DATABASE` or `SCHEMA` given to `psql`, `mysql`, `mariadb` or `sqlite3` (an argument, a heredoc, a here-string, a file redirected in, or a pipe from `echo`, `printf` or `cat`); `docker compose down -v`; `docker volume rm` and `prune`; `alembic downgrade`; Django's `flush` and `migrate <app> zero`. The same commands behind `docker exec` or `run`, their shell's `-c` text included, and behind `uv`, `poetry` or `pipenv run` | asks | refuses |
+| Losing a data file | `rm`, `unlink`, `shred`, `mv`, `truncate` or a `>` redirection on `.env`, `.env.<name>` or a `.db`, `.db3`, `.sqlite` or `.sqlite3` file outside the temporary directories, and `cp`, `install` or `tee` onto one that exists | asks | refuses |
+| Leaking a `.env` | printing it (`cat`, `head`, `grep`, `sed`, `awk`, `jq` and their kin, or a redirection to no command) or sending it (`curl`, `wget`, `scp`, `rsync`, or a redirection into `nc` or `ssh`) | refuses | refuses |
+| Turning the guard off | writing, moving, deleting or changing the mode or owner of this user's `~/.claude/settings.json`, `~/.claude/hooks/`, `~/.codex/hooks.json`, `~/.codex/hooks/`, `~/.gemini/config/hooks.json` or `~/.gemini/config/hooks/`, also through `curl -o`, `wget -O`, `find` and `apply_patch` | refuses | refuses |
 
-`.env.example`, `.env.sample` and `.env.template` are free, and so are loading
-a file (`set -a; . ./.env; set +a`, `docker compose --env-file`) and asking
-about it (`grep -q`, `grep -c`, `ls`, `wc`). The home directory of the last row
-comes from the password database, so a test with a `HOME` of its own is not
-touched; the installers are script files the owner runs. The temporary
-directories are `$TMPDIR`, the scratchpad, `/tmp` and `/private/var/folders`.
-A `>` asks only where the file is already there.
+These are free: `.env.example`, `.sample`, `.template`, `.dist`, `.defaults`,
+`.schema` and `.d.ts`, and a template ending in `.md`; loading a file
+(`set -a; . ./.env; set +a`, `docker compose --env-file`); asking about it
+(`grep -q`, `grep -c`, `ls`, `wc`); and a `sqlite3` database in memory or in a
+temporary directory. `.env.test` is not free: it often holds the keys of a real
+test service. A `>`, `cp`, `install` or `tee` asks only where the file is
+already there. The temporary directories are `$TMPDIR`, the scratchpad, `/tmp`
+and `/private/var/folders`.
+
+The home directory of the last row comes from the password database, so a test
+with a `HOME` of its own is not touched; the installers are script files the
+owner runs.
 
 Claude Code's own file tools are covered by permission rules: `Read` is denied
 on `.env` and the common `.env.<name>` files (`local`, `development`, `dev`,
 `staging`, `production`, `prod`), which in Claude Code also stops its `Edit`
-and `Write` there, and `Edit` is denied on the guard's files. Under Codex the
+and `Write` there, and `Edit` is denied on the guard's files. Claude Code can
+apply those rules to redirections and file commands in Bash too, so it may
+refuse a `sed -i` or `>` on a `.env` that the hook lets through. Under Codex the
 hook also reads the file headers of `apply_patch`.
 
 What still passes:
 
 - a script file, and code an interpreter runs (`python -c`, a migration tool);
-- SQL from a file a client opens itself (`psql -f`), or from a program's output;
+- SQL from a file a client opens itself (`psql -f`), from a program's output,
+  or past the first 256 KB of a file redirected or piped in;
 - a path held in a variable, or one the hook cannot resolve: `rm "$f"`,
   `cat "$f"`;
-- a `.env` read in other ways: `git diff`, `grep -r` over a directory, `cp` to
-  another name and then `cat`, a command in a container;
+- a `.env` read in other ways: `git diff`, `grep -r` over a directory, a
+  wildcard that does not spell the name out, a copy read afterwards, a command
+  in a container;
+- a search with a long option the hook does not know, before the file names;
+- a guard file changed by Git, by interpreter code, or by copying a whole
+  directory over the one that holds it;
 - agy's file tools, which are not hooked.
 
 ### Asked or refused

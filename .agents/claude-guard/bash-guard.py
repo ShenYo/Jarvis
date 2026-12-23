@@ -1496,7 +1496,7 @@ BRACE_REASON = (
     "words out")
 
 
-def brace_words(word):
+def expanded_word(word):
     """The words bash and zsh make of a word with a brace expansion, or None when they are too
     many. Of a range of numbers only its ends: a number makes no option."""
     raw = getattr(word, "raw", "")
@@ -1859,7 +1859,7 @@ def piped_text(seg, ctx, bodies):
         for a in args:
             if not a.startswith("-"):
                 body = read_small(a, ctx.cwd)
-                out.append(body if body is not None else UNREAD_STDIN)
+                out.append(body if body is not None else unread_stdin(a, ctx.cwd))
     return out
 
 
@@ -1868,35 +1868,70 @@ def stdin_files(seg, ctx):
     for k, a in enumerate(seg):
         if a == "__STDIN_FILE__" and k + 1 < len(seg):
             body = read_small(seg[k + 1], ctx.cwd)
-            out.append(body if body is not None else UNREAD_STDIN)
+            out.append(body if body is not None else unread_stdin(seg[k + 1], ctx.cwd))
     return out
 
 
 # --- databases, .env and database files, the guard's own files ---------------
 
-# The last word of `DROP ...` that loses data. Strings and comments are taken out first.
+# The last word of `DROP ...` that loses data. Strings and comments are taken out first; in MySQL a
+# double-quoted word is a string too, elsewhere it names a table.
 SQL_WIPE = re.compile(r"\bDROP\s+(?:TEMP(?:ORARY)?\s+)?(?:TABLE|DATABASE|SCHEMA)\b", re.I)
 SQL_DATA = re.compile(r"'(?:[^'\\]|\\.|'')*'|--[^\n]*|/\*.*?\*/", re.S)
-# Each client and the option that takes the SQL; sqlite3 takes it as operands.
-SQL_CLIENTS = {"psql": ("c", "--command"), "mysql": ("e", "--execute"),
-               "mariadb": ("e", "--execute"), "sqlite3": (None, None)}
+MYSQL_DATA = re.compile(r"\"(?:[^\"\\]|\\.|\"\")*\"|" + SQL_DATA.pattern, re.S)
+# Each client, its option that takes the SQL, and its short options that take a value.
+SQL_CLIENTS = {"psql": ("c", "--command", "cdfFhLopPRTUv"), "mysql": ("e", "--execute", "ehPSuD"),
+               "mariadb": ("e", "--execute", "ehPSuD"), "sqlite3": (None, None, "")}
 DOCKER_VALUE = ("-H", "--host", "--context", "-c", "-f", "--file", "-p", "--project-name",
-                "--profile", "--env-file", "--project-directory", "-l", "--log-level")
+                "--profile", "--env-file", "--project-directory", "-l", "--log-level",
+                "--progress", "--ansi", "--parallel", "--config")
+RUNNER_VALUE = ("-C", "--directory", "--project", "-P", "--env-file", "--with", "--with-requirements",
+                "--with-editable", "--python", "-p", "--group", "--extra", "--package", "--index-url")
+MANAGE_VALUE = ("--database", "--settings", "--pythonpath", "--verbosity", "-v")
 
 
-def client_sql(name, args):
-    letter, long = SQL_CLIENTS[name]
-    if letter is None:
-        return args[1:] if args else []
-    out = []
+def short_value(word, letter, valued, after):
+    """The value `letter` takes in the group of short options `word`: the rest of the word, or
+    `after`, the next one. None when the group does not give the letter as an option; `valued` are
+    the letters that take the rest of a word as their value."""
+    if not word.startswith("-") or word.startswith("--"):
+        return None
+    for j in range(1, len(word)):
+        if word[j] == letter:
+            return word[j + 1:] or after
+        if word[j] in valued:
+            return None
+    return None
+
+
+def option_values(args, letter, longs, valued):
+    """Each value given to the option `letter` or to one of its long names."""
     for k, a in enumerate(args):
-        nxt = args[k + 1] if k + 1 < len(args) else ""
-        if a == long:
-            out.append(nxt)
-        elif a.startswith(long + "="):
-            out.append(a[len(long) + 1:])
-        elif a.startswith("-") and not a.startswith("--") and letter in a[1:]:
-            out.append(a[a.index(letter, 1) + 1:] or nxt)
+        after = args[k + 1] if k + 1 < len(args) else ""
+        name, eq, value = a.partition("=")
+        if a in longs:
+            yield after
+        elif eq and name in longs:
+            yield value
+        elif letter and short_value(a, letter, valued, after) is not None:
+            yield short_value(a, letter, valued, after)
+
+
+def operands(args, valued="", longs=()):
+    """The words that are neither options nor their values."""
+    out, k = [], 0
+    while k < len(args):
+        a = args[k]
+        if a == "--":
+            return out + args[k + 1:]
+        if a.startswith("--"):
+            k += 2 if a in longs else 1
+        elif a.startswith("-") and len(a) > 1:
+            end = next((j for j in range(1, len(a)) if a[j] in valued), None)
+            k += 2 if end == len(a) - 1 else 1
+        else:
+            out.append(a)
+            k += 1
     return out
 
 
@@ -1908,32 +1943,134 @@ def after_options(args, valued=DOCKER_VALUE):
     return args[k:]
 
 
-def wipes_database(name, args, stdin):
+class Unread(str):
+    """UNREAD_STDIN for a file too large to read whole, with its start for the database rules."""
+    head = ""
+
+
+def unread_stdin(path, cwd):
+    """The stand-in for a file the guard did not read."""
+    out = Unread(UNREAD_STDIN)
+    try:
+        full = os.path.join(cwd or os.getcwd(), os.path.expanduser(path))
+        if stat.S_ISREG(os.stat(full).st_mode):
+            with open(full, encoding="utf-8", errors="replace") as fh:
+                out.head = fh.read(BODY_LIMIT)
+    except Exception:
+        pass
+    return out
+
+
+def sqlite_sql(args, ctx):
+    """The SQL given to sqlite3, or none when the database is in memory or a temporary file."""
+    words, sql, k = [], [], 0
+    while k < len(args):
+        a = args[k]
+        name = "-" + a.lstrip("-")
+        if a.startswith("-"):
+            if name == "-cmd":
+                sql += args[k + 1:k + 2]
+            k += 2 if name in ("-cmd", "-init", "-separator", "-newline", "-nullvalue") else 1
+        else:
+            words.append(a)
+            k += 1
+    database = words[0] if words else ":memory:"
+    path = readable_path(database, ctx)
+    if database in ("", ":memory:") or (path is not None and temporary_data(path)):
+        return None
+    return sql + words[1:]
+
+
+def client_wipes(name, args, ctx, stdin):
+    """What a database client wipes, or None."""
+    letter, long, valued = SQL_CLIENTS[name]
+    if letter is None:
+        given = sqlite_sql(args, ctx)
+        if given is None:
+            return None
+    else:
+        given = list(option_values(args, letter, (long,), valued))
+    data = MYSQL_DATA if name in ("mysql", "mariadb") else SQL_DATA
+    for sql in given + [getattr(s, "head", s) for s in stdin]:
+        if SQL_WIPE.search(data.sub(" ", sql)):
+            return "a DROP TABLE, DATABASE or SCHEMA given to %s" % name
+    return None
+
+
+def shell_wipes(args, stdin, depth):
+    """What the text a shell in a container runs would wipe, read by the same rules."""
+    mode, code = shell_mode(args)
+    if mode == "script":
+        return None
+    texts = [code] if mode == "c" else [getattr(s, "head", s) for s in stdin]
+    for text in texts:
+        inside = Result()
+        analyze_text(text, Ctx(None), inside, depth + 1)
+        for why in inside.ask:
+            if why.startswith("it wipes a database ("):
+                return why[len("it wipes a database ("):-1]
+        if mode == "c" and re.search(r"\b(?:psql|mysql|mariadb|sqlite3)\b", text):
+            for sql in stdin:  # what is piped into the container reaches the client
+                if SQL_WIPE.search(SQL_DATA.sub(" ", getattr(sql, "head", sql))):
+                    return "a DROP TABLE, DATABASE or SCHEMA piped into a container"
+    return None
+
+
+def container_wipes(args, ctx, stdin, depth):
+    """`docker exec|run ... <command>`: the first word that is a command these rules know is judged
+    as that command."""
+    for k, a in enumerate(args):
+        inner, rest = os.path.basename(a), args[k + 1:]
+        if inner in SHELLS:
+            what = shell_wipes(rest, stdin, depth)
+        elif (inner in SQL_CLIENTS or inner in ("dropdb", "alembic", "manage.py", "django-admin",
+                                                "uv", "poetry", "pipenv") or INTERPRETERS.match(inner)):
+            what = wipes_database(inner, rest, ctx, stdin, depth)
+        else:
+            continue
+        if what:
+            return what
+    return None
+
+
+def wipes_database(name, args, ctx, stdin, depth=0):
     """What wipes a database here, or None."""
     if name == "dropdb":
-        return "dropdb"
+        return None if "--help" in args or "-?" in args else "dropdb"
     if name in SQL_CLIENTS:
-        for sql in client_sql(name, args) + list(stdin):
-            if SQL_WIPE.search(SQL_DATA.sub(" ", sql)):
-                return "a DROP TABLE, DATABASE or SCHEMA given to %s" % name
-        return None
-    if name in ("uv", "poetry", "pipenv") and args[:1] == ["run"]:
-        rest = after_options(args[1:], ())
-        return wipes_database(os.path.basename(rest[0]), rest[1:], stdin) if rest else None
+        return client_wipes(name, args, ctx, stdin)
+    if name in ("uv", "poetry", "pipenv"):
+        rest = after_options(args, RUNNER_VALUE)
+        if rest[:1] != ["run"]:
+            return None
+        rest = rest[1:]
+        while rest and rest[0].startswith("-") and rest[0] not in ("-m", "--module"):
+            rest = rest[2 if rest[0] in RUNNER_VALUE else 1:]
+        if rest[:1] in (["-m"], ["--module"]):
+            return wipes_database("python", ["-m"] + rest[1:], ctx, stdin, depth)
+        return wipes_database(os.path.basename(rest[0]), rest[1:], ctx, stdin, depth) if rest else None
     if INTERPRETERS.match(name):
-        if "-m" in args[:-1]:
-            k = args.index("-m")
-            module, rest = args[k + 1], args[k + 2:]
-            module = "django-admin" if module == "django" else module
-        else:
-            rest = after_options(args, ("-W", "-X"))
-            module, rest = (os.path.basename(rest[0]), rest[1:]) if rest else ("", [])
-        return wipes_database(module, rest, stdin) if module in ("alembic", "django-admin", "manage.py") else None
+        module, rest = "", []
+        for k, a in enumerate(args):
+            value = short_value(a, "m", "cmWX", args[k + 1] if k + 1 < len(args) else "")
+            if value is not None:
+                module, rest = value, args[k + (1 if a.endswith(value) else 2):]
+                module = "django-admin" if module == "django" else module
+                break
+            if not a.startswith("-") and (not k or args[k - 1] not in ("-W", "-X")):
+                module, rest = os.path.basename(a), args[k + 1:]
+                break
+        if module in ("alembic", "django-admin", "manage.py"):
+            return wipes_database(module, rest, ctx, stdin, depth)
+        return None
+    if name in ("alembic", "manage.py", "django-admin") and ("--help" in args or "-h" in args):
+        return None
     if name == "alembic":
-        return "alembic downgrade" if "downgrade" in args else None
+        words = after_options(args, ("-c", "--config", "-n", "--name", "-x"))
+        return "alembic downgrade" if words[:1] == ["downgrade"] else None
     if name in ("manage.py", "django-admin"):
-        words = [a for a in args if not a.startswith("-")]
-        if words[:1] == ["flush"] or (words[:1] == ["migrate"] and words[-1] == "zero"):
+        words = operands(args, "v", MANAGE_VALUE)
+        if words[:1] == ["flush"] or (words[:1] == ["migrate"] and words[2:3] == ["zero"]):
             return "Django's %s" % " ".join(words)
         return None
     if name in ("docker", "docker-compose", "podman"):
@@ -1941,32 +2078,59 @@ def wipes_database(name, args, stdin):
         compose = name == "docker-compose"
         if rest[:1] == ["compose"]:
             compose, rest = True, after_options(rest[1:])
+        elif rest[:1] == ["container"]:
+            rest = rest[1:]
         if compose and rest[:1] == ["down"] and any(
-                a == "--volumes" or re.match(r"^-[a-z]*v", a) for a in rest[1:]):
+                a == "--volumes" or (a.startswith("--volumes=") and not a.endswith("=false"))
+                or short_value(a, "v", "t", "") is not None for a in rest[1:]):
             return "compose down with --volumes"
         if not compose and rest[:1] == ["volume"] and rest[1:2] in (["rm"], ["remove"], ["prune"]):
-            return "docker volume %s" % rest[1]
-        if rest[:1] in (["exec"], ["run"]):  # a client run inside the container
-            for k, a in enumerate(rest[1:], 1):
-                inner = os.path.basename(a)
-                if inner in SQL_CLIENTS or inner == "dropdb":
-                    return wipes_database(inner, rest[k + 1:], stdin)
+            return None if "--help" in rest else "docker volume %s" % rest[1]
+        if rest[:1] in (["exec"], ["run"]):
+            return container_wipes(rest[1:], ctx, stdin, depth)
     return None
 
 
-def judge_database(name, args, res, stdin):
-    what = wipes_database(name, args, stdin)
+def judge_database(name, args, ctx, res, stdin, depth):
+    what = wipes_database(name, args, ctx, stdin, depth)
     if what:
         res.check("it wipes a database (%s)" % what)
 
 
-ENV_TEMPLATES = (".example", ".sample", ".template")
+# Names of a .env that holds no secret.
+ENV_TEMPLATES = (".example", ".sample", ".template", ".dist", ".defaults", ".schema", ".d.ts",
+                 ".example.md", ".sample.md", ".template.md")
 DATABASE_FILE = re.compile(r"\.(?:db|db3|sqlite|sqlite3)\Z", re.I)
 # Commands that print what a file holds.
 PRINTERS = {"cat", "head", "tail", "less", "more", "nl", "od", "xxd", "hexdump", "strings", "bat",
             "cut", "sort", "uniq", "base64", "tac", "diff", "paste", "column", "grep", "egrep",
             "fgrep", "rg", "sed", "awk", "gawk", "jq"}
 SENDERS = {"curl", "wget", "nc", "ncat", "socat", "ssh", "mail"}
+
+# grep's and rg's options: a long one that is in neither list may take the next word, so a command
+# that has one is passed rather than have its search pattern read as a file.
+SEARCH_VALUED = {
+    "grep": ("efmABCdD", """--regexp --file --max-count --include --exclude --exclude-dir --exclude-from
+        --include-dir --context --after-context --before-context --label --devices --directories
+        --binary-files --group-separator""".split()),
+    "rg": ("efmABCdgtTjMEr", """--regexp --file --max-count --glob --iglob --type --type-not --type-add
+        --type-clear --sort --sortr --color --colors --context --after-context --before-context
+        --max-columns --max-depth --max-filesize --threads --replace --encoding --engine --pre
+        --pre-glob --ignore-file --path-separator --context-separator --field-match-separator
+        --field-context-separator --hyperlink-format""".split()),
+}
+SEARCH_FLAGS = set("""--recursive --dereference-recursive --ignore-case --line-number --extended-regexp
+    --fixed-strings --perl-regexp --basic-regexp --word-regexp --line-regexp --invert-match
+    --only-matching --with-filename --no-filename --no-messages --byte-offset --text --null --null-data
+    --line-buffered --initial-tab --color --colour --no-ignore --hidden --smart-case --case-sensitive
+    --no-heading --heading --column --no-column --pretty --multiline --multiline-dotall --json --follow
+    --no-config --vimgrep --stats --trim --no-line-number --pcre2 --search-zip --unrestricted
+    --one-file-system --sort-files --no-ignore-vcs""".split())
+SEARCH_SILENT = {"--count", "--quiet", "--silent", "--files", "--files-with-matches",
+                 "--files-without-match", "--count-matches", "--help"}
+# jq's options and how many of the following words each takes.
+JQ_VALUES = {"--arg": 2, "--argjson": 2, "--slurpfile": 2, "--rawfile": 2, "--indent": 1, "-L": 1,
+             "--library-path": 1}
 
 
 def env_file(word):
@@ -1975,53 +2139,147 @@ def env_file(word):
             and not base.endswith(ENV_TEMPLATES))
 
 
-def gives(args, letters, valued, longs):
-    """True when the pattern or script comes from an option, so every operand is a file. `valued`
-    are the short options that take the rest of the word."""
-    short = re.compile(r"^-[^-%s]*[%s]" % (valued, letters))
-    return any(short.match(a) or a.split("=", 1)[0] in longs for a in args)
+def searched_files(name, args):
+    """The files grep or rg prints lines of, or None when it prints none or the guard cannot tell
+    which word is the pattern."""
+    valued, longs = SEARCH_VALUED["rg" if name == "rg" else "grep"]
+    words, given, k = [], False, 0
+    while k < len(args):
+        a = args[k]
+        after = args[k + 1] if k + 1 < len(args) else ""
+        k += 1
+        if a == "--":
+            words += args[k:]
+            break
+        if a.startswith("--"):
+            flag, eq, _ = a.partition("=")
+            if flag in SEARCH_SILENT:
+                return None
+            given = given or flag in ("--regexp", "--file")
+            if eq:
+                continue
+            if flag in ("--color", "--colour"):
+                k += after in ("always", "never", "auto")
+            elif flag in longs:
+                k += 1
+            elif flag not in SEARCH_FLAGS:
+                return None
+        elif a.startswith("-") and len(a) > 1:
+            for j in range(1, len(a)):
+                if a[j] in valued:
+                    given = given or a[j] in "ef"
+                    k += j == len(a) - 1
+                    break
+                if a[j] in "cqlL":
+                    return None
+        else:
+            words.append(a)
+    return words if given else words[1:]
+
+
+def jq_files(args):
+    """The files jq reads. Its filter is never one."""
+    files, words, given, k = [], [], False, 0
+    while k < len(args):
+        a = args[k]
+        if a in ("--args", "--jsonargs"):
+            words += args[k + 1:][:0 if words or given else 1]  # the rest are strings
+            break
+        if a in JQ_VALUES:
+            if a in ("--slurpfile", "--rawfile"):
+                files += args[k + 2:k + 3]
+            k += 1 + JQ_VALUES[a]
+            continue
+        if a == "--from-file" or short_value(a, "f", "L", "") is not None:
+            given = True
+            k += 2
+            continue
+        if not a.startswith("-"):
+            words.append(a)
+        k += 1
+    return files + (words if given else words[1:])
 
 
 def printed_files(name, args):
     """The files `name` prints, or None when this call prints nothing of them."""
     if name in ("grep", "egrep", "fgrep", "rg"):
-        o = parse(args, "efmABCdDgtTjMEr" if name == "rg" else "efmABCdD",
-                  ("--regexp", "--file", "--glob", "--type", "--max-count", "--include", "--exclude"))
-        long = {n for n, _ in o.long}
-        if o.short & set("cqlL") or long & {"--count", "--quiet", "--silent", "--files",
-                                             "--files-with-matches", "--files-without-match"}:
+        return searched_files(name, args)
+    if name == "jq":
+        return jq_files(args)
+    if name == "sed":
+        if any(short_value(a, "i", "ef", "") is not None or a.startswith("--in-place") for a in args):
             return None
-        given = gives(args, "ef", "mABCdDgtTjMEr" if name == "rg" else "mABCdD", ("--regexp", "--file"))
-        return o.pos if given else o.pos[1:]
-    if name in ("sed", "awk", "gawk", "jq"):
-        o = parse(args, {"sed": "ef", "jq": "f"}.get(name, "fFv"), ("--expression", "--file"))
-        if name == "sed" and ("i" in o.short or has_long(o, "--in-place", 4)):
-            return None
-        letters, longs = ("ef", ("--expression", "--file")) if name == "sed" else ("f", ("--file",))
-        return o.pos if gives(args, letters, "Fv", longs) else o.pos[1:]
+        words = operands(args, "efl", ("--expression", "--file"))
+        given = any(True for _ in option_values(args, "e", ("--expression",), "fl")) or any(
+            True for _ in option_values(args, "f", ("--file",), "el"))
+        return words if given else words[1:]
+    if name in ("awk", "gawk"):
+        words = operands(args, "fFv", ("--file", "--field-separator", "--assign"))
+        return words if any(True for _ in option_values(args, "f", ("--file",), "Fv")) else words[1:]
+    if name == "diff":
+        return operands(args, "xXUCI", ("--exclude", "--exclude-from", "--label"))
     return [a for a in args if not a.startswith("-")]
+
+
+CURL_VALUED = "AbcCdDeEFhHKmoPQrtTuUwxXyYz"
+
+
+def curl_values(args):
+    """(option, value) for each curl option that reads or writes a file."""
+    longs = {"--data": "d", "--data-ascii": "d", "--data-binary": "d", "--json": "d",
+             "--data-urlencode": "urlencode", "--url-query": "urlencode", "--form": "F",
+             "--upload-file": "T", "--header": "H", "--output": "o", "--dump-header": "D",
+             "--cookie-jar": "c"}
+    k = 0
+    while k < len(args):
+        a = args[k]
+        after = args[k + 1] if k + 1 < len(args) else ""
+        k += 1
+        name, eq, value = a.partition("=")
+        if a.startswith("--"):
+            if name in longs:
+                yield longs[name], value if eq else after
+                k += 0 if eq else 1
+        elif a.startswith("-") and len(a) > 1:
+            for j in range(1, len(a)):
+                if a[j] in CURL_VALUED:
+                    yield a[j], a[j + 1:] or after
+                    k += j == len(a) - 1
+                    break
 
 
 def sent_files(name, args):
     """The files `name` sends elsewhere."""
     out = []
-    if name in ("curl", "wget"):
-        for k, a in enumerate(args):
-            before = args[k - 1] if k else ""
-            if before == "--data-raw" or a.startswith("--data-raw="):
-                continue  # its @ is text
-            out += re.findall(r"[@<]([^;,]+)", a)
-            if before in ("-T", "--upload-file", "--post-file", "--body-file"):
-                out.append(a)
-            elif a.startswith(("--upload-file=", "--post-file=", "--body-file=")):
-                out.append(a.split("=", 1)[1])
-            elif a.startswith("-T") and len(a) > 2:
-                out.append(a[2:])
+    if name == "curl":
+        for option, value in curl_values(args):
+            if option == "T":
+                out.append(value)
+            elif option in ("d", "H") and value.startswith("@"):
+                out.append(value[1:])
+            elif option == "urlencode" and re.match(r"[^=@]*@", value):
+                out.append(value.split("@", 1)[1])
+            elif option == "F":
+                found = re.match(r"[^=]*=[@<]([^;,]+)", value)
+                out += [found.group(1)] if found else []
+    elif name == "wget":
+        for longs in (("--post-file",), ("--body-file",)):
+            out += option_values(args, None, longs, "")
     elif name in ("scp", "rsync"):
-        words = [a for a in args if not a.startswith("-")]
+        words = copied(name, args)
         if words and ":" in words[-1]:
             out += words[:-1]
     return out
+
+
+def copied(name, args):
+    """The sources and destination of scp or rsync."""
+    if name == "scp":
+        return operands(args, "cDFiJloPSX")
+    return operands(args, "efBTM", """--exclude --include --filter --exclude-from --include-from
+        --files-from --rsh --rsync-path --port --log-file --chmod --chown --max-size --min-size
+        --bwlimit --timeout --contimeout --compare-dest --copy-dest --link-dest --backup-dir --suffix
+        --temp-dir --partial-dir --out-format --password-file --info --debug --block-size""".split())
 
 
 def judge_leak(name, args, redirected, res):
@@ -2058,6 +2316,16 @@ def follow_home(words, ctx):
                 ctx.home = m.group(2)
 
 
+def inner_context(prefix, ctx):
+    """The context of a shell run with `prefix` before it: a HOME assigned there is its own."""
+    inner = ctx.copy()
+    for word in prefix:
+        m = ASSIGN.match(word)
+        if m and m.group(1) == "HOME":
+            inner.home = m.group(2)
+    return inner
+
+
 def at_home(word, ctx):
     """`word` with ~ and $HOME read as the HOME the command set, or None when that HOME cannot be
     read."""
@@ -2077,6 +2345,21 @@ def readable_path(word, ctx):
     return ctx.resolve(word)
 
 
+def user_home():
+    """The password database's home, or HOME's where the user has no entry there."""
+    try:
+        return pwd.getpwuid(os.getuid()).pw_dir
+    except KeyError:
+        return os.path.expanduser("~")
+
+
+def glob_match(pattern, path):
+    """Whether the shell could expand `pattern` to `path`, its first parts: a part at a time, and
+    a leading wildcard does not match a dot."""
+    return all(fnmatch.fnmatchcase(name, part) and (not name.startswith(".") or part.startswith("."))
+               for part, name in zip(pattern, path))
+
+
 def guard_file(word, ctx, removing=False):
     """True when `word` is one of this user's own guard files, or lies in one of the guard
     directories; with `removing`, also a directory holding one. The home directory is the
@@ -2084,7 +2367,7 @@ def guard_file(word, ctx, removing=False):
     path = readable_path(word, ctx)
     if path is None:
         return False
-    home = pwd.getpwuid(os.getuid()).pw_dir
+    home = user_home()
     fold = str.casefold if sys.platform == "darwin" else str
     paths = {fold(path), fold(os.path.realpath(path))}
     for name in GUARD_FILES:
@@ -2093,9 +2376,29 @@ def guard_file(word, ctx, removing=False):
             for p in paths:
                 if p == k or p.startswith(k + os.sep) or (removing and k.startswith(p + os.sep)):
                     return True
-                if re.search(r"[*?\[]", p) and fnmatch.fnmatchcase(k, p):
-                    return True
+                if re.search(r"[*?\[]", p):
+                    parts, kparts = p.split(os.sep), k.split(os.sep)
+                    if (len(parts) >= len(kparts) or removing) and glob_match(parts, kparts):
+                        return True
     return False
+
+
+BRACE_LIST = re.compile(r"\{([^{}]*,[^{}]*)\}")
+
+
+def brace_words(words, limit=64):
+    """`words` with each {a,b} list expanded, as the shell does before the command sees them."""
+    out = []
+    for word in words:
+        pending = [word]
+        while pending and len(out) < limit + len(words):
+            w = pending.pop(0)
+            found = BRACE_LIST.search(w)
+            if found and w[found.start() - 1:found.start()] != "$":
+                pending = [w[:found.start()] + one + w[found.end():] for one in found.group(1).split(",")] + pending
+            else:
+                out.append(w)
+    return out
 
 
 def temporary_data(path):
@@ -2125,23 +2428,56 @@ def refuse_guard_file(word, res):
 
 def judge_write(redirect, target, ctx, res):
     """A redirection that writes: `>` and its kin, or an appending one."""
-    if guard_file(target, ctx):
+    if any(guard_file(t, ctx) for t in brace_words([target])):
         refuse_guard_file(target, res)
     elif redirect not in (">>", "&>>", "<>"):
         judge_loss(target, ctx, res, "the redirection overwrites", only_existing=True)
 
 
+# What `find -exec` can run that changes a file it is given.
+CHANGERS = {"rm", "mv", "unlink", "shred", "truncate", "chmod", "chown", "chgrp", "touch", "tee",
+            "dd", "sed", "perl", "sh", "bash", "zsh"}
+
+
+def find_changes(args, ctx, res):
+    """`find <guard directory> ... -delete`, or -exec of a command that changes files."""
+    starts = []
+    for a in args:
+        if a.startswith(("-", "(", "!")) and a not in ("-H", "-L", "-P"):
+            break
+        if not a.startswith("-"):
+            starts.append(a)
+    changes = "-delete" in args
+    for k, a in enumerate(args[:-1]):
+        if a in ("-exec", "-execdir", "-ok", "-okdir"):
+            name = os.path.basename(args[k + 1])
+            end = next((j for j in range(k + 2, len(args)) if args[j] in (";", "+", "\\;")), len(args))
+            in_place = any(w.startswith(("-i", "-pi", "--in-place")) for w in args[k + 2:end])
+            changes = changes or (name in CHANGERS and (name not in ("sed", "perl") or in_place))
+    if not changes:
+        return
+    home = os.path.realpath(user_home())
+    for start in starts:
+        path = readable_path(start, ctx)
+        if path is None or (home + os.sep).startswith(os.path.realpath(path).rstrip(os.sep) + os.sep):
+            continue  # the home directory or above it holds far more than the guard's files
+        if guard_file(start, ctx, removing=True):
+            refuse_guard_file(start, res)
+
+
 def judge_files(name, args, ctx, res):
-    removed, written, lost = [], [], []
+    removed, written, lost, replaced = [], [], [], []
+    args = brace_words(args)
     if name in ("rm", "unlink", "shred"):
         removed = lost = parse(args).pos
     elif name in ("mv", "cp", "ln", "install", "rsync"):
-        o = parse(args, "t" if name in ("mv", "cp", "ln", "install") else "", ("--target-directory",))
-        into = next((v for n, v in o.long if n == "--target-directory" and v), None)
-        for k, a in enumerate(args[:-1]):
-            if name != "rsync" and (a == "--target-directory" or re.match(r"^-[A-Za-z]*t$", a)):
-                into = args[k + 1]
-        words = [w for w in o.pos if w != into]
+        into = None
+        if name == "rsync":
+            words = copied(name, args)
+        else:
+            into = next(option_values(args, "t", ("--target-directory",), "S"), None)
+            words = [w for w in operands(args, "tSmog" if name == "install" else "tS",
+                                         ("--target-directory", "--suffix")) if w != into]
         sources, dest = (words, into) if into else (words[:-1], words[-1] if len(words) > 1 else None)
         if dest is not None:
             written = [dest] + [os.path.join(dest, os.path.basename(w.rstrip("/"))) for w in sources]
@@ -2149,16 +2485,27 @@ def judge_files(name, args, ctx, res):
             removed = sources
             for w in sources:
                 judge_loss(w, ctx, res, "mv moves away")
-            if dest is not None:
-                judge_loss(dest, ctx, res, "mv overwrites", only_existing=True)
+        clobbers = not any(a == "--no-clobber" or short_value(a, "n", "tS", "") is not None for a in args)
+        if name in ("mv", "cp", "install") and clobbers:
+            replaced = written
     elif name == "tee":
-        written = [a for a in args if not a.startswith("-")]
+        written = operands(args)
+        if not any(a == "--append" or short_value(a, "a", "", "") is not None for a in args):
+            replaced = written
     elif name == "truncate":
         written = lost = parse(args, "sr", ("--size", "--reference")).pos
     elif name == "dd":
         written = [a[3:] for a in args if a.startswith("of=")]
     elif name in ("sed", "perl") and any(re.match(r"^-[A-Za-z]*i|^--in-place", a) for a in args):
         written = [a for a in args if a and not a.startswith("-")]
+    elif name in ("chmod", "chown", "chgrp", "touch"):
+        written = [a for a in args if not a.startswith("-")]
+    elif name == "curl":
+        written = [v for option, v in curl_values(args) if option in ("o", "D", "c")]
+    elif name == "wget":
+        written = list(option_values(args, "O", ("--output-document",), "oOaiBtTwQPUeADRIX"))
+    elif name == "find":
+        find_changes(args, ctx, res)
     for w in removed:
         if guard_file(w, ctx, removing=True):
             refuse_guard_file(w, res)
@@ -2167,20 +2514,21 @@ def judge_files(name, args, ctx, res):
             refuse_guard_file(w, res)
     for w in lost:
         judge_loss(w, ctx, res, "%s destroys" % name)
+    for w in replaced:
+        if not os.path.isdir(readable_path(w, ctx) or ""):
+            judge_loss(w, ctx, res, "%s overwrites" % name, only_existing=True)
 
 
 PATCH_PATH = re.compile(r"^\*\*\* (Add File|Update File|Delete File|Move to): (.+?)\s*$", re.M)
 
 
-def judge_patch(patch, cwd):
-    """Codex's apply_patch: the files its headers name."""
-    res, ctx = Result(), Ctx(cwd)
+def judge_patch(patch, ctx, res):
+    """apply_patch: the files its headers name."""
     for kind, path in PATCH_PATH.findall(patch):
         if guard_file(path, ctx, removing=kind == "Delete File"):
             refuse_guard_file(path, res)
         elif kind == "Delete File":
             judge_loss(path, ctx, res, "the patch deletes")
-    return res
 
 
 # --- commands ---------------------------------------------------------------
@@ -2316,6 +2664,10 @@ def strip_options(name, argv, res):
                         break
                 argv = argv[2:] if nxt_val else argv[1:]
                 continue
+            if name in ("sudo", "doas") and letter not in short_vals:
+                end = next((j for j in range(2, len(a)) if a[j] in short_vals), None)
+                argv = argv[2:] if end == len(a) - 1 else argv[1:]
+                continue
             if letter in short_vals:
                 val = a[2:] if len(a) > 2 else (argv[1] if len(argv) > 1 else "")
                 if PARAM_UNSAFE in val:
@@ -2404,10 +2756,11 @@ def analyze_argv(argv, ctx, res, depth, bodies, piped=(), forked=False, flow=())
         return
     stdin = heredoc_bodies(argv, bodies) + stdin_files(argv, ctx) + list(piped)
     redirected = [argv[k + 1] for k, a in enumerate(argv[:-1]) if a == "__STDIN_FILE__"]
-    argv = plain_args(argv)
-    judge_git_env(argv, ctx, res, depth)
-    follow_home(argv, ctx)
-    argv = unwrap(argv, res, wrappers)
+    words = plain_args(argv)
+    judge_git_env(words, ctx, res, depth)
+    follow_home(words, ctx)
+    argv = unwrap(words, res, wrappers)
+    prefix = words[:max(len(words) - len(argv), 0)]
     name = os.path.basename(argv[0]) if argv else ""
     if name != "rm":
         res.not_rm = True  # anything else in the line could change an rm target first
@@ -2435,13 +2788,16 @@ def analyze_argv(argv, ctx, res, depth, bodies, piped=(), forked=False, flow=())
         return
     args = argv[1:]
     if Word in map(type, args):
-        made = [brace_words(word) for word in args]
+        made = [expanded_word(word) for word in args]
         if None in made and (name in INSPECTED_CMDS or reads_commands(name)):
             res.unsure(BRACE_REASON)
         args = [each for word, words in zip(args, made) for each in words or [word]]
-    judge_database(name, args, res, stdin)
+    judge_database(name, args, ctx, res, stdin, depth)
     judge_leak(name, args, redirected, res)
     judge_files(name, args, ctx, res)
+    if name == "apply_patch":  # run through the shell, its patch is an argument or stdin
+        for text in args + stdin:
+            judge_patch(text, ctx, res)
 
     if name in ("cd", "pushd", "popd"):
         other = [w for w in wrappers if w not in CD_KEEPS_BUILTIN]
@@ -2463,9 +2819,10 @@ def analyze_argv(argv, ctx, res, depth, bodies, piped=(), forked=False, flow=())
         mode, code = shell_mode(args)
         texts = [code] if mode == "c" else (stdin if mode == "stdin" else [])
         for text in texts:
-            analyze_text(text, ctx.copy(), res, depth + 1)
+            analyze_text(text, inner_context(prefix, ctx), res, depth + 1)
         if mode == "stdin":
-            judge_flow(flow, stdin, lambda text: analyze_text(text, ctx.copy(), res, depth + 1))
+            judge_flow(flow, stdin,
+                       lambda text: analyze_text(text, inner_context(prefix, ctx), res, depth + 1))
         return
     if name == "eval":
         analyze_text(" ".join(args), ctx, res, depth + 1)
@@ -2512,6 +2869,15 @@ def analyze_argv(argv, ctx, res, depth, bodies, piped=(), forked=False, flow=())
 CD_KEEPS_BUILTIN = ("builtin", "noglob", "nocorrect", "-", "time", "=")
 
 
+def go_from_home(target, ctx):
+    """cd to `target`, where ~ and $HOME are the HOME the command set."""
+    target = at_home(target, ctx)
+    if target is None:
+        ctx.prev, ctx.cwd = ctx.cwd, None
+    else:
+        ctx.go(target)
+
+
 def follow_cd(name, args, ctx):
     if name == "popd":
         ctx.prev, ctx.cwd = ctx.cwd, (ctx.stack.pop() if ctx.stack else None)
@@ -2520,13 +2886,13 @@ def follow_cd(name, args, ctx):
             ctx.prev, ctx.cwd = ctx.cwd, None  # a rotation the analysis does not follow
         else:
             ctx.stack.append(ctx.cwd)
-            ctx.go(args[0])
+            go_from_home(args[0], ctx)
     elif not args:
-        ctx.go("~")
+        go_from_home("~", ctx)
     elif args[0] == "-":
         ctx.prev, ctx.cwd = ctx.cwd, ctx.prev
     else:
-        ctx.go(args[0])
+        go_from_home(args[0], ctx)
 
 
 SHELL_VALUE_OPTIONS = {"-o", "+o", "-O", "+O", "--rcfile", "--init-file"}
@@ -2811,7 +3177,7 @@ def judge_config(o, ctx, res, depth):
         judge_run("git config %s names a command" % key, value.lstrip("!"), ctx, res, depth)
 
 
-def option_values(args, letter, long, minlen):
+def run_values(args, letter, long, minlen):
     """The values of an option given as -xV, -x V, -ix V, --exec=V, --exec V or a prefix of it."""
     out = []
     for k, a in enumerate(args):
@@ -2829,9 +3195,9 @@ def judge_git_runs(sub, rest, ctx, res, depth):
     """The commands `rebase --exec`, `bisect run`, `submodule foreach` and `difftool -x` run."""
     texts = []
     if sub == "rebase":
-        texts = option_values(rest, "x", "--exec", 4)
+        texts = run_values(rest, "x", "--exec", 4)
     elif sub == "difftool":
-        texts = option_values(rest, "x", "--extcmd", 5)
+        texts = run_values(rest, "x", "--extcmd", 5)
     elif (sub == "bisect" and rest[:1] == ["run"]) or (sub == "submodule" and "foreach" in rest):
         words = rest[rest.index("foreach" if sub == "submodule" else "run") + 1:]
         while words and words[0].startswith("-"):
@@ -4124,7 +4490,8 @@ def run():
         command = (data.get("tool_input") or {}).get("command") or ""
         cwd = data.get("cwd") or os.getcwd()
     if not AGY and data.get("tool_name") == "apply_patch":
-        res = judge_patch(command, cwd)
+        res = Result()
+        judge_patch(command, Ctx(cwd), res)
     else:
         res = decide(command, cwd)
     if res.unset or res.hijack:
