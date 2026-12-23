@@ -27,8 +27,8 @@ Adoption has three stages. Do them in order, and stop after any of them:
   GitHub account of their own. You can skip the machine account entirely:
   stages 1 and 2 install and work without it. What you give up is on pull
   requests: the review loop posts its comments as the machine account and,
-  without one, posts nothing
-  ([review-loop.md](./dispatch/review-loop.md#never-as-the-owner)), and the
+  without one, posts nothing: its result goes into the description once you say so
+  ([review-loop.md](./dispatch/review-loop.md#when-nothing-can-be-posted-as-the-agent)), and the
   agents' pull requests are your own, which you cannot approve yourself
   ([fork checklist](./fork-checklist.md#5-what-a-fork-does-not-get)).
 

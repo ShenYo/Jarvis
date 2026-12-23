@@ -191,8 +191,8 @@ answer `404`. You know it is back when
 | Pull requests the account opened | Answer `404` until it is restored | An agent opens a new one from the same branch |
 | Review comments and the closing comment | Not posted | The agent writes them into the pull request's description |
 | Arming auto-merge | Refused: the check needs a login that cannot bypass the ruleset | The owner merges by hand |
-| Approving | GitHub refuses the author's own approval | The owner merges as the ruleset's bypass actor |
-| Appealing the suspension | | The owner, signed in as the machine account |
+| Approving | GitHub refuses the author's own approval | The owner merges as the ruleset's bypass actor. In a repository someone else owns, another code owner approves |
+| [Appealing the suspension](https://docs.github.com/en/site-policy/acceptable-use-policies/github-appeal-and-reinstatement) | Possible for six months | The owner, signed in as the machine account, or through GitHub Support when it cannot sign in |
 
 ### Switch to the operator's account
 
@@ -202,13 +202,14 @@ On every machine with the identity applied:
 bash ~/.Jarvis/scripts/apply-agent-identity.sh --unrequire
 bash ~/.Jarvis/scripts/apply-agent-identity.sh --unapply
 bash ~/.Jarvis/scripts/apply-agent-identity.sh --unapply --codex
+bash ~/.Jarvis/scripts/apply-agent-identity.sh --unapply --agy     # only if it was applied to agy
 ```
 
 1. Turn the switch off first: with it on and no identity applied, the guard
    refuses every GitHub write.
 2. The switch changes the Codex hook's command, so trust the guard again in
    Codex `/hooks` ([C](#c-a-check-fails-after-an-update)).
-3. Start new Claude Code and Codex sessions. A running session keeps the
+3. Start new Claude Code, Codex and agy sessions. A running session keeps the
    agent's environment, and so does every background session until the
    background daemon restarts ([Agent identity](./agent-identity.md#what-a-run-writes)).
 4. Check, in a new session: `gh api user -q .login` prints the operator's
@@ -226,6 +227,7 @@ On every machine, once `--check` passes:
 ```sh
 bash ~/.Jarvis/scripts/apply-agent-identity.sh
 bash ~/.Jarvis/scripts/apply-agent-identity.sh --codex
+bash ~/.Jarvis/scripts/apply-agent-identity.sh --agy         # only if it was applied to agy before
 bash ~/.Jarvis/scripts/apply-agent-identity.sh --require
 ```
 

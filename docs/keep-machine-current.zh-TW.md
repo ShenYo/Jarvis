@@ -121,8 +121,8 @@ agent 的 `gh api user` 回 `HTTP 403`、訊息是 "Your account was suspended"�
 | 該帳號開過的 pull request | 恢復之前都回 `404` | agent 從同一個 branch 開一個新的 |
 | review 留言與結尾留言 | 不張貼 | agent 寫進 pull request 的說明 |
 | 預約 auto-merge | 會被拒絕：檢查要求登入的帳號不能繞過 ruleset | owner 手動 merge |
-| Approve | GitHub 不接受作者 approve 自己的 pull request | owner 以 ruleset 的 bypass actor 身分 merge |
-| 對停權提出申訴 | | owner，以機器帳號登入 |
+| Approve | GitHub 不接受作者 approve 自己的 pull request | owner 以 ruleset 的 bypass actor 身分 merge。別人擁有的 repository，則由另一位 code owner approve |
+| [對停權提出申訴](https://docs.github.com/en/site-policy/acceptable-use-policies/github-appeal-and-reinstatement) | 六個月內可以提出 | owner，以機器帳號登入；無法登入時透過 GitHub Support |
 
 ### 切換到 operator 帳號
 
@@ -132,11 +132,12 @@ agent 的 `gh api user` 回 `HTTP 403`、訊息是 "Your account was suspended"�
 bash ~/.Jarvis/scripts/apply-agent-identity.sh --unrequire
 bash ~/.Jarvis/scripts/apply-agent-identity.sh --unapply
 bash ~/.Jarvis/scripts/apply-agent-identity.sh --unapply --codex
+bash ~/.Jarvis/scripts/apply-agent-identity.sh --unapply --agy     # 只有 agy 套用過時才需要
 ```
 
 1. 先關掉開關：開關打開、身分卻沒套用時，guard 會擋下所有 GitHub 寫入。
 2. 開關會改變 Codex hook 的 command，所以要在 Codex `/hooks` 重新信任 guard（見 [C](#c-更新後檢查失敗)）。
-3. 開新的 Claude Code 和 Codex session。正在跑的 session 會保留 agent 的環境變數，背景 session 也會，直到背景 daemon 重新啟動（見 [Agent identity](./agent-identity.md#what-a-run-writes)）。
+3. 開新的 Claude Code、Codex 和 agy session。正在跑的 session 會保留 agent 的環境變數，背景 session 也會，直到背景 daemon 重新啟動（見 [Agent identity](./agent-identity.md#what-a-run-writes)）。
 4. 在新 session 檢查：`gh api user -q .login` 印出 operator 的帳號，和一般終端機印的一樣；`git var GIT_AUTHOR_IDENT` 是 operator 的名字。
 5. 告訴每個 session 機器帳號已停權。之後的 review 照 review loop 的 [When nothing can be posted as the agent](./dispatch/review-loop.md#when-nothing-can-be-posted-as-the-agent) 段落進行，不需要先改任何檔案。
 
@@ -147,6 +148,7 @@ bash ~/.Jarvis/scripts/apply-agent-identity.sh --unapply --codex
 ```sh
 bash ~/.Jarvis/scripts/apply-agent-identity.sh
 bash ~/.Jarvis/scripts/apply-agent-identity.sh --codex
+bash ~/.Jarvis/scripts/apply-agent-identity.sh --agy         # 只有 agy 之前套用過時才需要
 bash ~/.Jarvis/scripts/apply-agent-identity.sh --require
 ```
 

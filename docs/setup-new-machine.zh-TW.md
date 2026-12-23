@@ -22,8 +22,9 @@
 - **Stage 2，guard：** 第 4 步。它在這台機器的每個專案裡拒絕破壞性的 Git 與檔案操作。
 - **Stage 3，identity（選用，最後做）：** 第 5、6 步。這讓 agent 擁有自己的 GitHub 帳號。
   machine account 可以完全略過：stage 1 與 stage 2 不用它就能安裝與運作。你放棄的是
-  pull request 這一段：review loop 以 machine account 張貼 comment，沒有的話就什麼都不張貼
-  （[review-loop.md](./dispatch/review-loop.md#never-as-the-owner)，只有英文），而且 agent 開的
+  pull request 這一段：review loop 以 machine account 張貼 comment，沒有的話就什麼都不張貼，
+  你告訴 session 沒有這個帳號之後，結果會寫進 pull request 的說明
+  （[review-loop.md](./dispatch/review-loop.md#when-nothing-can-be-posted-as-the-agent)，只有英文），而且 agent 開的
   pull request 會是你自己的，你不能自己 approve
   （[fork 清單](./fork-checklist.md#5-what-a-fork-does-not-get)，只有英文）。
 
