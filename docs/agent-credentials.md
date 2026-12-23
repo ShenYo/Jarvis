@@ -12,7 +12,7 @@ GitHub's documentation was read on 2026-12-23. `UNVERIFIED` marks what it does n
 
 Coding agents (Claude Code, Codex, agy) act on GitHub as one **machine account**, a second GitHub user that belongs to the owner. This makes the agent the author of its pull requests, so the owner can review them: [an author cannot approve their own pull request][approve].
 
-- **Reach.** The account has Write on every repository it was invited to. Today that is public repositories of the owner, and private ones that belong to other accounts.
+- **Reach.** The account has Write on every repository it was invited to. Today that is public and private repositories, under more than one owner.
 - **Credentials.** Each runtime on each machine has its own SSH key for Git. The `gh` login is shared by the runtimes on a machine.
 - **Server-side rule.** On the public repositories a ruleset requires the code owner's approval, dismisses it on a new push, and requires approval of the last push. The agent may only arm auto-merge. The agent's account is not on the bypass list.
 - **No such rule on the private repositories.** They are on a free plan, and [rulesets on private repositories need a paid plan][rulesets].
@@ -42,7 +42,7 @@ D is the "short-lived token" option. GitHub offers two mechanisms for it, and th
 | **B** | [Chosen repositories][install] and [each permission][app-perms] | Push and merge go together: the [merge endpoint needs the same `Contents: write`][app-endpoints] as a push |
 | **C** | One resource owner, chosen repositories, each permission | **Does not reach these repositories**; see 3.2 |
 | **D1** | As B, and per token: [a subset of repositories and permissions][iat] | As B |
-| **D2** | [Only what both the App and the user may do, on repositories both can reach][uat]. That this covers a repository where the user is only a collaborator is an inference | As B |
+| **D2** | [Only what both the App and the user may do, on repositories both can reach][uat]. That this covers a repository where the user is only a collaborator is an inference. The device-flow sign-in can also [limit the token to one repository][uat]; whether a refresh keeps that limit: `UNVERIFIED` | As B |
 
 What narrowing gains in practice:
 
@@ -86,7 +86,7 @@ Under B, the three runtimes' separate author names could remain on commits, but 
 
 | | Who creates and revokes | If suspended | Recovery |
 | --- | --- | --- | --- |
-| **A** | The owner, signed in as the account. One key can be revoked alone | Everything the agent does stops, on every repository and machine (observed) | [Appeal form][appeal]; GitHub staff decide, no time given. A spare is not available: [one free machine account per person][tos] |
+| **A** | The owner, signed in as the account. One key can be revoked alone | Everything the agent does stops, on every repository and machine (observed) | [Appeal form][appeal]; GitHub staff decide, no time given. A free spare is not available: [one free machine account per person][tos] |
 | **B, D1** | The App's owner registers it and makes keys ([up to 25, no expiry][app-keys]). Each repository owner installs or uninstalls it | *By a person*: that installation [loses access][app-suspend] and the others continue. *By GitHub*: effect on the App, or on an App whose owner account is suspended: `UNVERIFIED` | A person's suspension is lifted by [the same side that made it][app-suspend] |
 | **C** | The token's user; an organization [may require approval][pat] | Tied to its user, so it stops with the account (inference) | As its user |
 | **D2** | App as in B. The machine account authorizes it, and [revoking the authorization revokes its tokens][expiry] | Stops with the machine account **or** the installation (inference) | As A, plus as B |
@@ -103,7 +103,9 @@ Under B, the three runtimes' separate author names could remain on commits, but 
 | **C** | n/a | One token per resource owner | Renewal at expiry | Issue every token |
 | **D2** | As B | A [device-flow sign-in][uat], plus a broker that refreshes | Refresh every 8 hours; sign in again after [6 months unused][refresh] | As B, plus one sign-in per machine |
 
-- **The App must be public.** A [private App installs only on the account that owns it][app-vis], and the repositories have more than one owner. Public means anyone may install it, not that anyone gets its credentials. The alternative is one App per owner.
+- **The App must be public**, for two reasons. Public means anyone may install or authorize it, not that anyone gets its credentials.
+  - *To be installed (B, D1, D2).* A [private App installs only on the account that owns it][app-vis], and the repositories have more than one owner. For B and D1 the alternative is one private App per owner.
+  - *To be authorized (D2).* The machine account must authorize an App that it does not own. A private App of an organization [can be authorized only by its members][app-vis]; that one of a personal account refuses other users too is an inference. So D2 needs a public App even with a single repository owner.
 - **B puts a stronger secret on each laptop.** The private key [reaches every account the App is installed on][app-best] and never expires, so the 1-hour token limits a leaked *token*, not a leaked *key*. For software on a user's device GitHub says plainly: ["You should not generate installation access tokens"][app-best]; use user access tokens. That is D2.
 - **D2 needs no private key or client secret on the machine**: [a device-flow refresh does not require the secret][refresh]. But a refresh invalidates the previous token at once, so parallel sessions need one locked broker per machine. GitHub also documents a limit of [ten tokens per user, application and scope][expiry], under a heading about OAuth apps; whether it applies here is `UNVERIFIED`.
 - **Adopters.** A costs an adopter a second account. B and D2 cost an App registration and a broker, which is more to set up and explain.
@@ -139,7 +141,14 @@ Least-privilege tokens limit the damage from mistakes and from a leaked token. S
 
 ## 6. Decision
 
-**Keep the machine account (A). D2 is the successor to consider: it is looked at after the planned enhancement work, or sooner when a trigger below fires ([#233](https://github.com/ShenYo/Jarvis/issues/233)). B and C are not adopted as the agent's everyday identity.**
+The owner decided four points on 2026-12-23 ([record](https://github.com/ShenYo/Jarvis/issues/93#issuecomment-7983353572)):
+
+- **Keep the machine account (A).** The successor to consider is D2.
+- **Follow the GitHub App in [#233](https://github.com/ShenYo/Jarvis/issues/233)**, after the planned enhancement work, or sooner on one of its triggers. It is not tested now.
+- **Agents may keep changing CI workflow files.** On the public repositories the owner's approval covers those changes.
+- **The private repositories stay without a ruleset**, and the gap is accepted. There, nothing on GitHub's side keeps an agent from pushing to `main`; only the local guard does.
+
+The rest of this section is the comparison's reasoning and advice behind that. It also advises against B and C as the agent's everyday identity.
 
 Why:
 
@@ -149,20 +158,14 @@ Why:
 4. **When narrowing is worth it, D2 fits better than B.** It keeps the author, the email, the review flow and most checks, and leaves no permanent App key on a laptop.
 5. **Suspension needs a procedure first.** The degraded mode planned in [#91](https://github.com/ShenYo/Jarvis/issues/91) works for any credential. D2 does not help with suspension, and B's help is unverified.
 
-Conditions for keeping A:
+Recommended conditions for keeping A:
 
 - The account stays at Write, on no bypass list, and only on repositories the agent uses.
 - The ruleset stays active on every repository that can have one.
 - #91's degraded mode is written, so a suspension slows work instead of stopping it.
 - Keys of retired machines and runtimes are removed from the account.
 
-Also decided:
-
-- **Agents may change CI workflow files**, as today. On the public repositories the owner's approval covers those changes.
-- **The private repositories stay without a ruleset.** There, nothing on GitHub's side keeps an agent from pushing to `main`; only the local guard does. The gap is accepted while those repositories are on a free plan, and looked at again if agents work there more.
-- **No App is tested now.** The unknowns in [section 8](#8-not-verified) are the first step of #233.
-
-What would reopen it before then:
+What would reopen the choice before then, as #233 lists it:
 
 | Trigger | Then consider |
 | --- | --- |
@@ -186,6 +189,7 @@ What would reopen it before then:
 ## 8. Not verified
 
 - Whether an App token (B, D1 or D2) can arm auto-merge.
+- Whether a personal account's private App refuses to be authorized by another user, and whether refreshing a D2 token keeps its limit to one repository.
 - D2 end to end on a repository where the machine account is only a collaborator. The documented rule implies it works.
 - Whether an App's approval counts toward a required review that does not ask for a code owner.
 - What GitHub does to an App, or to an App owned by a suspended account, when it acts against abuse.
