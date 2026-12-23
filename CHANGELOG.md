@@ -22,6 +22,7 @@ How an entry is written:
   maintenance release of an older major), and renames that heading to `## vX.Y.Z (YYYY-MM-DD)`, so
   the entry is reviewed with the change. The date is the tag's own date in Taipei time
   (UTC+8). Tag on the Taipei day the heading names; if the tag lands on another day, correct the heading in a follow-up pull request. The same text is the annotated tag's message and the GitHub Release's notes.
+- Where an entry goes among the others under `## Unreleased`: [Releases](./docs/releases.md).
 - A PATCH entry (documentation only) may be one line.
 - A MINOR or MAJOR entry says what changed, why, and what the owner must do on
   this machine afterwards: for example re-run an apply script, or trust the
