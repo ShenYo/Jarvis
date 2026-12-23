@@ -26,6 +26,9 @@ only an instruction. An agent identity gives agents a machine account of their
 own: their commits and pull requests come from it, and the owner reviews them as
 a different person.
 
+Why a machine account and not a GitHub App or a fine-grained token, and what would
+change that: [Agent credentials on GitHub](./agent-credentials.md).
+
 ## The config file
 
 [`apply-agent-identity.sh`](../scripts/apply-agent-identity.sh) checks that a
