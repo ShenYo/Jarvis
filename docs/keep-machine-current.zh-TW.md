@@ -132,10 +132,10 @@ agent 的 `gh api user` 回 `HTTP 403`、訊息是 "Your account was suspended"�
 bash ~/.Jarvis/scripts/apply-agent-identity.sh --unrequire
 bash ~/.Jarvis/scripts/apply-agent-identity.sh --unapply
 bash ~/.Jarvis/scripts/apply-agent-identity.sh --unapply --codex
-bash ~/.Jarvis/scripts/apply-agent-identity.sh --unapply --agy     # 只有 agy 套用過時才需要
+bash ~/.Jarvis/scripts/apply-agent-identity.sh --unapply --agy
 ```
 
-1. 先關掉開關：開關打開、身分卻沒套用時，guard 會擋下所有 GitHub 寫入。
+1. agy 從沒套用過身分的話，略過 `--agy` 那一行。先關掉開關：開關打開、身分卻沒套用時，guard 會擋下所有 GitHub 寫入。
 2. 開關會改變 Codex hook 的 command，所以要在 Codex `/hooks` 重新信任 guard（見 [C](#c-更新後檢查失敗)）。
 3. 開新的 Claude Code、Codex 和 agy session。正在跑的 session 會保留 agent 的環境變數，背景 session 也會，直到背景 daemon 重新啟動（見 [Agent identity](./agent-identity.md#what-a-run-writes)）。
 4. 在新 session 檢查：`gh api user -q .login` 印出 operator 的帳號，和一般終端機印的一樣；`git var GIT_AUTHOR_IDENT` 是 operator 的名字。
@@ -148,11 +148,11 @@ bash ~/.Jarvis/scripts/apply-agent-identity.sh --unapply --agy     # 只有 agy 
 ```sh
 bash ~/.Jarvis/scripts/apply-agent-identity.sh
 bash ~/.Jarvis/scripts/apply-agent-identity.sh --codex
-bash ~/.Jarvis/scripts/apply-agent-identity.sh --agy         # 只有 agy 之前套用過時才需要
+bash ~/.Jarvis/scripts/apply-agent-identity.sh --agy
 bash ~/.Jarvis/scripts/apply-agent-identity.sh --require
 ```
 
-1. Codex 沒有 unapply 過的話，跳過 `--codex`；這時 `--check --codex` 會顯示 `state: applied`。
+1. 停權前 agy 沒有套用身分的話，跳過 `--agy`；Codex 沒有 unapply 過的話，跳過 `--codex`；這時 `--check --codex` 會顯示 `state: applied`。
 2. 和上面第 2 步一樣，在 Codex `/hooks` 重新信任 guard。Codex 不信任 guard 時 `--require` 會拒絕執行，所以 `--check --codex` 顯示 `UNTRUSTED` 的話，先信任一次，`--require` 之後再信任一次。
 3. 和上面第 3 步一樣，開新的 session。
 4. 在新 session 檢查：`gh api user -q .login` 印出身分設定檔的 `login`，一般終端機則仍然印出 operator 的帳號。`--check --codex` 顯示 `agent-identity switch: Claude Code on, Codex on`。

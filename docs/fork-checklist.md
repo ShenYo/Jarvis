@@ -119,8 +119,8 @@ commits elsewhere are references, not instructions, and can stay too. The
   ([review-loop.md](./dispatch/review-loop.md#never-as-the-owner)). Without a
   machine account the loop therefore posts nothing on an agent-opened pull
   request. Once you tell your sessions that there is none, the result goes into
-  the description instead; you can say it once, in your fork's personal
-  instructions
+  the description instead; if none of your machines has one, you can say it
+  once, in your fork's personal instructions
   ([how](./dispatch/review-loop.md#when-nothing-can-be-posted-as-the-agent)).
   The agents' pull requests are then your own: GitHub does not let an
   author approve their own pull request, so a recreated code-owner rule is met

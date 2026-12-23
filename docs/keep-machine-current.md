@@ -202,11 +202,12 @@ On every machine with the identity applied:
 bash ~/.Jarvis/scripts/apply-agent-identity.sh --unrequire
 bash ~/.Jarvis/scripts/apply-agent-identity.sh --unapply
 bash ~/.Jarvis/scripts/apply-agent-identity.sh --unapply --codex
-bash ~/.Jarvis/scripts/apply-agent-identity.sh --unapply --agy     # only if it was applied to agy
+bash ~/.Jarvis/scripts/apply-agent-identity.sh --unapply --agy
 ```
 
-1. Turn the switch off first: with it on and no identity applied, the guard
-   refuses every GitHub write.
+1. Leave out the `--agy` line if the identity was never applied to agy. Turn the
+   switch off first: with it on and no identity applied, the guard refuses every
+   GitHub write.
 2. The switch changes the Codex hook's command, so trust the guard again in
    Codex `/hooks` ([C](#c-a-check-fails-after-an-update)).
 3. Start new Claude Code, Codex and agy sessions. A running session keeps the
@@ -227,11 +228,12 @@ On every machine, once `--check` passes:
 ```sh
 bash ~/.Jarvis/scripts/apply-agent-identity.sh
 bash ~/.Jarvis/scripts/apply-agent-identity.sh --codex
-bash ~/.Jarvis/scripts/apply-agent-identity.sh --agy         # only if it was applied to agy before
+bash ~/.Jarvis/scripts/apply-agent-identity.sh --agy
 bash ~/.Jarvis/scripts/apply-agent-identity.sh --require
 ```
 
-1. Skip `--codex` if Codex was never unapplied; `--check --codex` reports
+1. Skip `--agy` if the identity was not applied to agy before the suspension, and
+   `--codex` if Codex was never unapplied; `--check --codex` reports
    `state: applied` then.
 2. Trust the guard again in Codex `/hooks`, as in step 2 above. `--require`
    refuses while Codex does not trust the guard, so trust it first if
