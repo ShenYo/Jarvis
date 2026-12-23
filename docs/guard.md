@@ -185,6 +185,41 @@ prohibited. When it cannot parse the command at all, it refuses it if it names
   says so: put the heredoc in a command of its own. A command with more such
   places than 16 readings cover (four or so) is refused, as is one still unread
   some way when the guard's 6 s budget is spent: split it up.
+  The word after `<<` must be plain: a name of letters, digits and `_` that
+  starts with a letter or `_`, bare or wholly in quotes, followed by a blank, a
+  newline or one of `; & | < > ( )`. Every other word is refused (`<<n:`,
+  `<<\EOF`, `<<'E F'`, `<<E"O"F`, `<<1`), since the guard cannot tell where the
+  heredoc ends: write `<<EOF` or `<<'EOF'`. A `<<<` is a here-string where it
+  stands, not when it follows an escaped `<`. In `((…))` and `$[…]`, which not
+  every shell has, a `<<` is taken for a shift only on the last line, and where
+  its right operand is a `(` or ends the arithmetic (`(( x <<= 2 ))`,
+  `(( x = 1 << (n - 1) ))`, `$[1<<2]`). So `((1<<n-1))` is refused, and so is
+  `(( x <<= 2 ))` with a line after it: use `$((…))`, as in `x=$((x << 2))`.
+  In a string of a script, which may be code, a `<<` followed by a blank, `=` or
+  a digit is taken for a shift on the string's last line, and the string is
+  judged again with that `<<` and its word taken out. Before the last line it is
+  refused, so a script that writes `1 << 20` into several lines of source, and
+  can start a process, goes in a file. Lines are those of the source: an escaped
+  `\n` does not count as one, so a heredoc spelled with it can still pass
+  ([#202](https://github.com/ShenYo/Jarvis/issues/202)). In a `$(…)`, the lines
+  around the substitution count too, for `((…))` and for a string.
+  The line that opens a heredoc must not end in a backslash
+  (`cat <<EOF > f && \`): the shell runs the next line as part of the command, not
+  as the body. Write the whole command on that line, or put the next command
+  after the terminator. A `<<word` in quotes or in a comment counts too, so
+  `grep '<<EOF' f \` with a line after it is refused: write it on one line.
+  A heredoc in a substitution needs its closing `)` on a line after the
+  terminator: `$(cat <<EOF)` on one line is refused, as is a heredoc in
+  backticks, and a body line there that starts with the word and holds a `)`,
+  which bash takes for the end.
+  In an unquoted heredoc the shell runs `$(…)` and backticks, so the guard
+  judges them as commands. It refuses there a `<<` inside such a substitution
+  (a `<<<` or a shift in `$((…))` without parentheses aside) and a `\"` after a
+  backtick. It also refuses a terminator that a backslash-newline joins to the
+  line before it, or makes out of two lines. To keep a body as text, quote the
+  word (`<<'EOF'`). Some text that is no heredoc is refused with these: a YAML
+  merge key `<<: *git` in a string of a script, a `case` or a quoted `<<` in a
+  body's `$(…)`.
   A command name holding a brace expansion (`rm{,} -rf x`, `r{m,} x`) is
   refused: write the command out. In an array value (`files=(src/{a,b}.ts)`)
   braces are ordinary.
