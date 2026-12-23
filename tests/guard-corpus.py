@@ -26,6 +26,7 @@ import argparse
 import io
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -55,6 +56,7 @@ NOT_JUDGED = (
     "the guard did not finish in time",
     "the guard failed (",
 )
+AUTO_MERGE_CLAUSE = r"gh pr merge --auto/--disable-auto is refused: .*? written with the file tool"
 # How the table says where a case runs; the feature branch is the unmarked one.
 WHERE = {"subdir": "in a subdirectory", "main": "on main", "scratch": "on main, scratch remote"}
 FRIDAY_HOOKS = ("guard-collaborative-git.sh", "guard-protected-paths.sh")
@@ -184,8 +186,11 @@ def payload_of(command, cwd):
 def only_unread(reason):
     """True when no rule stands behind a refusal: a case that expects it would
     still pass with the rule it names taken out."""
-    # The auto-merge form is a rule of its own, though its refusal closes like an unread command's.
-    if "gh pr merge --auto/--disable-auto is refused" in reason:
+    # The auto-merge form is a rule of its own, though its refusal closes like an unread command's:
+    # take its clause out, and where nothing else is left, the rule stands behind the refusal.
+    said = reason.partition(" guard: ")[2].split(". " + NOT_JUDGED[0])[0]
+    said, found = re.subn(AUTO_MERGE_CLAUSE, "", said)
+    if found and not said.strip("; "):
         return False
     return any(text in reason for text in NOT_JUDGED)
 

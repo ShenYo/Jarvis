@@ -74,7 +74,7 @@ to send. Retargeting a pull request with `gh pr edit
 --base` or the API asks too, because an armed auto-merge would follow it. The `gh api` checks read
 the request the way `gh` does: attached short options (`-fbase=dev`), `--input` bodies decoded as
 JSON (one that is not JSON, or cannot be read, is refused where it could hide a
-checkpoint), and percent-encoded paths. The owner's settings
+checkpoint; a file of 256 KB or more is asked), and percent-encoded paths. The owner's settings
 for this are in [`docs/git-guideline/safety-boundary.md`](./git-guideline/safety-boundary.md).
 
 What this does not do. The hook reads the command it is given, not a script
@@ -286,14 +286,15 @@ and does not call it prohibited:
 
 | Refused | Send instead |
 | --- | --- |
-| A `git push` Git gave no answer about: the directory is unknown, unreadable or not there yet, or a branch or refspec comes from a variable or substitution | The path and the branch written out; a push in a call of its own when the worktree or branch is made in the same call |
+| A `git push` Git gave no answer about: the directory is unknown, unreadable, not there yet or not a repository, or a branch or refspec holds a `$` or a substitution | `git -C <absolute path> push <remote> <branch>`, written out; a push in a call of its own when the worktree or branch is made in the same call |
 | `gh pr merge --auto`/`--disable-auto` that is not the one accepted form, a text inside a script included | The exact command the refusal gives, on its own; a script that only holds the text goes in a file |
-| A `gh api` request body that cannot be read or is not JSON, on `graphql` or a write | A file with a literal path that exists before the call |
+| A `gh api` request body that cannot be read, on `graphql` or a write, or an `--input` body that is not JSON on `graphql`, `pulls/{n}` or `issues/{n}` | `--input <path>` or `-F field=@<path>`, a literal path to a file that exists before the call |
 
 Still asked: the operation itself, where the hook can see it (a merge without
 `--auto`, a close or reopen, a push to the default branch or of a tag, a
 release, repository settings, a recoverable deletion), and an auto-merge in the
-right form where GitHub's rules do not require the owner's approval. A call
+right form where GitHub's rules do not require the owner's approval. A body
+file of 256 KB or more is asked too: no rewrite gets it read. A call
 with both a refused and an asked part is refused. Codex and agy cannot ask, so
 they refuse both.
 

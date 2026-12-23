@@ -88,7 +88,7 @@ branch, and found all of:
 On any error, timeout, unreadable answer or missing piece the guard does not let
 the command through: it asks the owner (Codex and agy refuse), and names what
 failed. Until the pull request that adds `.github/CODEOWNERS` has
-merged, `--auto` stays refused on a repository, which is the intended order.
+merged, `--auto` is not let through on a repository, which is the intended order.
 
 **It comes after the pull request is ready.** A draft cannot be merged, so an
 agent arms auto-merge only once it has marked its draft ready, or has removed
@@ -125,7 +125,8 @@ never checked. The same holds however `gh` is given the request: a short option 
 its value attached (`-fbase=dev`, `-fquery=…`), an `--input` body (read as JSON and
 decoded, so `"b\u0061se"` and `\u006dergePullRequest` count; a body that is not JSON, or
 cannot be read, is refused on `graphql` and on `pulls/{n}` and `issues/{n}`
-writes, and one that cannot be read on any other write too), or a percent-encoded path (`pulls/%31%32` is `pulls/12`). That applies to the
+writes, and one that cannot be read on any other write too; a body file only too large
+to check, 256 KB or more, is asked), or a percent-encoded path (`pulls/%31%32` is `pulls/12`). That applies to the
 API merge, close, approve and release checkpoints as well, and an option's value
 (`--preview nebula`, `--template -f`) is never taken for the endpoint or for an option.
 

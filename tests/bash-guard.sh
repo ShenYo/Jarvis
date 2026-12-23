@@ -1432,10 +1432,67 @@ done
 echo "-- a refused part and an asked part: the refusal wins"
 gh_stub probe deny 'gh pr merge 12 --squash && git push origin "$b"'
 gh_stub probe deny 'git push origin main && gh api graphql --input missing.json'
+echo "-- a body that is only too large to check is asked, not refused"
+head -c 300000 /dev/zero | tr '\0' a >"$root/sandbox/big.bin"
+head -c 300000 /dev/zero | tr '\0' a >"$root/sandbox/locked.bin"; chmod 000 "$root/sandbox/locked.bin"
+for c in 'gh api -X POST repos/o/r/releases/1/assets --input big.bin' 'gh api -X PUT repos/o/r/contents/a --input=big.bin' \
+         'gh api repos/o/r/issues/1/comments -F body=@big.bin' 'gh api repos/o/r/issues/1/comments --field=body=@big.bin' \
+         'gh api graphql -F query=@big.bin' "gh api -X PUT repos/o/r/contents/a --input $root/sandbox/big.bin"; do
+  gh_stub probe ask "$c" "$root/sandbox"
+  reason_is "the reason says it is too large: $c" "*too large to check*" "$c" "$root/sandbox"
+done
+for c in 'gh api -X DELETE repos/o/r/x --input big.bin' 'gh api -X PUT repos/o/r/contents/a --input /dev/null' \
+         'gh api -X PUT repos/o/r/contents/a --input locked.bin' 'cd "$d" && gh api -X PUT repos/o/r/contents/a --input big.bin' \
+         'gh api -X PUT repos/o/r/contents/a --input "$d/big.bin"' 'gh api -X PUT repos/o/r/contents/a --input big.bi?' \
+         'gh api -X PUT repos/o/r/contents/a --input big.bin -F x=@missing.md'; do
+  gh_stub probe deny "$c" "$root/sandbox"
+done
+echo "-- only -F and --field read @file: a -f value is the text it is"
+for f in '-f body=' '-fbody=' '-f=body=' '-if body=' '--raw-field body=' '--raw-field=body='; do
+  gh_stub probe allow "gh api repos/o/r/pulls/12/comments/5/replies $f'@owner please decide'" "$root/sandbox"
+done
+for c in 'gh api -X PATCH repos/o/r/pulls/12 -f base=@release' "gh api graphql -f query='@x mutation { mergePullRequest(input: {}) { x } }'"; do
+  gh_stub probe ask "$c" "$root/sandbox"
+done
+for f in '-F body=' '-Fbody=' '-F=body=' '-iF body=' '--field body=' '--field=body='; do
+  gh_stub probe deny "gh api repos/o/r/issues/1/comments $f@missing.md" "$root/sandbox"
+done
+reason_is "the rewrite names a form that works" "*-F field=@<path>*" 'gh api repos/o/r/issues -F body=@missing.md' "$root/sandbox"
+echo "-- arming is offered only for --auto given as a flag, never beside --disable-auto"
+not_prohibited() { # the label, the command, the directory
+  local r; r=$(reason_of "$2" "${3:-$feat}"); total=$((total + 1))
+  if [[ -n "$r" && "$r" != *"prohibited"* ]]; then echo "ok   $1"; else echo "FAIL $1: $r"; fails=$((fails + 1)); fi
+}
+not_prohibited "an auto-merge in the wrong form is not called prohibited" 'gh pr merge 12 --auto --admin'
+not_prohibited "a body that is not JSON is not called prohibited" 'gh api graphql --input not.json' "$root/sandbox"
+for c in 'gh pr merge 12 --disable-auto --admin' 'gh pr merge 12 --disable-auto --body --auto' 'gh pr merge 12 --disable-auto --auto'; do
+  gh_stub probe deny "$c"
+  reason_is "a disable is told only to disable: $c" '*Send exactly `gh pr merge <n> --disable-auto` as the whole command*' "$c"
+done
+for c in 'gh pr merge 12 --squash --body --auto' 'gh pr merge 12 -sb --auto' 'gh pr merge 12 -t --auto'; do
+  gh_stub probe ask "$c"
+  reason_is "--auto as a value is a direct merge: $c" '*gh pr merge merges a pull request*' "$c"
+done
+c="gh pr merge 12 --auto --squash --match-head-commit abc -R $R"
+gh_stub probe deny "$c"
+reason_is "the flags the template leaves out are named" '*leaves out --squash, --match-head-commit*' "$c"
+c=$'cd /tmp && gh pr merge $\'12\\n\' --auto -R '"$R"
+gh_stub probe deny "$c"
+reason_is "a number with a line break never reaches the command to send" '*Send exactly `gh pr merge <n> --auto -R owner/repo`*' "$c"
+echo "-- a directory that is not a repository, and a literal \$"
+mkdir -p "$root/plain"
+c="git --git-dir=$feat/.git push origin feat/x"
+probe deny "$c" "$root/plain"
+reason_is "not a repository is said, with the form that works" \
+  '*is not a repository*git -C <absolute path> push <remote> <branch>*' "$c" "$root/plain"
+reason_is "a literal \$ is only said to be held" '*holds a `$`*' "git push origin 'feat/\$x'"
+probe allow 'git push origin "$b"' "$root/sandbox"
 echo "-- with no agent identity, an unread command is still not called prohibited"
 export JARVIS_REQUIRE_AGENT_IDENTITY=1
 r=$(reason_of 'git -C "$d" push origin feat/x'); total=$((total + 1))
 if [[ "$r" == *"cannot be sure"* && "$r" != *"prohibited"* ]]; then echo "ok   unread with no identity: not called prohibited"; else echo "FAIL unread with no identity: not called prohibited: $r"; fails=$((fails + 1)); fi
+r=$(reason_of 'git push --force origin feat/x'); total=$((total + 1))
+if [[ "$r" == *"prohibited"* ]]; then echo "ok   prohibited with no identity: still called prohibited"; else echo "FAIL prohibited with no identity: still called prohibited: $r"; fails=$((fails + 1)); fi
 unset JARVIS_REQUIRE_AGENT_IDENTITY
 reset_stub
 
