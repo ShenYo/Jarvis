@@ -74,11 +74,12 @@ In place:
   Codex, and `~/.gemini/config/AGENTS.md` for agy (CLI 1.5.18 and Antigravity
   IDE 2.24.0, without touching `~/.gemini/GEMINI.md`), so each loads it in
   every session. It is grouped by scope: *Base
-  behavior* (reply language, written rules over auto memory, handing work to
-  cheaper models), *Coding* (understand first, nothing speculative, surgical
-  changes, verify, write decisions where they live) and *Contracts*
-  (documents in English with a Chinese summary, Git in a repository without
-  its own rules). It is generated: edit
+  behavior* (written rules over auto memory, handing work to cheaper models),
+  *Coding* (understand first, nothing speculative, surgical changes, verify,
+  write decisions where they live), *Contracts* (session notes and handoffs,
+  Git in a repository without its own rules) and *The owner's preferences*
+  (reply language, documents in English with a Chinese summary). It is
+  generated: edit
   [`instructions.generic.md`](./.agents/instructions.generic.md) or
   [`instructions.personal.md`](./.agents/instructions.personal.md), which a
   fork replaces, then run `scripts/build-instructions.sh`. To make the

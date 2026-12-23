@@ -91,6 +91,15 @@ printf 'aws_key = %s%s\n' "AKIA" "ABCDEFGHIJKLMNOP" >"$w/config.txt"
 g add config.txt
 expect refused "a staged AWS access key" g commit -q -m "chore: add config"
 g reset -q -- config.txt
+# tests/build-instructions.sh holds the other cases of this rule.
+mkdir -p "$w/.agents"
+echo "generic" >"$w/.agents/instructions.generic.md"
+echo "personal" >"$w/.agents/instructions.personal.md"
+echo "a hand edit" >"$w/.agents/AGENTS.md"
+g add .agents
+expect refused "generated instructions that do not match their sources" g commit -q -m "docs: edit the rules"
+expect accepted "... and by that rule" grep -q "instruction files do not agree" "$root/previous.log"
+g reset -q -- .agents
 
 # Run a command as a person would, on a terminal and with no agent variable set,
 # or with no terminal at all. Each question gets the next of the answers, which

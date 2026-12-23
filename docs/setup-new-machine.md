@@ -160,7 +160,7 @@ file, because that file holds instructions someone wrote, or a live link
 elsewhere, because that link was put there on purpose. To adopt the link on a
 machine that already has a `~/.claude/CLAUDE.md`, move what it should keep into
 `.agents/instructions.personal.md`, run `bash scripts/build-instructions.sh`,
-remove it, and run the bridge again.
+remove the old file, and run the bridge again.
 
 **Person-only, when it applies:** deciding what an existing instruction file or
 Skill entry should keep. `bootstrap.sh` asks the bridge first, with

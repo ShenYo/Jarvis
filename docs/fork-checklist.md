@@ -151,13 +151,25 @@ cd ~/.Jarvis
 git fetch upstream
 git merge --no-ff --no-commit upstream/main
 git show HEAD:.agents/instructions.personal.md > .agents/instructions.personal.md
-bash scripts/build-instructions.sh
-git add .agents
 git status
 ```
 
-Resolve anything else that `git status` still lists as unmerged, then run
-`git commit`.
+Resolve every file `git status` lists as unmerged, except
+`.agents/instructions.personal.md` and `.agents/AGENTS.md`, and stage each one
+by name. `git add .agents` would mark a conflict nobody resolved as resolved.
+Do this before the build, which would copy conflict markers in
+`instructions.generic.md` into the output. Then:
+
+```sh
+bash scripts/build-instructions.sh
+git add .agents/instructions.personal.md .agents/AGENTS.md
+git commit
+```
+
+A fork made before the two sources existed has no personal file of its own the
+first time, so leave out the `git show` line. Move your own edits from your old
+file, which `git show HEAD:.agents/AGENTS.md` prints, into
+`.agents/instructions.personal.md`, then go on from `git status`.
 
 Run all of it even when the merge reports no conflict: Git may join the two
 outputs or the two personal files into something you never wrote, and a merge

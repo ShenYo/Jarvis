@@ -49,11 +49,12 @@ out=.agents/AGENTS.md
 
 # A repository laid out like this one. The hooks are copied beside its
 # scripts/, because pre-commit finds the script from its own path.
-new() { # name
+new() { # name, and a line for the generic source that the output will lack
   w="$root/$1"
   git init -q -b main "$w"
   mkdir -p "$w/.agents" "$w/scripts" "$w/.githooks"
   cp "$repo/$gen" "$repo/$per" "$repo/$out" "$w/.agents/"
+  [ -z "${2-}" ] || echo "$2" >>"$w/$gen"
   cp "$repo/scripts/build-instructions.sh" "$w/scripts/"
   cp "$hooks/pre-commit" "$w/.githooks/"
   git -C "$w" config user.name t
@@ -84,9 +85,13 @@ echo "A new rule." >>"$w/$gen"
 check "--check refuses a stale output" not build --check
 cp "$w/$out" "$root/before"
 check "--check writes nothing" cmp -s "$w/$out" "$root/before"
+check "an unknown option is refused" not build --chek
+check "and writes nothing" cmp -s "$w/$out" "$root/before"
 check "building succeeds" build
 check "the output then matches" build --check
 check "the output carries the new rule" grep -qx "A new rule." "$w/$out"
+check "the output is readable by all, writable by its owner" \
+  test -n "$(find "$w/$out" -perm 644)"
 cp "$w/$out" "$root/before"
 : >"$w/$per"
 check "an empty source fails the build" not build
@@ -96,6 +101,17 @@ check "a missing source fails the build" not build
 check "and leaves the old output whole" cmp -s "$w/$out" "$root/before"
 leftovers() { find "$w/.agents" -name '.AGENTS.md.*' | grep -q .; }
 check "no temporary file is left" not leftovers
+
+# The text is joined, then the step that would put it in place fails.
+new interrupted "A new rule."
+mkdir "$root/bin"
+printf '#!/bin/sh\nexit 1\n' >"$root/bin/chmod"
+cp "$root/bin/chmod" "$root/bin/mv"
+/bin/chmod +x "$root/bin/chmod" "$root/bin/mv"
+cp "$w/$out" "$root/before"
+check "a failure while writing fails the build" not env PATH="$root/bin:$PATH" bash "$w/scripts/build-instructions.sh"
+check "and leaves the old output whole" cmp -s "$w/$out" "$root/before"
+check "and removes the temporary file" not leftovers
 
 echo "== a fork replaces the personal file"
 new fork
@@ -112,6 +128,10 @@ echo "== pre-commit"
 new unrelated
 echo x >"$w/notes"; add notes
 check "a commit that touches none of the three is accepted" commit
+
+new unrelated-over-mismatch "A rule the output lacks."
+echo x >"$w/notes"; add notes
+check "and also when HEAD already holds a mismatch" commit
 
 new source-only
 echo "A new rule." >>"$w/$gen"; add $gen
