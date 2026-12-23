@@ -211,17 +211,17 @@ agent's even when asked, and give the commit message format.
 
 ### Reply in the user's language
 
-Mirror the language of the user's latest message, and switch when they switch.
-When there is no language to mirror — a message that is only code, a command,
-a path or a URL — reply in English, the default.
+Reply in the language of the last text the user wrote in their own words, and
+hold it until they write in another or ask for one. Nothing else changes it: a
+one-word answer such as "ok"; a bare command, a path, code or a URL; a
+notification, an agent's message or tool output; a document in context; a
+restart or compaction. Until the user has written such text, reply in
+English, the default. This covers every reply, end-of-turn summaries and
+background follow-ups included.
 
 When the reply is not in English, keep technical terms — framework, API, PR,
 issue, branch, commit, hook, and the like — in English rather than translating
 them.
-
-This covers every reply, including end-of-turn summaries and follow-ups to a
-background task. Those follow the user's latest message too: long English tool
-output, or an English document in context, does not change the reply language.
 
 Artifacts are not replies: commit messages and pull request bodies follow the
 language the repository already uses, and documents follow the Documents rule
