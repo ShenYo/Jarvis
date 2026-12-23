@@ -1,8 +1,8 @@
 # Forking Jarvis
 
 > **中文摘要**：這份清單給 fork Jarvis 的人：三個採用階段各加了什麼、clone 到 `~/.Jarvis`、
-> 把 CODEOWNERS 換成自己並重建 ruleset（記得啟用 Actions）、逐一檢視 `.agents/AGENTS.md` 裡標為
-> PERSONAL 與 MIXED 的段落、哪些指向 owner 的地方仍在作用必須改、哪些是歷史紀錄可以留著，
+> 把 CODEOWNERS 換成自己並重建 ruleset（記得啟用 Actions）、換掉
+> `.agents/instructions.personal.md` 與 model table、哪些指向 owner 的地方仍在作用必須改、哪些是歷史紀錄可以留著，
 > 以及 fork 不會得到 owner 的 machine account 與 GitHub 設定。fork 是一次性的快照，
 > 不保證 upstream 日後能乾淨地 merge 進來。
 
@@ -56,26 +56,127 @@ in `docs/git-guideline/safety-boundary.md`.
 Enable GitHub Actions on your fork, or the required checks never report and
 nothing can merge.
 
-## 3. Review the marked sections of `.agents/AGENTS.md` and the model table
+## 3. Replace the personal instructions and the model table
 
-[`.agents/AGENTS.md`](../.agents/AGENTS.md) is linked as `~/.claude/CLAUDE.md`,
-so a fork would otherwise load the owner's taste as its own rules. Five sections
-carry a one-line marker, and the model table in
-[`docs/dispatch/model-routing.md`](./dispatch/model-routing.md) a sixth. List
-them:
+Every session, wherever it starts, loads `.agents/AGENTS.md`: the bridge links
+it as `~/.claude/CLAUDE.md` (Claude Code), `~/.codex/AGENTS.md` (Codex) and
+`~/.gemini/config/AGENTS.md` (agy). Left as it is, a fork loads the owner's
+taste as its own rules. The file is built from two others:
+
+| File | Holds | A fork |
+| --- | --- | --- |
+| [`.agents/instructions.personal.md`](../.agents/instructions.personal.md) | The owner's: the reply language, with technical terms kept in English; documents in English opened by a Traditional Chinese summary; the vault, its path and when to read and write it; when to use Orca | Replaces it |
+| [`.agents/instructions.generic.md`](../.agents/instructions.generic.md) | Written rules win over auto memory; each note has one home; naming the repository a command runs in; handing work to cheaper models and the review loop; the five coding rules; claiming a change with a draft pull request; session notes and handoffs; deletions the user runs; Git in a repository without its own rules | Can leave it as upstream has it |
+
+### Set it
+
+1. Write your own rules into `.agents/instructions.personal.md`, over the
+   owner's.
+2. Build, then commit the two files that changed:
+
+   ```sh
+   cd ~/.Jarvis
+   bash scripts/build-instructions.sh
+   git add .agents/instructions.personal.md .agents/AGENTS.md
+   git commit -m "docs: use my own preferences" -m "Replaces the upstream owner's preferences with mine."
+   ```
+
+   Never edit `.agents/AGENTS.md` itself. `pre-commit` (once
+   [set](./setup-new-machine.md)) and CI refuse it when it does not match the
+   two sources; `bash scripts/build-instructions.sh --check` says the same at
+   any time.
+3. Check the link in each CLI you use. Each command prints a path that ends in
+   `.agents/AGENTS.md`; if one does not, run
+   `bash ~/.Jarvis/sync-personal-skills.sh`:
+
+   ```sh
+   readlink ~/.claude/CLAUDE.md          # Claude Code
+   readlink ~/.codex/AGENTS.md           # Codex
+   readlink ~/.gemini/config/AGENTS.md   # agy
+   ```
+
+4. Start a **new** session in each CLI, since a running one may still hold the
+   old text, and ask it: "Quote the headings under The owner's preferences in
+   your personal instructions." It should name yours. In Claude Code, `/memory`
+   also lists the instruction files the session loaded.
+
+### An example to copy
+
+Replies and documents in French, no vault and no Orca. This is the whole
+`.agents/instructions.personal.md`:
+
+````markdown
+## The owner's preferences
+
+<!-- Responsibility: the owner's taste and tools. A fork replaces this file. -->
+
+### Reply and write in French
+
+Reply in French, and write documents in French. Keep technical terms, such as
+API, pull request, commit and hook, in English. Commit messages, pull request
+bodies and code comments follow the language the repository already uses.
+````
+
+Built in a temporary copy, it gives an 11,146-byte output that mentions neither
+the vault, Orca nor Chinese.
+
+### Leaving a rule out
+
+A personal file may leave any rule out; it only has to hold some text, because
+an empty one fails the build. What then holds:
+
+| Left out | What holds |
+| --- | --- |
+| Reply language | Each CLI's own behaviour |
+| Document language and summary | A repository's own convention, else the agent's choice |
+| The vault | A long-term note useful only to you goes to auto memory, as the generic file says |
+| Orca | Split or parallel work goes to subagents, as the generic file says |
+
+### Taking later updates from upstream
+
+Your changes to `instructions.personal.md` and upstream's to
+`instructions.generic.md` do not overlap, so the generic file merges by itself.
+The other two can conflict. Keep your own personal file, and build the output
+again instead of resolving it by hand:
 
 ```sh
-grep -n '<!-- \(PERSONAL\|MIXED\):' ~/.Jarvis/.agents/AGENTS.md ~/.Jarvis/docs/dispatch/model-routing.md
+cd ~/.Jarvis
+git remote add upstream https://github.com/ShenYo/Jarvis   # once
+git fetch upstream
+git merge --no-ff --no-commit upstream/main
+git show HEAD:.agents/instructions.personal.md > .agents/instructions.personal.md
+bash scripts/build-instructions.sh
+git add .agents
+git status    # resolve anything else still listed as unmerged
+git commit
 ```
 
-- `PERSONAL` is the owner's preference: reply language, the Traditional Chinese
-  summary on documents, and the model table. Replace each with your own.
-- `MIXED` is a generic method written in the owner's style: the deletion
-  section, the Git pointer section, and the note-routing section, whose vault
-  path is the owner's. Keep what fits and review the rest.
+Run all of it even when the merge reports no conflict: Git may join the two
+outputs or the two personal files into something you never wrote, and a merge
+that commits by itself does not run `pre-commit`. Tried in temporary
+repositories, with a fork that had replaced the personal file and an upstream
+that then changed both sources: the generic file merged by itself, the personal
+file and the output conflicted, and the steps above kept the fork's preferences,
+took upstream's generic change and passed `--check`.
 
-Sections without a marker are generic. If you change a rule that
-[`docs/git.md`](./git.md) or a hook also states, change them together.
+Read what upstream changed in its personal file, in case you want some of it:
+`git log -p HEAD..upstream/main -- .agents/instructions.personal.md`, before the
+merge.
+
+### What the personal file does not reach
+
+- The documents already in the repository keep their Traditional Chinese
+  summaries, and the Chinese README and guides stay.
+- The documents behind the generic pointers still describe the owner's tools:
+  [`session-notes.md`](./session-notes.md) the vault, and
+  [`dispatch/`](./dispatch/policy.md) and the setup guides Orca.
+- The model table in
+  [`dispatch/model-routing.md`](./dispatch/model-routing.md) is the owner's
+  too. It carries a `PERSONAL` marker: replace it there.
+- `CODEOWNERS` and the GitHub settings (section 2).
+- The guard and the Git hooks have no switches, by decision. If you change a
+  rule that [`docs/git.md`](./git.md) or a hook also states, change them
+  together.
 
 ## 4. Owner references: change the live ones, leave the history
 

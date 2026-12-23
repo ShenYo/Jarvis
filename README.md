@@ -78,7 +78,12 @@ In place:
   cheaper models), *Coding* (understand first, nothing speculative, surgical
   changes, verify, write decisions where they live) and *Contracts*
   (documents in English with a Chinese summary, Git in a repository without
-  its own rules).
+  its own rules). It is generated: edit
+  [`instructions.generic.md`](./.agents/instructions.generic.md) or
+  [`instructions.personal.md`](./.agents/instructions.personal.md), which a
+  fork replaces, then run `scripts/build-instructions.sh`. To make the
+  personal rules your own, follow the
+  [fork checklist](./docs/fork-checklist.md#3-replace-the-personal-instructions-and-the-model-table).
 - **Dispatch docs.** [`docs/dispatch/`](./docs/dispatch/policy.md) holds the
   policy, the prompt templates, the Codex adapter, the
   [review loop](./docs/dispatch/review-loop.md) and
