@@ -30,9 +30,10 @@ When a task ends, its lessons move up from the session notes, or are dropped
 | Change | Where |
 | --- | --- |
 | One question decides where a note goes; the vault; promoting lessons | [#152](https://github.com/ShenYo/Jarvis/pull/152) |
-| Handoffs listed at session start: Claude Code, then agy | [#150](https://github.com/ShenYo/Jarvis/pull/150), [#153](https://github.com/ShenYo/Jarvis/pull/153) |
+| One handoff file per task, with a status header and a section per day; listed at session start in Claude Code, then agy | [#150](https://github.com/ShenYo/Jarvis/pull/150), [#153](https://github.com/ShenYo/Jarvis/pull/153) |
 | The current worktree's handoff marked in that list | [#161](https://github.com/ShenYo/Jarvis/pull/161) |
-| The list seen live in Claude Code, the agy CLI and Antigravity IDE | [#182](https://github.com/ShenYo/Jarvis/pull/182) |
+| The list checked live: Claude Code, then the agy CLI and Antigravity IDE | [#184](https://github.com/ShenYo/Jarvis/pull/184), [#182](https://github.com/ShenYo/Jarvis/pull/182) |
+| `pick-up`, one Skill for continuing after an interruption or in a new session | [#193](https://github.com/ShenYo/Jarvis/pull/193) |
 | Auto memory cleaned of repeated rules and short-lived state | [#149](https://github.com/ShenYo/Jarvis/issues/149) |
 | The epic's own lessons moved into the docs | [#222](https://github.com/ShenYo/Jarvis/pull/222), [#227](https://github.com/ShenYo/Jarvis/pull/227) |
 
@@ -59,15 +60,19 @@ The issue is closed; comments still work. The signals come from Phase 5 of the
 | An agent wrote task state (ids, pull request state) into auto memory | The routing rule is unclear |
 | The owner had to tell a session that a handoff exists | The list missed it, or that runtime has none |
 | A handoff was listed as `stale` or `oversized` | Handoffs are not being retired or kept short |
-| Writing both notes and a handoff felt like busywork | Merging the two |
-| Auto memory disagreed with a written rule, or Codex or agy missed what only Claude Code remembered | Shrinking auto memory, or turning it off |
+| Writing both notes and a handoff felt like busywork | Reconsider merging the two |
+| Auto memory disagreed with a written rule, or Codex or agy missed what only Claude Code remembered | Reconsider shrinking auto memory, or turning it off |
 | A lesson from one repository was needed in another | Whether the vault's `general/` lessons are enough |
+
+The plan has one more signal, about the handoff format in a repository outside
+this one; read it there.
 
 ### The review
 
 1. Count the signals reported in the comments on #147.
-2. Check the size of each project's `MEMORY.md` index. Past about 150 lines, it
-   nears the point where Claude Code stops loading the rest.
+2. Check the size of each project's index,
+   `~/.claude/projects/*/memory/MEMORY.md`. Claude Code loads only its first
+   200 lines or 25 KB, so flag one past about 150 lines or 20 KB.
 3. Compare with the "Future optimization points" table in #147, which gives
    each option its pros, cons and the trigger that reopens it.
 4. Post a recommendation on #147: keep it as is, adjust the wording, or open an
