@@ -168,7 +168,8 @@ unless the context was compacted first; that is what the hint is for.
 
 Before writing something down for later, ask how long it stays true. The
 [personal instructions](../.agents/AGENTS.md) carry the short form of this
-table, so every runtime has it.
+table, so every runtime has it; change it in their
+[sources](../.agents), then run `scripts/build-instructions.sh`.
 
 | Stays true | Home |
 | --- | --- |

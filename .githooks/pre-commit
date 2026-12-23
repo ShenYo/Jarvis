@@ -55,6 +55,30 @@ done
 git rev-parse --git-dir >/dev/null 2>&1 \
   || refuse "not inside a Git repository (failing closed)"
 
+# .agents/AGENTS.md is generated from two sources and committed, so the three
+# must agree in what is staged, whatever the working tree holds. The test is
+# for the sources, in the index or in HEAD, so that a repository which only
+# has an .agents/AGENTS.md of its own is left alone.
+joined='.agents/AGENTS.md'
+sources='.agents/instructions.generic.md .agents/instructions.personal.md'
+# shellcheck disable=SC2086
+touched=$(git diff --cached --name-only --no-renames -- $joined $sources) \
+  || refuse "unable to list the staged instruction files (failing closed)"
+if [ -n "$touched" ]; then
+  # shellcheck disable=SC2086
+  present=$(git ls-files -- $sources) \
+    || refuse "unable to read the index (failing closed)"
+  if git rev-parse --verify -q HEAD >/dev/null; then
+    # shellcheck disable=SC2086
+    present=$present$(git ls-tree --name-only HEAD -- $sources) \
+      || refuse "unable to read HEAD (failing closed)"
+  fi
+  if [ -n "$present" ]; then
+    bash "$(dirname -- "$0")/../scripts/build-instructions.sh" --check-staged \
+      || refuse "the staged instruction files do not agree (docs/git-guideline/git-commit.md, Generated instructions)"
+  fi
+fi
+
 # Added and changed lines only. Deleting a line that held a secret is how a
 # secret gets removed, so scanning removals would refuse the fix.
 # --text defeats two evasions: a NUL byte anywhere in the file, and a

@@ -39,6 +39,7 @@ jobs:
           - statusline
           - agent-identity
           - githooks
+          - build-instructions
           - skill-lock
           - check-model-routing
           - dispatch-usage
@@ -65,6 +66,8 @@ jobs:
           exit "$fail"
       - name: Every suite sets its traps before it makes its sandbox
         run: bash scripts/check-suite-traps.sh
+      - name: The generated instructions match their sources
+        run: bash scripts/build-instructions.sh --check
       - name: The two READMEs agree
         run: python3 scripts/check-readme-parity.py README.md README.zh-TW.md scripts/readme-stale-terms.txt
       - name: The two setup guides agree
