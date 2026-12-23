@@ -5,11 +5,14 @@ scripts/apply-claude-guard.sh installs this as ~/.claude/hooks/jarvis-session-no
 and registers it for these events:
 
   UserPromptSubmit   once the context passes HINT_TOKENS, say how large it is and how
-                     old the notes are, so the agent can save them and suggest /compact
-                     at the next boundary; and, with the usage-limit hint below,
-                     warn when the account's usage limit is close;
-  PostToolBatch      the usage-limit hint alone, so it also reaches an agent in the
-                     middle of a long turn;
+                     old the notes are, so the agent can save them at the next boundary
+                     and, only if auto-compact is off, suggest /compact; and, with the
+                     usage-limit hint below, warn when the account's usage limit is close;
+  PreCompact         (auto) hold an automatic compaction, exit 2, while the notes are
+                     stale, up to the limits in before_compaction();
+  PostToolBatch      the usage-limit hint, so it also reaches an agent in the middle of
+                     a long turn; and, while a compaction is held, ask for the notes;
+  Stop               the same request, so a turn does not end with a compaction held;
   SessionStart       after a compaction, point the agent at the notes;
                      at startup or resume, list the repository's handoffs.
 
@@ -22,8 +25,8 @@ The notes are the session-notes Skill's file, docs/temp/session-notes/<session i
 in the repository the session started in. The handoffs are docs/temp/handoff/<task>.md
 under the main worktree, and the older per-worktree */handoff.md files; see
 docs/session-notes.md, "Handoff format". An active one whose Worktree: header names
-the session's worktree is marked and listed first. This hook only advises: on any
-error it prints nothing and exits 0.
+the session's worktree is marked and listed first. Apart from holding a compaction
+this hook only advises. On any error it prints nothing and exits 0.
 
 The usage-limit hint reads the file the owner's status line writes
 ($CLAUDE_USAGE_CACHE_FILE, else /tmp/claude/statusline-usage-cache.json; see
@@ -49,6 +52,17 @@ import urllib.parse
 # in full. Past about 300k tokens, compacting at a boundary costs less than carrying on.
 AGY = "--agy" in sys.argv[1:]
 HINT_TOKENS = 300_000
+# A held compaction (#240). Notes this new count as saved; the two limits let the
+# compaction through whatever the notes say, so a session never stays stuck. The size
+# read from the transcript is up to two requests late, hence 450k for a ceiling of 500k.
+FRESH_SECONDS = 15 * 60
+# Notes saved after a hold also count, until the context has grown this much since it.
+GROWTH_TOKENS = 30_000
+BLOCK_LIMIT = 20
+CEILING_TOKENS = 450_000
+# Attempts held before the agent is asked again after a tool batch: the first request
+# stays in its context, so this is only for one that was passed over.
+TELL_EVERY = 5
 NOTES_DIR = "docs/temp/session-notes"
 TAIL_BYTES = 4 << 20
 HANDOFF_DIR = "docs/temp/handoff"
@@ -82,10 +96,11 @@ USAGE_LEVEL_STOP = 95
 RESET_SLACK = 3600
 
 
-def context_tokens(transcript):
+def context_tokens(transcript, refused=None):
     """The context size of the latest main-thread request, or None if unknown.
 
-    A compaction after that request replaces it with the compaction's own count.
+    A compaction after that request replaces it with the compaction's own count. When
+    the API refused that request as too long, the answer is refused, if one is given.
     """
     with open(transcript, "rb") as f:
         f.seek(0, os.SEEK_END)
@@ -100,6 +115,8 @@ def context_tokens(transcript):
             continue
         if entry.get("subtype") == "compact_boundary":
             return (entry.get("compactMetadata") or {}).get("postTokens")
+        if refused is not None and entry.get("apiError") == "prompt_too_long":
+            return refused
         usage = (entry.get("message") or {}).get("usage") if entry.get("type") == "assistant" else None
         if isinstance(usage, dict):
             tokens = sum(usage.get(k) or 0 for k in
@@ -370,7 +387,7 @@ def usage_windows(now):
     return found
 
 
-def usage_state_path(event):
+def state_path(event, kind=""):
     """The state file of this session and subagent, in a private directory, or None."""
     session, agent = event.get("session_id"), event.get("agent_id") or ""
     if not isinstance(session, str) or not session or not isinstance(agent, str):
@@ -385,7 +402,7 @@ def usage_state_path(event):
         return None
     # Hashed, so an id with odd characters cannot name a path outside the directory.
     name = hashlib.sha256(f"{session}\0{agent}".encode("utf-8", "replace")).hexdigest()[:32]
-    return os.path.join(directory, name + ".json")
+    return os.path.join(directory, name + kind + ".json")
 
 
 def usage_news(event, now):
@@ -404,7 +421,7 @@ def usage_news(event, now):
             levels[name] = max(crossed)
     if not levels:
         return None
-    path = usage_state_path(event)
+    path = state_path(event)
     if not path:
         return None
     try:
@@ -431,9 +448,9 @@ def usage_news(event, now):
     return (news, path, state) if news else None
 
 
-def record_spoken(path, state):
-    """Whether the state file was written. When it was not, the warning is not given:
-    better silent than repeating at every batch."""
+def write_state(path, state):
+    """Whether the state file was written. When it was not, nothing is said or held:
+    better silent than repeating, or holding with no count, at every batch."""
     tmp = f"{path}.{os.getpid()}.tmp"
     try:
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -501,9 +518,124 @@ def usage_hint(event, now):
     return (text, *record)
 
 
-def say(event_name, text):
-    print(json.dumps({"hookSpecificOutput": {"hookEventName": event_name,
-                                             "additionalContext": text}}))
+def cycle_path(event):
+    """The record of the compaction being held, or None. A subagent has none: its own
+    compactions are never held, and end nothing of the main session's."""
+    return None if event.get("agent_id") else state_path(event, ".compact")
+
+
+def read_cycle(path):
+    """{} when nothing is held; raises when the record cannot be read."""
+    try:
+        with open(path, "rb") as f:
+            state = json.loads(f.read(USAGE_READ_BYTES))
+    except FileNotFoundError:
+        return {}
+    if not isinstance(state, dict):
+        raise ValueError("not a record")
+    return state
+
+
+def fresh(notes, state, now, tokens=None):
+    """Whether the notes were saved lately, or since the last attempt was held. Given
+    the context size, the second holds only while little has been added since that hold:
+    after an idle one, the next attempt can be hours of work away."""
+    if not os.path.isfile(notes):
+        return False
+    saved = os.path.getmtime(notes)
+    if now - saved <= FRESH_SECONDS:
+        return True
+    if "held_at" not in state or saved < state["held_at"]:
+        return False
+    return tokens is None or tokens - state["held_tokens"] < GROWTH_TOKENS
+
+
+def before_compaction(event, now):
+    """PreCompact's exit code: 2 holds the compaction, 0 lets it through. Whatever
+    cannot be told lets it through, as does any exception (see the end of the file)."""
+    if event.get("trigger") != "auto":
+        return 0
+    path = cycle_path(event)
+    notes = notes_path(event) if path else None
+    if not notes:
+        return 0
+    state = read_cycle(path)
+    tokens = context_tokens(event.get("transcript_path") or "", refused=math.inf)
+    if tokens is None or fresh(notes, state, now, tokens):
+        return 0
+    blocks = state.get("blocks", 0)
+    if type(blocks) is not int or blocks < 0:
+        return 0
+    if fresh(notes, state, now):
+        # Saved after the last hold, and stale again: ask anew, but keep the count.
+        state = {"blocks": blocks}
+    state.pop("through", None)
+    # A refused request has no size to grow from: 0 leaves only the 15 minutes.
+    state.update(held_at=now, held_tokens=0 if tokens == math.inf else tokens)
+    if blocks >= BLOCK_LIMIT or tokens >= CEILING_TOKENS:
+        why = (f"{blocks} holds" if blocks >= BLOCK_LIMIT
+               else "a request the API refused as too long" if tokens == math.inf
+               else f"about {tokens // 1000}k tokens")
+        write_state(path, {**state, "through": why})
+        return 0
+    state["blocks"] = blocks + 1
+    return 2 if write_state(path, state) else 0
+
+
+def held(event, name, now):
+    """(request to the agent or None, line for the owner or None, state file, its new
+    content) after a tool batch or at the end of a turn, or None."""
+    path = cycle_path(event)
+    state = read_cycle(path) if path else {}
+    blocks = state.get("blocks")
+    if not blocks:
+        return None
+    new, text, owner = dict(state), None, None
+    if not state.get("owner_told"):
+        owner = "Auto-compact is held until the session notes are saved."
+        new["owner_told"] = True
+    if name == "Stop":
+        due = not state.get("stop_asked") and not event.get("stop_hook_active")
+    else:
+        due = "told" not in state or blocks - state["told"] >= TELL_EVERY
+    notes = notes_path(event) if due else None
+    if notes and not fresh(notes, state, now):
+        text = (f"An automatic compaction is waiting for this session's notes, at {notes}. "
+                "If it has just happened, ignore this. Otherwise save them now with the "
+                "session-notes Skill, even if little changed, then carry on with the work.")
+        new.update({"stop_asked": True} if name == "Stop" else {"told": blocks})
+    return (text, owner, path, new) if text or owner else None
+
+
+def end_cycle(event, now):
+    """Forget what was held, a compaction being done. Returns the line for the owner
+    when a limit let it through and the notes were not saved after that."""
+    path = cycle_path(event)
+    if not path:
+        return None
+    try:
+        state = read_cycle(path)
+    except (OSError, ValueError):
+        state = {}
+    try:
+        os.unlink(path)
+    except FileNotFoundError:
+        pass
+    why = state.get("through")
+    if not why or fresh(notes_path(event) or "", state, now):
+        return None
+    return f"Auto-compact went ahead with stale session notes, after {why}."
+
+
+def say(event_name, text=None, owner=None):
+    """Print what the agent is told (text) and what the owner is shown (owner)."""
+    out = {}
+    if text:
+        out["hookSpecificOutput"] = {"hookEventName": event_name, "additionalContext": text}
+    if owner:
+        out["systemMessage"] = owner
+    if out:
+        print(json.dumps(out))
 
 
 def main():
@@ -517,24 +649,32 @@ def main():
                 print(json.dumps({"injectSteps": [{"systemMessage": {"systemMessage": text}}]}))
         return
     name = event.get("hook_event_name")
+    if name == "PreCompact":
+        return before_compaction(event, time.time())
     if name == "SessionStart" and event.get("source") == "compact":
+        owner = attempt(end_cycle, event, time.time())
         path = notes_path(event)
+        text = None
         if path and os.path.isfile(path):
-            say(name, f"This session was just compacted. Its session notes, {age(path)}, are at "
-                      f"{path}: read them before continuing. They hold what the summary dropped.")
+            text = (f"This session was just compacted. Its session notes, {age(path)}, are at "
+                    f"{path}: read them before continuing. They hold what the summary dropped.")
+        say(name, text, owner)
     elif name == "SessionStart" and event.get("source") in ("startup", "resume"):
         text = handoff_listing(event)
         if text:
             say(name, text)
-    elif name in ("UserPromptSubmit", "PostToolBatch"):
-        usage = attempt(usage_hint, event, time.time())
+    elif name in ("UserPromptSubmit", "PostToolBatch", "Stop"):
+        usage = attempt(usage_hint, event, time.time()) if name != "Stop" else None
         # At a session's first prompt the transcript does not exist yet: context_hint raises.
         context = attempt(context_hint, event) if name == "UserPromptSubmit" else None
+        hold = attempt(held, event, name, time.time()) if name != "UserPromptSubmit" else None
         # Recorded as spoken last, once everything that can fail or be slow is done.
-        parts = [usage[0] if usage and attempt(record_spoken, *usage[1:]) else None, context]
-        parts = [p for p in parts if p]
-        if parts:
-            say(name, " ".join(parts))
+        parts = [usage[0] if usage and attempt(write_state, *usage[1:]) else None, context]
+        owner = None
+        if hold and attempt(write_state, *hold[2:]):
+            parts.append(hold[0])
+            owner = hold[1]
+        say(name, " ".join(p for p in parts if p), owner)
 
 
 def context_hint(event):
@@ -546,11 +686,12 @@ def context_hint(event):
     if path:
         notes = (f"Session notes: {age(path)}, at {path}." if os.path.isfile(path)
                  else "This session has no notes yet.")
-        step = "bring the notes up to date with the session-notes Skill, then suggest"
+        step = ("bring the notes up to date with the session-notes Skill, without asking. "
+                "Then, only if auto-compact is off, suggest")
     else:
         notes = ("This project cannot hold session notes: it is not a Git repository, "
                  "Git does not ignore docs/temp/ here, or Git did not answer.")
-        step = "suggest"
+        step = "only if auto-compact is off, suggest"
     return (f"Context is about {tokens // 1000}k tokens, past the {HINT_TOKENS // 1000}k "
             f"where compacting pays off. {notes} When the work reaches a boundary (committed "
             f"and pushed, no agent or background task running, nothing half-done), {step} "
@@ -558,8 +699,9 @@ def context_hint(event):
 
 
 if __name__ == "__main__":
+    code = 0
     try:
-        main()
+        code = main() or 0
     except Exception:
         pass
-    sys.exit(0)
+    sys.exit(code)

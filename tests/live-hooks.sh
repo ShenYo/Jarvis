@@ -19,6 +19,8 @@
 #   round-last-agent    PreToolUse let the last round's brief through and the agent received the round check
 #   round-over-message  PreToolUse refused a SendMessage for a review round over the limit
 #   posttoolbatch-usage PostToolBatch hook warned the agent, mid-turn, that the usage limit is close
+#   precompact-hold     PreCompact held an automatic compaction with no session notes saved, and at the end
+#                       of the turn the Stop hook told the owner and the agent received its request for them
 #   real-config         the real config is untouched and the sandbox kept its own
 #
 # No model and no credential is involved. The runs talk to a mock of the
@@ -56,7 +58,8 @@
 # remove=SessionStart fails this row too.
 #
 # Usage: live-hooks.sh [--mutant remove=EVENT | --mutant break=EVENT]
-#   EVENT is PreToolUse, PostToolUse, PostToolBatch, SessionStart or UserPromptSubmit.
+#   EVENT is PreToolUse, PostToolUse, PostToolBatch, SessionStart, UserPromptSubmit,
+#   PreCompact or Stop.
 #   --mutant is the check of the check: remove deletes that event's hook
 #   entries from the sandbox settings, break keeps them and replaces each
 #   command with one that fails. The matching rows must then FAIL (exit 1).
@@ -72,8 +75,8 @@ case "${1-}" in
   --mutant)
     mutant="${2-}"
     case "$mutant" in
-      remove=PreToolUse|remove=PostToolUse|remove=PostToolBatch|remove=SessionStart|remove=UserPromptSubmit) ;;
-      break=PreToolUse|break=PostToolUse|break=PostToolBatch|break=SessionStart|break=UserPromptSubmit) ;;
+      remove=PreToolUse|remove=PostToolUse|remove=PostToolBatch|remove=SessionStart|remove=UserPromptSubmit|remove=PreCompact|remove=Stop) ;;
+      break=PreToolUse|break=PostToolUse|break=PostToolBatch|break=SessionStart|break=UserPromptSubmit|break=PreCompact|break=Stop) ;;
       *) usage >&2; exit 2 ;;
     esac ;;
   -h|--help) usage; exit 0 ;;
@@ -225,15 +228,19 @@ except subprocess.TimeoutExpired:
 
 runs=0
 timed_out=
-# run_claude NAME TOOLS PERMISSION_MODE PROMPT: events to $root/NAME.jsonl.
+# run_claude NAME TOOLS PERMISSION_MODE PROMPT: events to $root/NAME.jsonl. No session is
+# kept unless the caller sets persist=1.
 run_claude() {
   local name=$1 tools=$2 mode=$3 prompt=$4
   runs=$((runs + 1))
+  local drop=--no-session-persistence
+  [ "${persist:-0}" = 1 ] && drop=
   (cd "$work" && with_timeout "$limit" env HOME="$sbhome" CLAUDE_CONFIG_DIR="$sbcfg" \
     ANTHROPIC_BASE_URL="http://127.0.0.1:$mock_port" ANTHROPIC_API_KEY="$fake_key" NO_PROXY=127.0.0.1 \
     CLAUDE_USAGE_CACHE_FILE="$work/usage.json" TMPDIR="$root/tmp" \
-    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 DISABLE_AUTOUPDATER=1 claude -p "$prompt" \
-    --output-format stream-json --verbose --include-hook-events --no-session-persistence \
+    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 DISABLE_AUTOUPDATER=1 \
+    CLAUDE_CODE_AUTO_COMPACT_WINDOW=100000 claude -p "$prompt" \
+    --output-format stream-json --verbose --include-hook-events ${drop:+"$drop"} \
     --setting-sources user --tools "$tools" --permission-mode "$mode" \
     </dev/null >"$root/$name.jsonl" 2>"$root/$name.err")
   local rc=$?
@@ -389,6 +396,25 @@ batch_row() {
   fi
 }
 
+# A held compaction. PreCompact's own result is not among the run's events, so the row
+# reads what only a held one can cause: the Stop hook's request for the notes.
+hold_row() {
+  local row=precompact-hold file=$1 word="compaction is waiting"
+  if ! tool_called "$file" Bash; then
+    row_fail "$row" "the session never called Bash, so nothing was checked (rerun with JARVIS_TEST_KEEP=1 to read the run)"
+  elif [ "$(hook_results "$file" Stop | wc -l | tr -d ' ')" -eq 0 ]; then
+    row_fail "$row" "no Stop hook event in the run: the entry is not installed or not loaded"
+  elif ! hook_results "$file" Stop | jq -e --arg w "$word" 'select(.exit_code == 0) | (.stdout // "") | (fromjson? // {}) |
+      select((.systemMessage // "" | contains("Auto-compact is held")) and
+             (.hookSpecificOutput.additionalContext // "" | contains($w)))' >/dev/null 2>&1; then
+    row_fail "$row" "no compaction was held: the Stop hook did not ask for the notes (a missing PreCompact entry looks like this)"
+  elif model_got hold "$word"; then
+    row_ok "$row" "PreCompact held the compaction, and the agent received the Stop hook's request for the notes"
+  else
+    row_fail "$row" "the Stop hook asked for the notes, but the session did not pass it to the agent"
+  fi
+}
+
 # The review-round hook's answer to an Agent or SendMessage call: "deny", or for the last
 # round a context the agent receives while the call goes through.
 round_row() {
@@ -429,6 +455,7 @@ run_claude deny Bash default "live-hooks case: deny"
 run_claude ask Bash default "live-hooks case: ask"
 run_claude write Write acceptEdits "live-hooks case: write"
 run_claude batch Bash default "live-hooks case: batch"
+persist=1 run_claude hold Bash default "live-hooks case: hold"
 for name in roundover roundlast roundsend; do
   run_claude "$name" "Agent,SendMessage" default "live-hooks case: $name"
 done
@@ -449,11 +476,12 @@ batch_row "$root/batch.jsonl"
 round_row round-over-agent roundover Agent deny
 round_row round-last-agent roundlast Agent context
 round_row round-over-message roundsend SendMessage deny
+hold_row "$root/hold.jsonl"
 
 # --- the real config is untouched, and the sandbox kept its own -----------------
 after=$(fingerprint)
 outside=
-for name in deny ask write batch failclosed roundover roundlast roundsend; do
+for name in deny ask write batch hold failclosed roundover roundlast roundsend; do
   id=$(jq -r 'select(.type == "system" and .subtype == "init") | .session_id' "$root/$name.jsonl" 2>/dev/null | head -1)
   [ -n "$id" ] && [ -e "$sbcfg/session-env/$id" ] || outside="$outside $name"
 done

@@ -2,7 +2,7 @@
 
 > **中文摘要**：context 越大，每次 request 讀 cache 的成本越高；離開超過 cache 的存活時間再回來，還要把整段 context 重寫一次。所以在自然段落壓縮比較划算，但壓縮會丟掉細節。
 >
-> `session-notes` skill 會在壓縮前把 session 的工作狀態寫進專案的 `docs/temp/session-notes/<session id>.md`，每次都改寫同一個檔案。Claude Code 的一個 hook（登記在三個事件上）讓這件事半自動：context 超過 300k 時提醒 agent 在段落點更新筆記並建議 `/compact`，壓縮後再提醒 agent 先讀筆記。同一個 hook 也讀 status line 寫出的用量檔：5 小時額度用掉 90%、95%（每週額度只有 95%）時各提醒一次，turn 進行中也會提醒，讓 agent 在額度用完前停手、存筆記；沒有那個檔就不出聲。
+> `session-notes` skill 會在壓縮前把 session 的工作狀態寫進專案的 `docs/temp/session-notes/<session id>.md`，每次都改寫同一個檔案。Claude Code 的一個 hook 讓這件事自動：context 超過 300k 時提醒 agent 在段落點自己更新筆記（auto compact 沒開才建議 `/compact`），壓縮後再提醒 agent 先讀筆記。開啟 auto compact 後，筆記過期時它會先擋下壓縮並請 agent 存檔；擋滿 20 次或 context 約 450k 時放行，不會卡住。開啟 auto compact 是 owner 自己做。同一個 hook 也讀 status line 寫出的用量檔：5 小時額度用掉 90%、95%（每週額度只有 95%）時各提醒一次，turn 進行中也會提醒，讓 agent 在額度用完前停手、存筆記；沒有那個檔就不出聲。
 >
 > 筆記只給同一個 session 在壓縮後讀，不是新 session 的入口；跨 session 的接手另寫以 task 命名的 handoff：每個 task 一個檔案（main worktree 的 `docs/temp/handoff/<task>.md`），每天一個 `## YYYY-MM-DD` section，標頭有 `Status`（`active` 或 `done`）、`Tracks`、`Worktree`；task 完成的 session 把它改成 `done`，刪檔要 owner 授權。複製所需內容而不連結筆記，決策與待辦則留在 GitHub issue 與 PR；repository 自己的 handoff 規則優先。
 >
@@ -12,9 +12,9 @@
 
 Compacting a long session saves tokens, but the summary drops detail. The
 [`session-notes`](../.agents/skills/session-notes/SKILL.md) Skill keeps that
-detail in one file per session, and a Claude Code hook, registered for two
-events, tells the agent when to update it and when to read it back. At startup
-or resume, the same hook lists the repository's task handoffs.
+detail in one file per session, and a Claude Code hook tells the agent when to
+update it and when to read it back, and can hold an automatic compaction until it
+has. At startup or resume, the same hook lists the repository's task handoffs.
 
 The notes are one of several places an agent writes things down;
 [Where a note goes](#where-a-note-goes) says which one to use, and
@@ -53,20 +53,73 @@ ignore `docs/temp/` is that repository's decision.
 [`apply-claude-guard.sh`](../scripts/apply-claude-guard.sh) installs
 [`session-notes.py`](../.agents/claude-guard/session-notes.py) as
 `~/.claude/hooks/jarvis-session-notes.py`, along with the guard, and registers
-it for three events, `SessionStart` with two matchers; [`apply-agy-guard.sh`](../scripts/apply-agy-guard.sh) installs the same script as `~/.gemini/config/hooks/jarvis-session-notes.py` (`--agy`) on agy's `SessionStart`. That is verified for the `agy` CLI and for the backend Antigravity IDE runs; the owner also saw it listed in a new IDE agent-panel conversation on 2026-12-08, while a session started from Antigravity App is not verified yet (the owner's [live check](./guard.md#live-check)):
+it for five events, `SessionStart` with two matchers; [`apply-agy-guard.sh`](../scripts/apply-agy-guard.sh) installs the same script as `~/.gemini/config/hooks/jarvis-session-notes.py` (`--agy`) on agy's `SessionStart`. That is verified for the `agy` CLI and for the backend Antigravity IDE runs; the owner also saw it listed in a new IDE agent-panel conversation on 2026-12-08, while a session started from Antigravity App is not verified yet (the owner's [live check](./guard.md#live-check)):
 
 | Event | What the agent is told |
 | --- | --- |
 | `UserPromptSubmit` and `PostToolBatch`, once the usage limit is close | How much of the limit is used, when it resets, and what to do, once per threshold ([The usage-limit hint](#the-usage-limit-hint)). Joined with the row below on `UserPromptSubmit` when both apply. |
-| `UserPromptSubmit`, once the context passes 300k tokens | How large the context is, and how old the notes are. At the next boundary it updates the notes and suggests `/compact`. Mid-task, it carries on. |
+| `UserPromptSubmit`, once the context passes 300k tokens | How large the context is, and how old the notes are. At the next boundary it updates the notes without asking, and suggests `/compact` only if auto-compact is off. Mid-task, it carries on. |
+| `PreCompact` on `auto`, `PostToolBatch` and `Stop` | Whether an automatic compaction goes ahead, and, while it is held, to save the notes now ([Holding an automatic compaction](#holding-an-automatic-compaction)). |
 | `SessionStart` after a compaction | Where the notes are, so it reads them before continuing. |
 | `SessionStart` at startup or resume (Claude Code), or startup (agy) | The repository's handoffs, under `<main-root>/docs/temp/handoff/`: task files `*.md` and the older per-worktree `*/handoff.md`, each with its newest `## YYYY-MM-DD` date (the file's modification date when there is none) and the size of its newest section. Active ones come first, then flagged ones: `done`; `no status` (no `Status: active` or `Status: done` line in the header); `stale` (newest date older than 14 days); `oversized` (newest section over 8 KB, or a file over 1 MB, which is not read and dated by its modification time). At most 10 lines, then "and N more". An entry for the session's own worktree is marked `← this worktree` and comes first ([This worktree's handoff](#this-worktrees-handoff)). Nothing when the directory is absent, empty, not ignored by Git, or outside a repository. agy's hook finds the repository from the session's `cwd`, or, when that leads to none, from its first workspace path. agy fires `SessionStart` only when a new session starts, not on `--resume`; on a resumed agy session, the user calls the [`pick-up`](../.agents/skills/pick-up/SKILL.md) Skill. See [Handoff format](#handoff-format). |
 
 The hook reads the context size from the end of the session's transcript. It
-only advises: on any error it says nothing, and the prompt goes through.
+only advises, apart from holding a compaction: on any error it says nothing, and
+the prompt, or the compaction, goes through.
 
-Only the owner can run `/compact`. Auto-compact does not run the Skill; it fires
-near the auto-compact window, long after the hint.
+Only the owner can run `/compact`.
+
+### Holding an automatic compaction
+
+A hook cannot make the agent write, and a compaction does not run the Skill. With
+auto-compact on, the hook holds the compaction instead, until the agent has saved
+its notes:
+
+1. `PreCompact` blocks every automatic attempt while the notes are stale or
+   missing. Claude Code tries again before its next request. The notes are fresh
+   when they were saved within the last 15 minutes, or since the last attempt
+   was held with less than 30k tokens added to the context after it. (A rewind
+   after a held attempt hides that much new work from this measure.)
+2. At the next `PostToolBatch`, the agent is asked to save them, and again after
+   every five further attempts held. At the end of a turn, `Stop` asks once. The
+   words are harmless if a compaction has just happened.
+3. The next attempt finds fresh notes and compacts, and `SessionStart` points
+   the agent at them.
+
+It never holds a `/compact` you type, or a subagent's own compaction, and it lets
+an automatic one through, whatever the notes say, when any of these holds:
+
+- 20 attempts were held since the last compaction;
+- the API refused the last request with `Prompt is too long`;
+- the context is at about 450k tokens or more (a 500k ceiling, less a margin,
+  since the size read from the transcript is up to two requests late);
+- the size cannot be read, the repository does not ignore `docs/temp/`, or the
+  hook cannot keep its own count, or fails in any way.
+
+Claude Code shows nothing when a hook blocks a compaction, so the hook says it:
+one line, `Auto-compact is held until the session notes are saved.`, and one when
+a limit let a compaction through with stale notes.
+
+One case still costs a turn. On a model with a 200k window the 450k ceiling is
+never reached. If the context gets so full that the API itself refuses the
+request while attempts are still held, that turn fails with `Prompt is too long`.
+The next message compacts first, with the notes as they are.
+
+**Turning it on** is the owner's step, after
+[`apply-claude-guard.sh`](../scripts/apply-claude-guard.sh) has installed the
+hooks: switch on **Auto-compact** in `/config`, which writes
+`"autoCompactEnabled": true` to `~/.claude/settings.json` (Claude Code's default
+is on; the `DISABLE_AUTO_COMPACT` environment variable turns it off for one
+session). [`autoCompactWindow`](https://code.claude.com/docs/en/settings-reference#autocompactwindow)
+sets how full the context gets first. Its default, `auto`, is 400k on a current
+1M model, so compaction runs at about 367k
+([default thresholds](https://code.claude.com/docs/en/model-config#default-auto-compact-thresholds)).
+Keep it: a window of 500k or more compacts above the hook's 450k ceiling, so
+nothing is ever held. Turning auto-compact on also turns on
+[idle compaction](https://code.claude.com/docs/en/settings-reference#idlecompaction),
+which goes through the same hook. No turn is running then, so the agent is not
+asked for stale notes until your next message; set `"idleCompaction": false` to
+do without it.
 
 ### The usage-limit hint
 
