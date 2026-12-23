@@ -980,9 +980,9 @@ check "the stub saw the Codex record's login and no token, on the first call and
 am_probe none 'gh pr merge https://github.com/other/repo/pull/12 --auto' "$feat"
 am_probe none 'gh pr merge 12 --disable-auto' "$feat"
 am_probe deny 'gh pr merge 12' "$feat" "$cp_pat"
-am_probe deny 'gh pr merge 12 --auto --admin -R example/shared' "$feat" 'Codex guard: *the flag --admin*docs/git-guideline/safety-boundary.md*Codex cannot ask*'
+am_probe deny 'gh pr merge 12 --auto --admin -R example/shared' "$feat" 'Codex guard: *the flag --admin*docs/git-guideline/safety-boundary.md*Send exactly*ask the user to run it*'
 am_probe deny 'gh pr merge 12 --auto --delete-branch -R example/shared' "$feat" "$pro"
-am_probe deny 'gh pr merge 12 --auto' "$feat" 'Codex guard: *-R owner/repo*Codex cannot ask*'
+am_probe deny 'gh pr merge 12 --auto' "$feat" 'Codex guard: *-R owner/repo*Send exactly*ask the user to run it*'
 am_probe deny 'GIT_DIR=/x gh pr merge 12 --auto -R example/shared' "$feat" 'Codex guard: *starts with an assignment*docs/git-guideline/safety-boundary.md*'
 am_probe deny 'cd /tmp && gh pr merge 12 --auto -R example/shared' "$feat" 'Codex guard: *not the only command*docs/git-guideline/safety-boundary.md*'
 am_probe deny 'echo --delete-branch | xargs gh pr merge 12 --auto -R example/shared' "$feat" 'Codex guard: *not the only command*'

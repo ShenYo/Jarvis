@@ -52,6 +52,14 @@ and the person runs it.
 Skipping the hooks is never the agent's either: `--no-verify` in any
 abbreviation, `commit -n`, a one-off `-c core.hooksPath`, or unsetting it.
 
+## Asked or refused
+
+The guard asks only where there is something to decide. A command it merely
+cannot read (a push whose directory or branch Git cannot look up, an auto-merge
+in another form, a `gh api` body it cannot open) is refused with the way to
+rewrite it, and the agent sends it again
+([guard](../guard.md#asked-or-refused)).
+
 ## Arming auto-merge
 
 GitHub merges a pull request armed with `gh pr merge <n> --auto` once its
@@ -77,9 +85,10 @@ branch, and found all of:
   no owner or the agent among the owners is a refusal that names the line: any of
   them leaves paths unowned or lets an approval count that is not the owner's.
 
-It refuses on any error, timeout, unreadable answer or missing piece. The refusal
-names what failed. Until the pull request that adds `.github/CODEOWNERS` has
-merged, `--auto` stays refused on a repository, which is the intended order.
+On any error, timeout, unreadable answer or missing piece the guard does not let
+the command through: it asks the owner (Codex and agy refuse), and names what
+failed. Until the pull request that adds `.github/CODEOWNERS` has
+merged, `--auto` is not let through on a repository, which is the intended order.
 
 **It comes after the pull request is ready.** A draft cannot be merged, so an
 agent arms auto-merge only once it has marked its draft ready, or has removed
@@ -100,10 +109,10 @@ beats `GH_REPO`, `GIT_DIR`, `gh repo set-default` and the remotes, so the
 guard cannot be pointed at one repository while `gh` acts on another, and it
 refuses while `GH_REPO`, `GH_HOST`, `GH_TOKEN` or `GITHUB_TOKEN` (or an enterprise
 token) is set in its environment, because the merge would act on, or as, something other than
-what was checked. The checks run in the environment the merge will use: the identity
+what was checked (with one of these set, the guard asks). The checks run in the environment the merge will use: the identity
 record's `GH_CONFIG_DIR` only when the identity is applied (the marker with a record the
-environment matches in Claude Code, a verified record in Codex), else the process's own. The command is refused, as a merge
-checkpoint, if it has anything else: another command (`;`, `&&`, `||`, a pipe, a
+environment matches in Claude Code, a verified record in Codex), else the process's own. The command is refused, with the
+single command to send instead, if it has anything else: another command (`;`, `&&`, `||`, a pipe, a
 subshell or substitution), an assignment, a wrapper (`env`, `xargs`, `command`,
 `find -exec`), a path to `gh`, a function or alias, quoting, or any other flag.
 A direct merge, `--admin`, `--delete-branch` and the GraphQL merge mutations
@@ -115,8 +124,9 @@ a writer, so it would follow the pull request to a branch whose rules the guard
 never checked. The same holds however `gh` is given the request: a short option with
 its value attached (`-fbase=dev`, `-fquery=…`), an `--input` body (read as JSON and
 decoded, so `"b\u0061se"` and `\u006dergePullRequest` count; a body that is not JSON, or
-cannot be read, is a checkpoint on `graphql` and on `pulls/{n}` and `issues/{n}`
-writes), or a percent-encoded path (`pulls/%31%32` is `pulls/12`). That applies to the
+cannot be read, is refused on `graphql` and on `pulls/{n}` and `issues/{n}`
+writes, and one that cannot be read on any other write too; a body file only too large
+to check, 256 KB or more, is asked), or a percent-encoded path (`pulls/%31%32` is `pulls/12`). That applies to the
 API merge, close, approve and release checkpoints as well, and an option's value
 (`--preview nebula`, `--template -f`) is never taken for the endpoint or for an option.
 

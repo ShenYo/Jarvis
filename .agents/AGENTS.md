@@ -44,8 +44,8 @@ working directory, run Git as `git -C <absolute path>` and use absolute paths;
 never rely on a `cd`. Before a Git, tag or hook command, name that repository
 in the command's description, or in your message where the tool has none.
 In a `git push`, write the path and the branch out, never as variables: the
-guard cannot read `git -C "$dir"`, so it asks the user, or refuses where it
-cannot ask, and it can miss a push to `main` hidden in `"$branch"`.
+guard refuses a push it cannot read, such as one with `git -C "$dir"` or
+`"$branch"`.
 
 ### Hand work to cheaper models, and verify it here
 

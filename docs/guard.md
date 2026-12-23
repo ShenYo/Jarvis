@@ -54,8 +54,11 @@ For a push, the hook works out where it goes the way git would: the
 `--repo` option, `pushRemote` and `pushDefault`, `pushurl`, `push.default`
 and configured push refspecs, and the remote's own default branch. A push to
 a repository in a scratch directory on this machine skips the checkpoint.
-When the hook cannot tell where a push goes, because the directory, the
-branch or the configuration is unknown, it asks.
+When Git gives no answer, because the directory is unknown, unreadable or does
+not exist yet, or a branch or refspec comes from a variable or a substitution,
+the hook refuses the push and says how to write it
+([Asked or refused](#asked-or-refused)). Where Git answers and the destination
+is still open, such as a bare push from a detached HEAD, it asks.
 
 One merge is not a checkpoint: `gh pr merge <n> --auto -R owner/repo` (or a pull request URL),
 alone or with `--squash`, `--merge` or `--rebase`, and `gh pr merge <n> --disable-auto`, each as the
@@ -65,11 +68,13 @@ owner's approval (at least one approval, code-owner review, stale approvals dism
 last-push approval), whether the rule's ruleset is active and the agent's login cannot bypass it,
 and whether the branch's CODEOWNERS file is a single `*` rule naming only the owner, without
 errors. It refuses while a token variable such as `GH_TOKEN` is set, since the merge would inherit it.
-If not, if the answer does not come, or if the command is anything
-but that single command, it asks as for any merge. Retargeting a pull request with `gh pr edit
+If not, or if the answer does not come, it asks as for any merge. If the
+command is anything but that single command, it refuses it and gives the command
+to send. Retargeting a pull request with `gh pr edit
 --base` or the API asks too, because an armed auto-merge would follow it. The `gh api` checks read
 the request the way `gh` does: attached short options (`-fbase=dev`), `--input` bodies decoded as
-JSON (one that is not JSON asks), and percent-encoded paths. The owner's settings
+JSON (one that is not JSON, or cannot be read, is refused where it could hide a
+checkpoint; a file of 256 KB or more is asked), and percent-encoded paths. The owner's settings
 for this are in [`docs/git-guideline/safety-boundary.md`](./git-guideline/safety-boundary.md).
 
 What this does not do. The hook reads the command it is given, not a script
@@ -242,7 +247,7 @@ prohibited. When it cannot parse the command at all, it refuses it if it names
     `find … -exec {} \;` (name the command: `xargs -I{} echo {}`);
 - an unclosed `${…}` anywhere, or a live (unquoted or double-quoted) `${…}` parameter expansion outside the safe read-only allowlist — plain `${x}` or `${1}`, length `${#x}`, strip `${x#…}`/`${x##…}`/`${x%…}`/`${x%%…}`, and numeric substring (`${x:1}`, `${x:1:2}`, `${x: -1}`, `${x:0:-1}`) — in command-name position, a wrapper's arguments (`env`, `sudo`, `command`, `builtin`, `nocorrect`, `timeout`, etc.), a guard-sensitive variable assignment (`HUSKY`, `GIT_CONFIG_PARAMETERS`, `GIT_CONFIG_KEY_*`, or non-assignment `export`/`declare`/`typeset`/`local`/`readonly` words), or any word of an inspected command (`git`, `gh`, `rm`, `find`, shells, interpreters, `eval`, `trap`, `unset`). Blocked forms include defaults/alternatives/assigns/errors (`:-`, `-`, `:=`, `=`, `::=`, `:+`, `+`, `:?`, `?`), pattern substitutions (`${x/#/-rf}`, `${x:/#/-rf}`, `${x/-/_}`), zsh `(…)` flags (`${(l:1::-:)}`, `${(s:,:)…}`), `${!x…}` indirection/prefix names, `^`/`=`/`~` modifiers, subscripts, and history modifiers (`${f:t}`):
   - **Refused as unreadable (not prohibited)**: `rm -f "${TMPDIR:-/tmp}/x.json"`, `find "${TMPDIR:-/tmp}" -name x`, `gh pr view ${PR:-170}`, `git log --oneline -${n:-5}`, `git -C "${repo:-.}" status`, `python3 -c "print('${x:-hi}')"` and `python3 script.py --out "${TMPDIR:-/tmp}/o"`, `env FOO=${x:-bar} ls` (zsh splitting flags such as `env FOO="${(s:,:)x:-a,rm,-rf,~/x}" ls` split an `env` assignment into extra command words even inside double quotes), `echo $(( ${n:-x} + 1 ))` (`$((…))` accepts only the `${…}` forms listed above), and substitution/modifier/subscript forms on inspected commands such as `git status -- "${x/-/_}"` or `rm -f "${f:t}"`. Write the expanded value out beforehand (e.g. `d=${TMPDIR:-/tmp}; rm -f "$d/x.json"`, `n=${n:-0}; echo $(( n + 1 ))`, or pass a literal value).
-  - **Still allowed**: uninspected commands (`ls ${HOME:-/tmp}`, `echo ${x:-default}`, `mkdir -p "${d:=out}"`, `time ls ${HOME:-/tmp}`), `cd "${TMPDIR:-/tmp}"` (which marks the directory unknown so a following bare `git push` asks), non-sensitive shell assignments (`d="${TMPDIR:-/tmp}"`, `export FOO="${BAR:-default}"`), allowlisted `${…}` forms (`${x}`, `${1}`, `${#x}`, `${x#…}`, `${x%…}`, `${x:1:2}`), single-quoted forms, and `\$`-escaped forms in direct commands (do not rely on `\$` under `eval`, `sh -c`, heredocs, or backticks, which re-read or de-escape the text).
+  - **Still allowed**: uninspected commands (`ls ${HOME:-/tmp}`, `echo ${x:-default}`, `mkdir -p "${d:=out}"`, `time ls ${HOME:-/tmp}`), `cd "${TMPDIR:-/tmp}"` (which marks the directory unknown so a following `git push` is refused), non-sensitive shell assignments (`d="${TMPDIR:-/tmp}"`, `export FOO="${BAR:-default}"`), allowlisted `${…}` forms (`${x}`, `${1}`, `${#x}`, `${x#…}`, `${x%…}`, `${x:1:2}`), single-quoted forms, and `\$`-escaped forms in direct commands (do not rely on `\$` under `eval`, `sh -c`, heredocs, or backticks, which re-read or de-escape the text).
 - on any command, inspected or not, a `$(…)` or backtick substitution that holds a `/` inside a `${…}` that may use a `/` operator, such as `echo "${x/a/`date +%Y/%m`}"`: zsh splits `${x/pat/repl}` at a `/` even inside a substitution, so the guard cannot tell how the backticks pair. Refused as unreadable; `${x:-`dirname /a/b`}` is not affected.
 
 A quoted or escaped `<` or `>` (`echo ">"`, `grep '<' f`, `\>`) is an
@@ -272,6 +277,26 @@ zsh's `repeat <n> cmd`, `coproc cmd` and the short form `if [[ … ]] cmd` (also
 approved command runs: another process (a background job from an earlier
 call, say), or another user on a shared host, that swaps a path component for
 a link in between can still redirect it.
+
+### Asked or refused
+
+A permission prompt means there is something to decide. What the hook only
+cannot read, the agent can rewrite, so the hook refuses it, names the rewrite
+and does not call it prohibited:
+
+| Refused | Send instead |
+| --- | --- |
+| A `git push` Git gave no answer about: the directory is unknown, unreadable, not there yet or not a repository, or a branch or refspec holds a `$` or a substitution | `git -C <absolute path> push <remote> <branch>`, written out; a push in a call of its own when the worktree or branch is made in the same call |
+| `gh pr merge --auto`/`--disable-auto` that is not the one accepted form, a text inside a script included | The exact command the refusal gives, on its own; a script that only holds the text goes in a file |
+| A `gh api` request body that cannot be read, on `graphql` or a write, or an `--input` body that is not JSON on `graphql`, `pulls/{n}` or `issues/{n}` | `--input <path>` or `-F field=@<path>`, a literal path to a file that exists before the call |
+
+Still asked: the operation itself, where the hook can see it (a merge without
+`--auto`, a close or reopen, a push to the default branch or of a tag, a
+release, repository settings, a recoverable deletion), and an auto-merge in the
+right form where GitHub's rules do not require the owner's approval. A body
+file of 256 KB or more is asked too: no rewrite gets it read. A call
+with both a refused and an asked part is refused. Codex and agy cannot ask, so
+they refuse both.
 
 ### Recoverable deletions ask
 

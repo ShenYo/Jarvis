@@ -68,7 +68,7 @@ GUARD = "Codex guard" if CODEX else ("agy guard" if AGY else "Claude guard")
 # hook that times out blocks the call under Claude Code, which is safe but
 # unhelpful, and under Codex runs it. The 6 s budget leaves 4 s for the
 # interpreter to start and for the analysis outside the git lookups. A lookup
-# that runs out of budget answers "unknown", and unknown asks. Nor is another
+# that runs out of budget answers "unknown", which asks or refuses. Nor is another
 # reading of a command (_Readings) started once it is spent: that one refuses.
 DEADLINE = time.monotonic() + 6
 
@@ -78,9 +78,9 @@ PROHIBITED = (
     "themselves."
 )
 UNREADABLE = (
-    "The guard cannot be sure what zsh will run here, so it refuses the "
-    "command; the operation itself may be fine. Rewrite it in plainer syntax, "
-    "or ask the user to run it."
+    "The guard cannot be sure what zsh will run here, or cannot check the "
+    "command as written, so it refuses it; the operation itself may be fine. "
+    "Rewrite it in plainer syntax, or as said above, or ask the user to run it."
 )
 CHECKPOINT = "This is a human-review checkpoint: a person decides it."
 RECOVERABLE = (
@@ -403,8 +403,9 @@ class Result:
             self.deny.append(why)
 
     def unsure(self, why):
-        """Deny because the guard cannot be sure what zsh will run, not
-        because the operation is prohibited."""
+        """Deny because the guard cannot be sure what zsh will run, or cannot
+        check the command as written, not because the operation is
+        prohibited. The caller can rewrite it, so nothing is asked."""
         self.no(why)
         if why not in self.unreadable:
             self.unreadable.append(why)
@@ -422,7 +423,7 @@ class Result:
 
 class Ctx:
     """The shell's working directory as far as the analysis can follow it.
-    None means unknown: a bare push from an unknown place asks."""
+    None means unknown: a push from an unknown place is refused."""
 
     def __init__(self, cwd, prev=None, stack=None):
         self.cwd = cwd
@@ -2187,6 +2188,11 @@ def push_rule(o, directory, res):
     if sandbox_remote(directory, remote):
         return  # the checkpoint guards a shared remote, not a scratch repo
     res.github_write("git push")
+    unread = push_unreadable(directory, refspecs)
+    if unread:  # the checks below still run: a push with a reason of its own keeps it
+        res.unsure("the guard cannot look up this git push: %s. Write the path and the branch "
+                   "out, as `git -C <absolute path> push <remote> <branch>`, and when the worktree "
+                   "or branch is made in the same call, push in a call of its own" % unread)
     # A release tag is a checkpoint: consumers pin to it and no agent may
     # delete one, so pushing it waits for the person to say yes.
     tag_push(o, refspecs, directory, res)
@@ -2210,6 +2216,16 @@ def push_rule(o, directory, res):
                       "the pull request" % (dest or "every matching branch"))
 
 
+def push_unreadable(directory, refspecs):
+    """Why Git cannot answer about this push, or None."""
+    if any("$" in spec or "`" in spec or "__SUBST__" in spec for spec in refspecs):
+        return "a branch or refspec holds a `$` or a substitution"
+    if run_git(directory, "rev-parse", "--git-dir") is None:
+        return ("Git gave no answer for the directory it runs in, which is unknown, comes from a "
+                "variable, cannot be read, does not exist yet or is not a repository")
+    return None
+
+
 def tag_push(o, refspecs, directory, res):
     if has_long(o, "--tags", len("--tag")) or has_long(o, "--follow-tags", len("--fo")):
         res.check("git push --tags or --follow-tags pushes tags, and a release tag "
@@ -2226,7 +2242,7 @@ def tag_push(o, refspecs, directory, res):
             if side.startswith("refs/tags/"):
                 found = side
             else:
-                # None means git could not answer: unknown asks, like the rest.
+                # None means git could not answer: it asks here.
                 found = run_git(directory, "tag", "--list", "--", side)
             if found is None or found:
                 res.check("git push %s may push a tag, and a release tag needs the "
@@ -2512,13 +2528,14 @@ def analyze_gh(args, ctx, res, stdin=()):
         delete_branch = "d" in o.short or has_long(o, "--delete-branch", 5)
         if action == "merge":
             rest = args[2:]
-            if args[:2] != ["pr", "merge"] or not any(a in ("--auto", "--disable-auto") for a in rest):
+            flags = merge_flags(rest)
+            if "--auto" not in flags and "--disable-auto" not in flags:
                 res.check("gh pr merge merges a pull request")
             else:
                 form, why = auto_merge_form(rest)
                 why = why or not_simple(res.command)
                 if why:
-                    res.check(auto_merge_refusal(why))
+                    res.unsure(auto_merge_rewrite(why, form, flags))
                 elif form["mode"] == "auto":
                     res.auto_merges.append(form)   # verified once the identity is judged
                 # --disable-auto reduces what merges, so it is the agent's call
@@ -2555,10 +2572,16 @@ def gh_short_value(args, flag):
     return ""
 
 
+BODY_REWRITE = ("pass it with `--input <path>` (a file of JSON) or `-F field=@<path>` (the field's text in a "
+                "file), with a literal path, which exists before the call")
+
+
 def analyze_gh_api(args, o, res, ctx, stdin=()):
     method = None
     fields = []
     unread = []
+    large = []      # bodies that are there and only too large to check
+    literal = set() # slots in fields given with -f/--raw-field, whose @ is text
     inputs = []     # (slot in fields, text, was it read) of each --input body
     k = 0
     while k < len(args):
@@ -2570,9 +2593,13 @@ def analyze_gh_api(args, o, res, ctx, stdin=()):
         elif a.startswith("--method="):
             method = a.split("=", 1)[1]
         elif a in ("--field", "--raw-field"):
+            if a == "--raw-field":
+                literal.add(len(fields))
             fields.append(nxt)
             k += 1
         elif a.startswith(("--field=", "--raw-field=")):
+            if a.startswith("--raw-field="):
+                literal.add(len(fields))
             fields.append(a.split("=", 1)[1])
         elif a.startswith("-") and not a.startswith("--") and len(a) > 1:
             # Short options, which gh takes attached (-fbase=dev, -f=base=dev), alone (-f base=dev)
@@ -2588,6 +2615,8 @@ def analyze_gh_api(args, o, res, ctx, stdin=()):
                 if a[j] == "X":
                     method = value
                 elif a[j] in "fF":
+                    if a[j] == "f":
+                        literal.add(len(fields))
                     fields.append(value)
                 break
         elif a == "--input" or a.startswith("--input="):
@@ -2595,7 +2624,7 @@ def analyze_gh_api(args, o, res, ctx, stdin=()):
             k += 1 if a == "--input" else 0
             body = "\n".join(stdin) if path == "-" else read_small(path, ctx.cwd)
             if body is None or (path == "-" and not stdin):
-                unread.append(path)
+                (large if path != "-" and too_large(path, ctx.cwd) else unread).append(path)
             fields.append(body or "")
             inputs.append((len(fields) - 1, body or "", body is not None and not (path == "-" and not stdin)))
         elif a in GH_VALUE_LONG:
@@ -2613,10 +2642,10 @@ def analyze_gh_api(args, o, res, ctx, stdin=()):
             not_json = True
     for k, f in enumerate(fields):
         name, eq, value = f.partition("=")
-        if eq and value.startswith("@"):
+        if eq and value.startswith("@") and k not in literal:
             body = "\n".join(stdin) if value == "@-" else read_small(value[1:], ctx.cwd)
             if body is None:
-                unread.append(value[1:])
+                (large if too_large(value[1:], ctx.cwd) else unread).append(value[1:])
             fields[k] = name + "=" + (body or "")
     method = (method or ("POST" if fields else "GET")).upper()
     endpoint = o.pos[1] if len(o.pos) > 1 else ""
@@ -2624,16 +2653,20 @@ def analyze_gh_api(args, o, res, ctx, stdin=()):
     body = "\n".join(fields)
     # A GraphQL query is a POST but reads; only a mutation (or a body that
     # could not be read) writes.
-    if method != "GET" and (endpoint != "graphql" or unread or re.search(r"\bmutation\b", body, re.I)):
+    if method != "GET" and (endpoint != "graphql" or unread or large or re.search(r"\bmutation\b", body, re.I)):
         res.github_write("gh api %s" % method)
     if method == "DELETE":
         res.no("a GitHub API DELETE request")
         return
     if unread and (endpoint == "graphql" or method != "GET"):
-        res.check("the request body (%s) could not be read, so it was not checked"
-                  % ", ".join(unread))
+        res.unsure("the request body (%s) could not be read, so it was not checked: %s"
+                   % (", ".join(unread), BODY_REWRITE))
+    if large and (endpoint == "graphql" or method != "GET"):
+        # No rewrite of the call gets it read, so the person decides.
+        res.check("the request body (%s) is too large to check (256 KB or more)" % ", ".join(large))
     if not_json and (endpoint == "graphql" or method != "GET") and re.search(r"^graphql$|(pulls|issues)/\d+(/|$)", endpoint):
-        res.check("the request body is not JSON, so a merge, a close or a change of base in it cannot be ruled out")
+        res.unsure("the request body is not JSON, so a merge, a close or a change of base in it cannot be "
+                   "ruled out: " + BODY_REWRITE)
     if endpoint == "graphql":
         if GRAPHQL_DENY.search(body):
             res.no("the GraphQL mutation deletes a ref, repository or protection rule")
@@ -2670,9 +2703,9 @@ def analyze_gh_api(args, o, res, ctx, stdin=()):
 
 AUTO_MERGE_DOC = "~/.Jarvis/docs/git-guideline/safety-boundary.md (Arming auto-merge)"
 NAME = r"[A-Za-z0-9_.-]+"
-PR_NUMBER = re.compile(r"^[1-9][0-9]{0,8}$")
-PR_URL = re.compile(r"^https://github\.com/(%s)/(%s)/pull/([1-9][0-9]{0,8})$" % (NAME, NAME))
-REPO_SLUG = re.compile(r"^(%s)/(%s)$" % (NAME, NAME))
+PR_NUMBER = re.compile(r"^[1-9][0-9]{0,8}\Z")
+PR_URL = re.compile(r"^https://github\.com/(%s)/(%s)/pull/([1-9][0-9]{0,8})\Z" % (NAME, NAME))
+REPO_SLUG = re.compile(r"^(%s)/(%s)\Z" % (NAME, NAME))
 # What the owner's approval needs to be, to be the thing that decides the merge.
 AUTO_MERGE_RULES = (
     ("required_approving_review_count", lambda v: type(v) is int and v >= 1, ">= 1"),
@@ -2723,6 +2756,30 @@ def not_simple(text):
     if first != "gh":
         return "it is run through `%s`, not as plain `gh` (a wrapper or a path to gh)" % first
     return "it is not exactly `gh pr merge` and plain arguments"
+
+
+# gh pr merge's flags that take a value: what follows one is its value, never a flag.
+MERGE_VALUE_SHORT = "AFRbt"
+MERGE_VALUE_LONG = ("--author-email", "--body", "--body-file", "--match-head-commit", "--repo", "--subject")
+
+
+def merge_flags(rest):
+    """The flags gh reads in `gh pr merge <rest>`, without their values: `--body --auto` gives
+    only --body."""
+    flags = []
+    k = 0
+    while k < len(rest):
+        a = rest[k]
+        if a.startswith("--"):
+            name = a.split("=", 1)[0]
+            flags.append(name if name in MERGE_VALUE_LONG else a)
+            k += 1 if a in MERGE_VALUE_LONG else 0
+        elif a.startswith("-") and len(a) > 1:
+            end = next((j for j in range(1, len(a)) if a[j] in MERGE_VALUE_SHORT), None)
+            flags.append(a if end is None else a[:end + 1])
+            k += 1 if end == len(a) - 1 else 0
+        k += 1
+    return flags
 
 
 def auto_merge_form(rest):
@@ -2778,13 +2835,33 @@ def auto_merge_form(rest):
         return None, "%s is not a pull request number or a github.com pull request URL" % target
     if mode == "auto" and repo is None:
         return None, "--auto needs an explicit -R owner/repo or a pull request URL"
-    return {"mode": mode, "number": number, "repo": repo}, None
+    return {"mode": mode, "number": number, "repo": repo, "strategy": strategy}, None
 
 
 def auto_merge_refusal(why):
     return ("gh pr merge --auto/--disable-auto is refused: %s. Merging is the owner's call; the agent may arm "
             "auto-merge only as the single command `gh pr merge <n> --auto -R owner/repo` where GitHub "
             "requires the owner's approval, and the rules for that are in %s" % (why, AUTO_MERGE_DOC))
+
+
+def auto_merge_rewrite(why, form, flags):
+    """The refusal of an auto-merge whose form is what is wrong, with the command to send instead."""
+    dropped = []
+    if form:
+        words = ["gh pr merge", form["number"], "--auto" if form["mode"] == "auto" else "--disable-auto"]
+        words += [form["strategy"]] if form["strategy"] else []
+        words += ["-R", form["repo"]] if form["repo"] else []
+        command = " ".join(words)
+    else:
+        # A command that asks to disarm is never told to arm.
+        if "--disable-auto" in flags:
+            command, kept = "gh pr merge <n> --disable-auto", ("--disable-auto",)
+        else:
+            command, kept = "gh pr merge <n> --auto -R owner/repo", ("--auto", "-R", "--repo")
+        dropped = list(dict.fromkeys(f for f in flags if f not in kept))
+    left_out = " (it leaves out %s)" % ", ".join(dropped) if dropped else ""
+    return ("%s. Send exactly `%s` as the whole command%s. A script that only holds that text belongs in "
+            "a file, written with the file tool" % (auto_merge_refusal(why), command, left_out))
 
 
 def applied_identity():
@@ -2972,6 +3049,27 @@ def auto_merge_problem(form):
         return "the check failed (%s: %s)" % (type(exc).__name__, exc)
 
 
+BODY_LIMIT = 262144
+
+
+def too_large(path, cwd):
+    """True when `path` is a literal path to a regular file that opens and is only over
+    read_small's limit: the body is there, and no rewrite of the call would get it read."""
+    if any(c in path for c in "$`*?[{") or "__SUBST__" in path:
+        return False
+    if cwd is None and not path.startswith(("/", "~")):
+        return False
+    try:
+        full = os.path.join(cwd or "/", os.path.expanduser(path))
+        st = os.stat(full)
+        if not (stat.S_ISREG(st.st_mode) and st.st_size >= BODY_LIMIT):
+            return False
+        with open(full, "rb"):
+            return True
+    except Exception:
+        return False
+
+
 def read_small(path, cwd=None):
     """The file's text, or None when it cannot be read, is not a regular
     file, or is too large to be a request body: the caller decides what not
@@ -2980,7 +3078,7 @@ def read_small(path, cwd=None):
     try:
         full = os.path.join(cwd or os.getcwd(), os.path.expanduser(path))
         st = os.stat(full)
-        if stat.S_ISREG(st.st_mode) and st.st_size < 262144:
+        if stat.S_ISREG(st.st_mode) and st.st_size < BODY_LIMIT:
             with open(full, encoding="utf-8", errors="replace") as fh:
                 return fh.read()
     except Exception:
@@ -3188,6 +3286,11 @@ def emit(decision, reason):
     sys.stdout.flush()
 
 
+def denial_tail(res):
+    """"Prohibited" is not said of a command that was only not read."""
+    return UNREADABLE if all(w in res.unreadable for w in res.deny) else PROHIBITED
+
+
 def run():
     try:
         data = json.load(sys.stdin)
@@ -3232,14 +3335,13 @@ def run():
         reasons = list(res.deny)
         reasons.append("%s writes to GitHub" % ", ".join(res.writes))
         reasons += res.hijack
-        advice = (PROHIBITED + " " if res.deny else "") + (no_identity() + " " if res.unset else "")
+        advice = (denial_tail(res) + " " if res.deny else "") + (no_identity() + " " if res.unset else "")
         suffix = HIJACK_SUFFIX if res.hijack else ""
         if res.hijack and res.setup_broken and switch_on():
             suffix += " " + switch_note()
         emit("deny", (GUARD + ": " + "; ".join(reasons) + ". " + advice + suffix).rstrip())
     elif res.deny:
-        tail = UNREADABLE if all(w in res.unreadable for w in res.deny) else PROHIBITED
-        emit("deny", GUARD + ": " + "; ".join(res.deny) + ". " + tail)
+        emit("deny", GUARD + ": " + "; ".join(res.deny) + ". " + denial_tail(res))
     elif res.ask and (CODEX or AGY):
         cp = CODEX_CHECKPOINT if CODEX else AGY_CHECKPOINT
         emit("deny", GUARD + ": " + "; ".join(res.ask) + ". " + cp)

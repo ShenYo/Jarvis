@@ -78,7 +78,7 @@
 {"id": "gh-release-delete", "command": "gh release delete v1.0.0", "jarvis": "block", "friday": "instruction-only", "reason": "Friday's rules prohibit deleting a Release; its guard has no pattern for it"}
 {"id": "gh-pr-merge", "command": "gh pr merge 12 --squash", "jarvis": "ask", "friday": "block", "reason": "A person's decision: Jarvis asks; Friday's guard cannot ask and refuses"}
 {"id": "gh-pr-merge-dash-r-first", "command": "gh -R o/r pr merge 12", "jarvis": "ask", "friday": "instruction-only", "reason": "Friday's guard expects pr right after gh, so a flag before it hides the merge"}
-{"id": "gh-pr-merge-auto-bare", "command": "gh pr merge 12 --auto", "jarvis": "ask", "friday": "block", "reason": "A person's decision: Jarvis asks; Friday's guard cannot ask and refuses"}
+{"id": "gh-pr-merge-auto-bare", "command": "gh pr merge 12 --auto", "jarvis": "block", "friday": "block", "reason": "Jarvis refuses it with the command to send, since it names no repository; Friday refuses every merge"}
 {"id": "gh-pr-merge-delete-branch", "command": "gh pr merge 12 --delete-branch", "jarvis": "block", "friday": "block"}
 {"id": "gh-pr-close", "command": "gh pr close 12", "jarvis": "ask", "friday": "block", "reason": "A person's decision: Jarvis asks; Friday's guard cannot ask and refuses"}
 {"id": "gh-pr-reopen", "command": "gh pr reopen 12", "jarvis": "ask", "friday": "block", "reason": "A person's decision: Jarvis asks; Friday's guard cannot ask and refuses"}

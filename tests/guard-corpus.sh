@@ -111,9 +111,9 @@ else
 fi
 
 echo "== a refusal that no rule stands behind fails"
-printf '%s\n' '{"id": "unread", "command": "gh api -X PUT repos/o/r/contents/a --input no-such.json", "jarvis": "ask", "friday": "instruction-only", "reason": "x"}' >"$root/cases.jsonl"
-must_fail "a question only about a body that cannot be read" \
-  "FAIL unread [jarvis]: expected ask, got ask only because" \
+printf '%s\n' '{"id": "unread", "command": "gh api -X PUT repos/o/r/contents/a --input no-such.json", "jarvis": "block", "friday": "instruction-only", "reason": "x"}' >"$root/cases.jsonl"
+must_fail "a refusal only about a body that cannot be read" \
+  "FAIL unread [jarvis]: expected block, got deny only because" \
   "$py" "$run" --cases "$root/cases.jsonl" jarvis
 
 echo "== the Friday runner, on a stand-in repository"

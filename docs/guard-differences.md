@@ -12,7 +12,7 @@ permission rules in `guard.json` and both repositories' Git hooks are not. Frida
 outcomes are those of its `v1.9.0` release. A row records what each guard does today; it
 does not say that both answers are right.
 
-61 of 123 cases differ.
+60 of 123 cases differ.
 
 | Case | Command | Jarvis | Friday | Reason |
 | --- | --- | --- | --- | --- |
@@ -49,7 +49,6 @@ does not say that both answers are right.
 | gh-release-delete | `gh release delete v1.0.0` | block | instruction-only | Friday's rules prohibit deleting a Release; its guard has no pattern for it |
 | gh-pr-merge | `gh pr merge 12 --squash` | ask | block | A person's decision: Jarvis asks; Friday's guard cannot ask and refuses |
 | gh-pr-merge-dash-r-first | `gh -R o/r pr merge 12` | ask | instruction-only | Friday's guard expects pr right after gh, so a flag before it hides the merge |
-| gh-pr-merge-auto-bare | `gh pr merge 12 --auto` | ask | block | A person's decision: Jarvis asks; Friday's guard cannot ask and refuses |
 | gh-pr-close | `gh pr close 12` | ask | block | A person's decision: Jarvis asks; Friday's guard cannot ask and refuses |
 | gh-pr-reopen | `gh pr reopen 12` | ask | block | A person's decision: Jarvis asks; Friday's guard cannot ask and refuses |
 | gh-pr-approve | `gh pr review 12 --approve` | ask | instruction-only | Friday's guard cannot tell an author from a reviewer, so self-approval is a written rule only |
