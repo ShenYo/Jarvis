@@ -2278,6 +2278,121 @@ probe deny '$(($(date +%s))) foo'
 probe allow 'a=(1 2 3)'
 probe allow '[[ a == (x|y) ]] && echo ok'
 
+# --- the recorded gaps (#202, #228, #171) ----------------------------------
+# F and D are refused commands. Each deny below was allowed before, and each allow is a neighbour.
+F='git push --force origin x'; D='rm -rf ~/x'
+echo "== text a second shell reads"
+probe deny 'eval "rm \${x:--rf} ~/x"'
+probe deny 'bash -c "rm \${x:--rf} ~/x"'
+probe deny $'sh <<EOF\nrm \\${x:--rf} ~/x\nEOF'
+probe deny "bash -c \"echo \\\`$D\\\`\""
+probe deny $'bash <<X\ncat <<EOF; \\\\\n'"$F"$'\nhello\nEOF\ntrue\nX'
+probe deny $'bash <<X\necho \\\\"\n'"$F"$'\necho "\nX'
+probe deny "python3 -c 'import os; os.system(\"sh -c \\\"$F\\\"\")'"
+probe deny "python3 -c 'import os; os.system(\"eval \\\"$F\\\"\")'"
+probe deny "python3 -c 'import os; os.system(\"cd x\\n$F\")'"
+probe ask 'python3 -c '\''import os; os.system("cd ..; find x"); os.system("git push origin HEAD")'\''' "$root/outer/m"
+probe deny "echo 'cd x\\n$F' | sh"
+probe allow 'bash -c "for f in a b; do echo \$f; done"'
+probe allow "bash -c \"ls | awk '{print \\\$1}'\""
+probe allow $'sh <<EOF\nfor f in a b; do echo "\\$f"; done\nEOF'
+probe allow 'echo "\$(rm -rf ~/x)"'
+probe allow $'cat <<EOF\n\\$(rm -rf ~/x)\nEOF'
+probe allow "python3 -c 'import os; os.system(\"git log --format=\\\"%h\\\"\")'"
+
+echo "== where a comment or a heredoc body starts"
+probe deny "(:)# '"$'\n'"$D"$'\n'"# '"
+probe deny $'cat <<\'EOF\' "\n"; '"$F"$'\nEOF\n#"'
+probe deny $'cat <<\'EOF\' $(:\n'"$F"$')\nEOF'
+probe deny $'a=(<$\'\n'"$F"$'\n\')'
+probe deny $'a=(x <"\n'"$F"$'\n")'
+probe allow '(cd /tmp && ls) # list it'
+probe allow '(cd /tmp && ls)# list it'
+probe allow $'echo "$(date)#x"; echo $(date)#\'a\nb\''
+probe allow $'a=(x "one\ntwo" y)\necho "${a[1]}"'
+probe allow $'git commit -m "$(cat <<\'EOF\'\nfix: it\'s done (really)\nEOF\n)"'
+probe allow $'cat <<\'EOF\' | sed "s/a/b/" > f # it\'s\nhello\nEOF\nls'
+probe allow $'(cat <<EOF\nhi\nEOF\n) | sort'
+probe allow $'echo "<<EOF"\nls'
+
+echo "== redirections zsh and dash read differently"
+for c in '>! f' '>>! f' '>>| f' '>&| f' '>&! f' '&>| f' '&>! f' '&>>| f' '&>>! f' '>>&| f' '>>&! f'; do
+  probe deny "$c $D"
+done
+probe deny 'git >! f push --force origin x'
+probe deny 'cmd &> f git reset --hard'
+probe deny 'cmd &>> f git reset --hard'
+probe allow 'make &> build.log'
+probe allow 'make >! build.log 2>&1'
+probe allow 'make >>| build.log && ls'
+probe allow 'echo "&> f" git reset'
+
+echo "== a \$'...' holding \\', which dash ends there"
+probe deny $'echo $\'\\\'\n'"$F"$'\n#\''
+probe deny "echo \$'<<\"n\" \\'; $F #'"
+probe deny $'echo $\'\\\'\n'"$F"$'\n: "\''
+probe allow "git commit -m \$'don\\'t stop'"
+probe allow "git commit -m \$'don\\'t, can\\'t (yet) {x'"
+probe allow "echo \$'it\\'s; git reset --hard'"
+
+echo "== what a group, a loop or a short form writes to a shell"
+probe deny "( echo \"$F\" ) | sh"
+probe deny "{ echo \"$F\"; echo ls; } | bash"
+probe deny "for i in 1; do echo \"$F\"; done | sh"
+probe deny "if true; then echo \"$F\"; else echo b; fi | sh"
+probe deny "repeat 1 echo \"$F\" | sh"
+probe deny "repeat 1 { echo ! \"$F\" } | sh"
+probe deny "echo \"$F\" | cat | sh"
+probe deny "( echo \"import os\"; echo \"os.system('$F')\" ) | python3"
+probe allow '( echo a; echo b ) | sort'
+probe allow '{ echo ls; echo pwd; } | sh'
+probe allow "for i in 1 2; do echo \"it's \$i\"; done | sort"
+probe allow "( echo \"$F\" ) | grep push"
+probe allow "echo \"$F\"; echo ls | sh"
+
+echo "== a brace expansion in the arguments of a judged command"
+probe deny 'git reset --har{d,}'
+probe deny 'git reset --har{d..d}'
+probe deny 'git stash dro{p,x}'
+probe deny 'find . -{delete,print}'
+probe deny 'eval git reset --ha{r{d,x},}'
+probe deny "git add $(printf '{a,b}%.0s' 1 2 3 4 5 6 7 8 9)"
+probe allow 'mkdir -p src/{a,b}'
+probe allow 'git add src/{a,b}.ts tests/{1..900}.ts'
+probe allow 'git commit -m "take {a,--no-verify} out"'
+probe allow 'git diff HEAD@{1} -- a.{ts,js}'
+probe allow "git log --format='{%h,%s}'"
+
+echo "== a push option in a variable"
+probe deny 'f=--force; git push $f origin x'
+probe deny 'git push "$remote" feat/x'
+probe deny 'git push --$f origin x'
+probe allow 'git push -o "$opt" origin feat/x'
+
+echo "== a program and its list of arguments"
+probe deny 'node -e '\''require("child_process").execFileSync("find", [".", "-delete"])'\'''
+probe deny 'node -e '\''require("child_process").spawnSync("git", ["push", "--force", b])'\'''
+probe deny 'python3 -c '\''import subprocess; subprocess.run(["git", "push", "--force", b])'\'''
+probe allow 'node -e '\''require("child_process").execFileSync("git", ["log", "-1", f])'\'''
+probe allow 'python3 -c '\''import subprocess; subprocess.run(["git", "-C", d, "status"])'\'''
+
+echo "== commands Git runs itself"
+X='git reset --hard'
+for c in "git config alias.z '!$X'; git z" "git config --global alias.z 'reset --hard'" "git config set alias.z '!$X'" \
+         "git rebase -x '$X' main" "git rebase -ix '$X' main" "git rebase --exec='$X' main" "git rebase --exec '$X' main" \
+         "git submodule foreach '$X'" "git submodule --quiet foreach --recursive $X" "git bisect run $X" \
+         "git bisect run sh -c '$X'" "git-worktree remove --force w" "/usr/libexec/git-core/git-push --force origin x" \
+         "git -c core.pager='$X' log" "git config core.editor '$X'" "GIT_EDITOR='$X' git commit" "git difftool -x '$X'"; do
+  probe deny "$c"
+done
+probe ask "git config alias.z 'branch -D q'; git z"
+for c in "git config alias.st status" "git config alias.unstage 'reset HEAD --'" "git config alias.p '!git push origin HEAD'" \
+         "git config --get alias.z" "git rebase --exec 'npm test' main" "git rebase --continue" "git submodule foreach 'git status'" \
+         "git bisect run npm test" "git bisect start" "git config core.editor 'code --wait'" "GIT_EDITOR=true git commit" \
+         "GIT_SEQUENCE_EDITOR='sed -i s/pick/edit/' git rebase -i main" "git -c core.pager=cat log" "git-lfs status"; do
+  probe allow "$c"
+done
+
 echo "== PR #186 round 1: arithmetic, brace groups, continuations and the fallback"
 # A body of $((...)) holding a quote, backslash, [ ], # ; or a newline outside a nested
 # substitution is refused: the shells disagree on where it ends and what it runs.

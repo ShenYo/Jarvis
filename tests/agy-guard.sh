@@ -327,6 +327,20 @@ probe_cmd deny $'cat <<EOF\n`echo \\"; git push --force origin feat; echo \\"`\n
 probe_cmd deny '((env <<n: git push --force origin feat))'
 probe_cmd deny $'echo \\<<<\\EOF\n\'\nEOF\ngit push --force origin feat\n: \''
 probe_cmd deny 'python3 -c '\''import os; os.system("<< n: git push --force origin feat")'\'''
+# One of each group of recorded gaps (#202, #228, #171).
+for c in \
+  'eval "rm \${x:--rf} ~/x"' \
+  $'(:)# \'\nrm -rf ~/x\n# \'' \
+  '>! f rm -rf ~/x' \
+  $'echo $\'\\\'\ngit push --force origin feat/x\n#\'' \
+  '( echo "git push --force origin feat/x" ) | sh' \
+  'git reset --har{d,}' \
+  'f=--force; git push $f origin feat/x' \
+  'node -e '\''require("child_process").execFileSync("find", [".", "-delete"])'\''' \
+  'git rebase --exec "git reset --hard" main'; do
+  probe_cmd deny "$c"
+done
+probe_cmd allow 'make &> build.log'
 probe_cmd deny "git reset --hard HEAD~1"
 probe_cmd deny "rm -rf /tmp/something"
 probe_cmd deny "git branch -d old"
