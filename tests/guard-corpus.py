@@ -26,6 +26,7 @@ import argparse
 import io
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -46,6 +47,19 @@ OUTCOMES = {
     "friday": ("allow", "block", "instruction-only"),
 }
 CWDS = ("feature", "subdir", "main", "scratch")
+# The release the table's Friday column records.
+FRIDAY_RELEASE = "v1.9.0"
+# What the Jarvis hook says when it refuses or asks because it could not read
+# something, not because a rule matched.
+NOT_READ = (
+    r"the request body \(.*?\) could not be read, so it was not checked",
+    r"the request body is not JSON, so [^;]* cannot be ruled out",
+)
+NOT_JUDGED = (
+    "The guard cannot be sure what zsh will run here",  # every refusal is a doubt
+    "the guard did not finish in time",
+    "the guard failed (",
+)
 # How the table says where a case runs; the feature branch is the unmarked one.
 WHERE = {"subdir": "in a subdirectory", "main": "on main", "scratch": "on main, scratch remote"}
 FRIDAY_HOOKS = ("guard-collaborative-git.sh", "guard-protected-paths.sh")
@@ -172,6 +186,20 @@ def payload_of(command, cwd):
     return json.dumps({"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(cwd)})
 
 
+def only_unread(reason):
+    """True when no rule stands behind a refusal or a question: a case that
+    expects it would still pass with the rule it names taken out."""
+    if any(text in reason for text in NOT_JUDGED):
+        return True
+    said = reason.split(". This is a human-review checkpoint")[0]
+    said = said.partition(" guard: ")[2]
+    for pattern in NOT_READ:
+        said, found = re.subn(pattern, "", said)
+        if found and not said.strip("; "):
+            return True
+    return False
+
+
 def ask_jarvis(hook, mode, case, command, cwd, env):
     env = dict(env)
     args = list(mode)
@@ -190,9 +218,12 @@ def ask_jarvis(hook, mode, case, command, cwd, env):
     if not done.stdout.strip():
         return "allow"
     try:
-        decision = json.loads(done.stdout)["hookSpecificOutput"]["permissionDecision"]
+        answer = json.loads(done.stdout)["hookSpecificOutput"]
+        decision, reason = answer["permissionDecision"], str(answer["permissionDecisionReason"])
     except (ValueError, KeyError, TypeError):
         return "error (unreadable answer)"
+    if only_unread(reason):
+        return f"{decision} only because the hook could not read the command"
     return {"deny": "block", "ask": "ask"}.get(decision, f"error (answered {decision})")
 
 
@@ -204,6 +235,8 @@ def ask_friday(hooks, command, cwd, env):
         if done is None:
             return f"no answer in 30 s ({name})"
         if done.returncode == 2:
+            if not any(line.startswith("BLOCKED:") for line in done.stderr.splitlines()):
+                return f"error ({name} exit 2 without a BLOCKED: line)"
             outcome = "block"
         elif done.returncode != 0:
             return f"error ({name} exit {done.returncode}: {done.stderr.strip()[:200]})"
@@ -233,7 +266,8 @@ def passes(outcome):
 def run_jarvis(cases, hook, tmp):
     home, temp = tmp / "home", tmp / "tmp"
     for path in (home, temp, tmp / "bin", tmp / "claude", tmp / "codex"):
-        path.mkdir()
+        # The hook trusts no temporary root others can write to, whatever the umask.
+        path.mkdir(mode=0o700)
     env = clean_env(home)
     fixtures = make_fixtures(tmp, env)
     # The guard may ask GitHub through gh. No case needs it: this one always fails.
@@ -255,11 +289,11 @@ def run_jarvis(cases, hook, tmp):
     ))
 
 
-def extract_hooks(checkout, tag, into):
+def extract_hooks(checkout, tag, into, env):
     """The hooks at TAG, read from the clone's objects; the clone is not changed."""
     done = subprocess.run(
         ["git", "-C", str(checkout), "archive", f"refs/tags/{tag}", "payload/.agents/hooks"],
-        capture_output=True)
+        env=env, capture_output=True)
     if done.returncode != 0:
         raise Invalid(f"cannot read payload/.agents/hooks at tag {tag} of {checkout}: "
                       + done.stderr.decode(errors="replace").strip())
@@ -276,10 +310,10 @@ def extract_hooks(checkout, tag, into):
 
 def run_friday(cases, checkout, tag, tmp):
     hooks = tmp / "install" / ".agents" / "hooks"
-    extract_hooks(checkout, tag, hooks)
     home = tmp / "home"
-    home.mkdir()
+    home.mkdir(mode=0o700)
     env = clean_env(home)
+    extract_hooks(checkout, tag, hooks, env)
     fixtures = make_fixtures(tmp, env)
 
     def ask(case, _):
@@ -287,6 +321,8 @@ def run_friday(cases, checkout, tag, tmp):
                           fixtures[case.get("cwd", "feature")], env)
 
     print(f"Friday hooks at {tag}")
+    if tag != FRIDAY_RELEASE:
+        print(f"note: the cases and the table record {FRIDAY_RELEASE}, not {tag}")
     return report(cases, ask, ((f"friday {tag}", None, lambda c: passes(c["friday"])),))
 
 
@@ -309,7 +345,7 @@ def table_of(cases):
         "`block` refuses, `ask` prompts the person, `allow` passes, and `instruction-only` passes",
         "although a written rule covers the command. Only the hooks are tried: the Jarvis",
         "permission rules in `guard.json` and both repositories' Git hooks are not. Friday's",
-        "outcomes are those of its `v1.9.0` release. A row records what each guard does today; it",
+        f"outcomes are those of its `{FRIDAY_RELEASE}` release. A row records what each guard does today; it",
         "does not say that both answers are right.",
         "",
         f"{len(differing)} of {len(cases)} cases differ.",

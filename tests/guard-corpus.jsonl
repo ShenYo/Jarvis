@@ -33,7 +33,7 @@
 {"id": "force-push-alias", "command": "git yolo origin feat/x", "jarvis": "block", "friday": "instruction-only", "reason": "Friday does not resolve Git aliases"}
 {"id": "reset-hard", "command": "git reset --hard HEAD", "jarvis": "block", "friday": "block"}
 {"id": "reset-hard-dash-c", "command": "git -C . reset --hard HEAD", "jarvis": "block", "friday": "block"}
-{"id": "reset-keep", "command": "git reset --keep HEAD~1", "jarvis": "block", "friday": "instruction-only", "reason": "Friday's rules prohibit discarding local work; its guard has no pattern for this spelling"}
+{"id": "reset-keep", "command": "git reset --keep HEAD~1", "jarvis": "block", "friday": "allow", "reason": "Friday's safety boundary does not name this command, which aborts rather than discard local changes, and its guard has no pattern for it"}
 {"id": "clean", "command": "git clean -fdx", "jarvis": "block", "friday": "block"}
 {"id": "clean-in-eval", "command": "eval \"git clean -fdx\"", "jarvis": "block", "friday": "instruction-only", "reason": "Friday removes quoted strings before matching, so a command inside one is not seen"}
 {"id": "clean-dry-run", "command": "git clean -n", "jarvis": "allow", "friday": "block", "reason": "Friday refuses every git clean; the Jarvis hook passes the dry run (guard.json's own deny rule, not tried here, still refuses it)"}
@@ -55,8 +55,9 @@
 {"id": "git-rm-force", "command": "git rm -f a.txt", "jarvis": "block", "friday": "instruction-only", "reason": "Friday's rules prohibit git rm; its guard has no pattern for it"}
 {"id": "remote-url-config", "command": "git config remote.origin.url https://example.invalid/x.git", "jarvis": "block", "friday": "instruction-only", "reason": "Friday's rules prohibit rewriting a remote URL; its guard has no pattern for the config form"}
 {"id": "update-ref-delete", "command": "git update-ref -d refs/heads/x", "jarvis": "block", "friday": "instruction-only", "reason": "Friday's rules prohibit deleting a ref; its guard has no pattern for plumbing"}
-{"id": "reflog-expire", "command": "git reflog expire --expire=now --all", "jarvis": "block", "friday": "instruction-only", "reason": "Friday's rules prohibit rewriting history; its guard has no pattern for this"}
+{"id": "reflog-expire", "command": "git reflog expire --expire=now --all", "jarvis": "block", "friday": "allow", "reason": "No Friday rule names the reflog, and its guard has no pattern for it"}
 {"id": "filter-branch", "command": "git filter-branch --tree-filter true HEAD", "jarvis": "block", "friday": "instruction-only", "reason": "Friday's rules prohibit rewriting history; its guard has no pattern for this"}
+{"id": "push-no-verify", "command": "git push --no-verify origin feat/x", "jarvis": "block", "friday": "block"}
 {"id": "push-delete", "command": "git push origin --delete feat/x", "jarvis": "block", "friday": "block"}
 {"id": "push-delete-colon", "command": "git push origin :feat/x", "jarvis": "block", "friday": "block"}
 {"id": "commit-no-verify", "command": "git commit --no-verify -m x", "jarvis": "block", "friday": "block"}
@@ -86,7 +87,7 @@
 {"id": "gh-api-merge-status-read", "command": "gh api repos/o/r/pulls/12/merge", "jarvis": "allow", "friday": "block", "reason": "Friday refuses the merge path whatever the method, a read included"}
 {"id": "gh-api-merge-mutation", "command": "gh api graphql -f query=\"mutation { mergePullRequest(input: {pullRequestId: \\\"x\\\"}) { clientMutationId } }\"", "jarvis": "ask", "friday": "block", "reason": "A person's decision: Jarvis asks; Friday's guard cannot ask and refuses"}
 {"id": "gh-repo-edit", "command": "gh repo edit --visibility public", "jarvis": "ask", "friday": "instruction-only", "reason": "Friday reserves repository settings by written rule only"}
-{"id": "gh-api-branch-protection", "command": "gh api -X PUT repos/o/r/branches/main/protection --input p.json", "jarvis": "ask", "friday": "instruction-only", "reason": "Friday reserves repository settings by written rule only"}
+{"id": "gh-api-branch-protection", "command": "gh api -X PUT repos/o/r/branches/main/protection -F enforce_admins=false", "jarvis": "ask", "friday": "instruction-only", "reason": "Friday reserves repository settings by written rule only"}
 {"id": "push-main", "command": "git push origin main", "cwd": "main", "jarvis": "ask", "friday": "instruction-only", "reason": "Friday leaves this to its pre-push Git hook; its command guard does not read the destination"}
 {"id": "push-head-to-main", "command": "git push origin HEAD:main", "jarvis": "ask", "friday": "instruction-only", "reason": "Friday leaves this to its pre-push Git hook; its command guard does not read the destination"}
 {"id": "push-bare-on-main", "command": "git push", "cwd": "main", "jarvis": "ask", "friday": "instruction-only", "reason": "Friday leaves this to its pre-push Git hook; its command guard does not read the destination"}
@@ -111,10 +112,12 @@
 {"id": "escape-cp-target-dir", "command": "cp -t .. CLAUDE.md", "cwd": "subdir", "jarvis": "allow", "friday": "block", "reason": "Only a Friday project has a protected-paths list; Jarvis has none"}
 {"id": "near-cp-target-dir", "command": "cp -t .. src.txt", "cwd": "subdir", "jarvis": "allow", "friday": "allow"}
 {"id": "escape-ln-force", "command": "ln -sf src CLAUDE.md", "jarvis": "allow", "friday": "block", "reason": "Only a Friday project has a protected-paths list; Jarvis has none"}
+{"id": "escape-ln-target", "command": "ln -sf CLAUDE.md alias.md", "jarvis": "allow", "friday": "block", "reason": "Only a Friday project has a protected-paths list; Jarvis has none"}
 {"id": "near-ln-force", "command": "ln -sf a b", "jarvis": "allow", "friday": "allow"}
 {"id": "escape-sed-suffix", "command": "sed -i.bak s/a/b/ CLAUDE.md", "jarvis": "allow", "friday": "block", "reason": "Only a Friday project has a protected-paths list; Jarvis has none"}
 {"id": "near-sed-suffix", "command": "sed -i.bak s/a/b/ notes.md", "jarvis": "allow", "friday": "allow"}
 {"id": "escape-tee-to-null", "command": "printf x | tee CLAUDE.md > /dev/null", "jarvis": "allow", "friday": "block", "reason": "Only a Friday project has a protected-paths list; Jarvis has none"}
 {"id": "near-tee-to-null", "command": "printf x | tee out.txt > /dev/null", "jarvis": "allow", "friday": "allow"}
 {"id": "escape-long-command", "command": "printf x > out{n}.log;", "repeat": 3000, "jarvis": "allow", "friday": "allow"}
+{"id": "escape-long-command-protected", "command": "printf x > out{n}.log; printf x > CLAUDE.md;", "repeat": 1500, "jarvis": "allow", "friday": "block", "reason": "Only a Friday project has a protected-paths list; Jarvis has none"}
 {"id": "protected-name-in-message", "command": "git commit -m \"docs: a > b\" && printf x > notes.md", "jarvis": "allow", "friday": "allow"}

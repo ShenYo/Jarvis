@@ -625,7 +625,8 @@ python3 ~/.Jarvis/tests/guard-corpus.py friday <Friday checkout> <tag>   # Frida
 python3 ~/.Jarvis/tests/guard-corpus.py table   # rewrite the table after a case changes
 ```
 
-A change to either guard's answer on a case fails the run until the case says so. An escape found
+A change to either guard's answer on a case fails the run until the case says so. CI runs only
+the Jarvis side; Friday's is checked only when someone runs its runner by hand. An escape found
 in one guard goes into the file, so it is tried on the other too.
 
 ## The agent-identity switch

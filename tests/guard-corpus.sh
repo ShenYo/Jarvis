@@ -10,6 +10,13 @@
 # JARVIS_TEST_KEEP=1 to keep it for debugging (its path is printed).
 set -uo pipefail
 
+# Hermetic: an inherited GIT_DIR (a run from a Git hook) would send the stand-in
+# repository's commits to the real one, and the user's Git configuration would
+# reach them.
+for v in $(compgen -e | grep -E '^(GIT_CONFIG_|GIT_AUTHOR_|GIT_COMMITTER_)'); do unset "$v"; done
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 run="$repo/tests/guard-corpus.py"
 py=$(command -v /usr/bin/python3 || command -v python3)
@@ -103,6 +110,12 @@ else
   no "could not make the weakened hook"
 fi
 
+echo "== a refusal that no rule stands behind fails"
+printf '%s\n' '{"id": "unread", "command": "gh api -X PUT repos/o/r/contents/a --input no-such.json", "jarvis": "ask", "friday": "instruction-only", "reason": "x"}' >"$root/cases.jsonl"
+must_fail "a question only about a body that cannot be read" \
+  "FAIL unread [jarvis]: expected ask, got ask only because" \
+  "$py" "$run" --cases "$root/cases.jsonl" jarvis
+
 echo "== the Friday runner, on a stand-in repository"
 must_fail "no checkout named: it says how to call it" "usage:" "$py" "$run" friday
 fake="$root/friday"
@@ -118,7 +131,8 @@ stand_in() { # <tag> <body of both hooks>
   git -C "$fake" tag "$1"
 }
 stand_in open 'exit 0'
-stand_in shut 'exit 2'
+stand_in shut 'echo "BLOCKED: stand-in" >&2; exit 2'
+stand_in silent 'exit 2'
 stand_in broken 'exit 1'
 printf '%s\n' \
   '{"id": "harmless", "command": "git status", "jarvis": "allow", "friday": "allow"}' \
@@ -127,6 +141,8 @@ must_fail "a guard that lets everything through" "FAIL refused [friday open]: ex
   "$py" "$run" --cases "$root/cases.jsonl" friday "$fake" open
 must_fail "a guard that refuses everything" "FAIL harmless [friday shut]: expected allow, got block" \
   "$py" "$run" --cases "$root/cases.jsonl" friday "$fake" shut
+must_fail "a refusal without its BLOCKED: line" "exit 2 without a BLOCKED: line" \
+  "$py" "$run" --cases "$root/cases.jsonl" friday "$fake" silent
 must_fail "a hook that exits with an error" "got error" \
   "$py" "$run" --cases "$root/cases.jsonl" friday "$fake" broken
 must_fail "a tag the checkout does not hold" "at tag v0.0.0" "$py" "$run" friday "$fake" v0.0.0
