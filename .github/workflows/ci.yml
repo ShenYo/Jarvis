@@ -35,6 +35,7 @@ jobs:
           - bash-guard
           - codex-guard
           - agy-guard
+          - guard-corpus
           - statusline
           - agent-identity
           - githooks
