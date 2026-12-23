@@ -158,7 +158,7 @@ check "fresh: doctor hook installed" cmp -s "$repo/.agents/claude-guard/doctor-c
 check "fresh: doctor hook runs at startup and resume" q '[.hooks.SessionStart[] | select(.matcher == "startup|resume" and (.hooks[0].command | contains("hooks/jarvis-doctor.py")) and .hooks[0].timeout == 10)] | length == 1'
 cmd=$(jq -r '.hooks.SessionStart[] | .hooks[0].command | select(contains("hooks/jarvis-doctor.py"))' "$s")
 out=$(echo '{}' | CLAUDE_CONFIG_DIR="$root/no-such-dir" bash -c "$cmd" 2>&1); rc=$?
-check "missing doctor hook file: exit 0 and one line saying nothing was checked" test "$rc:$(grep -c 'is missing, so the agent setup was not checked' <<<"$out"):$(grep -c . <<<"$out")" = "0:1:1"
+check "missing doctor hook file: exit 0 and one line saying nothing was checked" test "$rc:$(jq -r .systemMessage <<<"$out" | grep -c 'is missing, so the agent setup was not checked'):$(grep -c . <<<"$out")" = "0:1:1"
 mkdir -p "$dir/nohome"
 out=$(echo '{}' | HOME="$dir/nohome" CLAUDE_CONFIG_DIR="$dir" bash -c "$cmd" 2>/dev/null); rc=$?
 check "installed doctor command runs the hook, which reports a missing checkout" jq -e '.hookSpecificOutput.additionalContext | contains("scripts/doctor.sh is missing")' <<<"$out"

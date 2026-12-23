@@ -10,8 +10,10 @@ import json
 import os
 import signal
 import subprocess
+import time
 
 LIMIT = 5.0  # seconds; the settings entry gives the whole hook 10
+GRACE = 0.5  # seconds a stopped check gets to remove its temporary files
 
 
 def one_line(data):
@@ -21,6 +23,21 @@ def one_line(data):
         if line:
             return line
     return ""
+
+
+def stop(run):
+    """End the check's whole group: SIGTERM so that its traps run, then SIGKILL for what is left."""
+    try:
+        os.killpg(run.pid, signal.SIGTERM)
+        end = time.monotonic() + GRACE
+        while time.monotonic() < end:
+            run.poll()  # reap the leader, or the group never looks empty
+            os.killpg(run.pid, 0)  # raises once nothing is left
+            time.sleep(0.02)
+        os.killpg(run.pid, signal.SIGKILL)
+    except OSError:
+        pass
+    run.communicate()
 
 
 def check():
@@ -37,8 +54,7 @@ def check():
         out, err = run.communicate(timeout=LIMIT)
     except subprocess.TimeoutExpired:
         # The whole group: a child left behind would keep the pipes, and the session, waiting.
-        os.killpg(run.pid, signal.SIGKILL)
-        run.communicate()
+        stop(run)
         return f"doctor: the quick check did not finish in {LIMIT:g} s, so the agent setup was not checked; {again}"
     line = one_line(out)
     if run.returncode == 0 and not line:

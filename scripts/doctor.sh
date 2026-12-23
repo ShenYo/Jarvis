@@ -34,7 +34,8 @@
 # Only PROBLEM makes the exit status 1. UNVERIFIED does not: read those lines.
 #
 # --quick is for the start of a session (the SessionStart hook runs it): the three guards, and the record
-# and switch of each identity that was applied or switched on, all read from this machine (no network).
+# and switch of each identity that was applied or switched on (or left files behind without its record),
+# all read from this machine (no network).
 # It prints nothing when there is no problem, and one line naming each problem and its fix otherwise. It
 # leaves out the bridge, skill-lock, statusline, duplicate-name and live-callback checks, says nothing
 # about what is only UNVERIFIED, and does not check the SSH key, gh login or repository access.
@@ -189,9 +190,9 @@ detail() {
 
 what() { # <check name>: what is wrong when it is a PROBLEM, for the one line of --quick
   case $1 in
-    claude-guard) echo "the installed Claude Code guard is not the repository's" ;;
-    codex-guard) echo "the Codex guard is out of date, or Codex does not run it" ;;
-    agy-guard) echo "the installed agy guard is not the repository's" ;;
+    claude-guard) echo "the installed Claude Code guard is missing or out of date" ;;
+    codex-guard) echo "the Codex guard is missing or out of date, or Codex does not run it" ;;
+    agy-guard) echo "the installed agy guard is missing or out of date" ;;
     identity) echo "the Claude Code agent identity or its switch is not as recorded" ;;
     identity-codex) echo "the Codex agent identity or its switch is not as recorded" ;;
     identity-agy) echo "the agy agent identity is not as recorded" ;;
@@ -288,7 +289,8 @@ judge() {
 # check <name> <ok text> <fix> <kind> <command...>
 # --quick only starts the command here, so that all the checks run at once (a session is waiting); collect
 # judges them afterwards, in the order they were started. Each check's output and exit status come back over
-# a pipe of its own (descriptors 3 and up; bash 3.2 cannot choose one), so nothing is written to disk.
+# a pipe of its own (descriptors 3 and up; bash 3.2 cannot choose one), so doctor writes no file to pass
+# them on (the checks themselves still use temporary files).
 n_started=0
 check() {
   local name=$1 okmsg=$2 fix=$3 kind=$4
@@ -486,18 +488,28 @@ if [ -e "$codex_home/hooks.json" ] && [ "$(jq -r '
 fi
 { [ -e "$claude_home/agent-identity.applied.json" ] || [ -L "$claude_home/agent-identity.applied.json" ]; } && claude_evidence=1
 { [ -e "$codex_home/agent-identity.applied.json" ] || [ -L "$codex_home/agent-identity.applied.json" ]; } && codex_evidence=1
-offline=""
+offline="" claude_lost=0
 if [ "$quick" = 1 ]; then
-  # An identity that was never applied is not installed, and not a problem: only a record or a switch of
-  # its own makes --quick check it. The config file alone does not.
+  # An identity that was never applied is not installed, and not a problem: only its record, its switch or
+  # what an apply leaves behind makes --quick check it (the last so that a lost record is noticed). The
+  # config file alone does not.
   offline=--offline shared_evidence=0
+  # For Claude Code the identity check passes on settings alone, so a lost record is judged here.
+  [ "$claude_evidence" = 1 ] ||
+    ! jq -e '.env.JARVIS_AGENT_IDENTITY != null' "$claude_home/settings.json" >/dev/null 2>&1 || claude_lost=1
+  { [ -e "$codex_home/agent-identity.gitconfig" ] || [ -L "$codex_home/agent-identity.gitconfig" ] ||
+    grep -q '^# >>> jarvis agent-identity:' "$codex_home/config.toml" 2>/dev/null; } && codex_evidence=1
   [ "$claude_switch" = 0 ] || claude_evidence=1
   [ "$codex_switch" = 0 ] || codex_evidence=1
 else
   [ "$claude_switch$codex_switch" = 00 ] || shared_evidence=1
 fi
 
-if [ "$shared_evidence" = 1 ] || [ "$claude_evidence" = 1 ]; then
+if [ "$claude_lost" = 1 ]; then
+  # An apply writes no record while every key is already in place, so the keys go first.
+  problem identity "the identity is in the settings and its record is gone" \
+    "remove its keys (GIT_AUTHOR_*, GIT_COMMITTER_*, GIT_SSH_COMMAND, GIT_CONFIG_*, GH_CONFIG_DIR, JARVIS_AGENT_IDENTITY) from env in $claude_home/settings.json, then bash $here/scripts/apply-agent-identity.sh" ""
+elif [ "$shared_evidence" = 1 ] || [ "$claude_evidence" = 1 ]; then
   checkfix="bash $here/scripts/apply-agent-identity.sh --check   (its fix: and Next: lines say what to do)"
   check identity "the agent identity is configured, applied and reachable" \
     "bash $here/scripts/apply-agent-identity.sh" identity \
@@ -520,6 +532,9 @@ fi
 agy_evidence=0
 { [ -e "$agy_home/agent-identity.applied.json" ] || [ -L "$agy_home/agent-identity.applied.json" ]; } && agy_evidence=1
 [ "$quick" = 0 ] && grep -q '^agy_ssh_key=' "$identity_file" 2>/dev/null && agy_evidence=1
+# The wrapper an apply writes, known by its second line, as the wrapper itself knows it.
+[ "$quick" = 1 ] && LC_ALL=C sed -n 2p "$agy_home/bin/agy" 2>/dev/null |
+  grep -q '^# Managed by Jarvis apply-agent-identity.sh --agy' && agy_evidence=1
 if [ "$agy_evidence" = 1 ]; then
   if [ -d "$agy_home" ] || [ -e "$agy_home/agent-identity.applied.json" ]; then
     checkfix="bash $here/scripts/apply-agent-identity.sh --check --agy   (its fix: and Next: lines say what to do)"

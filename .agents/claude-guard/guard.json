@@ -321,7 +321,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "f=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/jarvis-doctor.py\"; [ -f \"$f\" ] || { echo \"doctor: $f is missing, so the agent setup was not checked; run bash $HOME/.Jarvis/scripts/apply-claude-guard.sh\"; exit 0; }; py=/usr/bin/python3; [ -x \"$py\" ] || py=python3; \"$py\" -I \"$f\" || echo \"doctor: the quick check crashed, so the agent setup was not checked; run bash $HOME/.Jarvis/scripts/doctor.sh\"",
+            "command": "say() { printf '{\"systemMessage\":\"%s\",\"hookSpecificOutput\":{\"hookEventName\":\"SessionStart\",\"additionalContext\":\"%s\"}}\\n' \"$1\" \"$1\"; }; f=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/jarvis-doctor.py\"; [ -f \"$f\" ] || { say \"doctor: $f is missing, so the agent setup was not checked; run bash $HOME/.Jarvis/scripts/apply-claude-guard.sh\"; exit 0; }; py=/usr/bin/python3; [ -x \"$py\" ] || py=python3; \"$py\" -I \"$f\" || say \"doctor: the quick check crashed, so the agent setup was not checked; run bash $HOME/.Jarvis/scripts/doctor.sh\"",
             "timeout": 10
           }
         ]

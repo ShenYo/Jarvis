@@ -183,7 +183,7 @@ expect "remove: no guard deny rule is left except the person's own two" q "(.per
 expect "remove: the person's rule, env and other keys remain" q '.env.MY_VAR == "kept" and .theme == "dark"'
 expect "remove: guard hooks, auto-mode rules and ask rules are gone" q '(.hooks // {}) == {} and (.autoMode // {}) == {} and ((.permissions.ask // []) | length) == 0'
 expect "remove: identity env is gone" q '(.env | keys) == ["MY_VAR"]'
-expect "remove: the guard record and the four copied hooks are gone" bash -c "
+expect "remove: the guard record and the five copied hooks are gone" bash -c "
   [ ! -e '$CFG/claude-guard.applied.json' ] && [ ! -e '$CFG/hooks/claude-guard.py' ] &&
   [ ! -e '$CFG/hooks/jarvis-session-notes.py' ] && [ ! -e '$CFG/hooks/jarvis-shell-syntax.py' ] && [ ! -e '$CFG/hooks/jarvis-review-round.py' ] && [ ! -e '$CFG/hooks/jarvis-doctor.py' ]"
 expect "remove: the identity records are gone (both runtimes)" bash -c "
@@ -236,7 +236,7 @@ mini() {
   sbx bash "$repo/scripts/apply-claude-guard.sh" >>"$root/$1.setup" 2>&1 || echo "FAIL mini $1: guard"
 }
 hooks_all() { [ -e "$CFG/hooks/claude-guard.py" ] && [ -e "$CFG/hooks/jarvis-session-notes.py" ] && [ -e "$CFG/hooks/jarvis-shell-syntax.py" ] && [ -e "$CFG/hooks/jarvis-review-round.py" ] && [ -e "$CFG/hooks/jarvis-doctor.py" ]; }
-guard_whole() { # <settings sha before>: settings, record and the four hooks as they were
+guard_whole() { # <settings sha before>: settings, record and the five hooks as they were
   [ "$(fsum "$CFG/settings.json")" = "$1" ] && [ -e "$CFG/claude-guard.applied.json" ] && hooks_all; }
 other="Bash(my-own-rule *)"
 

@@ -941,7 +941,7 @@ f="$h/.claude/settings.json"; save "$f"; edit_json "$f" 'del(.hooks.PreToolUse)'
 expect "quick: a guard entry gone from the Claude settings, with its fix" reports "the installed Claude Code guard" "bash .*/scripts/apply-claude-guard.sh\)"
 restore "$f"
 f="$cx/hooks/jarvis-guard.py"; save "$f"; printf '# drift\n' >>"$f"; quick q
-expect "quick: a stale Codex guard, with its fix" reports "the Codex guard is out of date" "bash .*/scripts/apply-codex-guard.sh"
+expect "quick: a stale Codex guard, with its fix" reports "the Codex guard is missing or out of date" "bash .*/scripts/apply-codex-guard.sh"
 restore "$f"
 f="$cx/config.toml"; save "$f"; awk '/^trusted_hash = /{next} {print}' "$f.saved" >"$f"; quick q
 expect "quick: Codex does not trust the guard, the fix is /hooks" reports "Codex does not run it" "open /hooks in Codex and trust"
@@ -1006,8 +1006,51 @@ fixture q-nocodex nocodex; quick q-nocodex
 expect "quick: Codex and agy not installed: silent" silent
 ident_fixture q-never; runpath=""; quick q-never
 expect "quick: an identity configured but never applied is not installed: silent" silent
+mkdir -p "$h/.gemini/config"; printf 'agy_ssh_key=~/.ssh/agy_key\n' >>"$identity"
+HOME="$h" bash "$repo/scripts/apply-agy-guard.sh" >>"$h.setup" 2>&1
+quick q-never
+expect "quick: an agy key configured but never applied: silent" silent
 rm "$h/.claude/hooks/jarvis-doctor.py"; quick q-never
 expect "quick: the doctor hook copy missing is a Claude guard problem" reports "the installed Claude Code guard" "bash .*/scripts/apply-claude-guard.sh\)"
+clear_ident
+quick_fixture q-lost
+mkdir -p "$root/gitlog"
+printf '#!/bin/sh\necho "$*" >>"%s/git.log"\nexec "%s" "$@"\n' "$root" "$(command -v git)" >"$root/gitlog/git"; chmod +x "$root/gitlog/git"
+# gitrun <--offline or nothing>: the git behaviour commands the three identity checks ran.
+gitrun() {
+  : >"$root/git.log"
+  for a in "" --codex --agy; do
+    HOME="$h" CODEX_HOME="$cx" JARVIS_AGENT_IDENTITY_FILE="$identity" STUB_DIR="$stubdir" PATH="$root/gitlog:$idpath" \
+      bash "$repo/scripts/apply-agent-identity.sh" ${a:+"$a"} --check ${1:+"$1"} >>"$h.setup" 2>&1 </dev/null
+    printf '%s %s\n' "${a:-claude}" "$(grep -Ec 'remote get-url|credential fill' "$root/git.log")"
+    : >"$root/git.log"
+  done
+}
+online=$(gitrun ""); off=$(gitrun --offline); log="$root/gitrun.log"; printf 'online\n%s\noffline\n%s\n' "$online" "$off" >"$log"
+expect "offline: each identity check runs git behaviour commands online" test "$(grep -c ' 0$' <<<"$online")" = 0
+expect "offline: and none with --offline" test "$(grep -c ' 0$' <<<"$off")" = 3
+# A lost record, with the rest of the apply in place.
+rec="$h/.claude/agent-identity.applied.json"; save "$rec"; rm "$rec"; quick q-lost
+expect "quick: the Claude identity record lost is a problem" reports "the Claude Code agent identity" "remove its keys .*, then bash .*/apply-agent-identity.sh\)"
+jq '.env |= with_entries(select(.key | test("^(GIT_AUTHOR_|GIT_COMMITTER_|GIT_SSH_COMMAND$|GIT_CONFIG_|GH_CONFIG_DIR$|JARVIS_AGENT_IDENTITY$)") | not))' \
+  "$h/.claude/settings.json" >"$h/s.new" && cat "$h/s.new" >"$h/.claude/settings.json"
+HOME="$h" CODEX_HOME="$cx" JARVIS_AGENT_IDENTITY_FILE="$identity" STUB_DIR="$stubdir" PATH="$idpath" \
+  bash "$repo/scripts/apply-agent-identity.sh" >>"$h.setup" 2>&1 </dev/null
+quick q-lost
+expect "quick: the fix command for a lost Claude record clears it" silent
+rm "$rec.saved"
+rec="$cx/agent-identity.applied.json"; save "$rec"; rm "$rec"; quick q-lost
+expect "quick: the Codex identity record lost is a problem" reports "the Codex agent identity" "bash .*/apply-agent-identity.sh"
+mv "$cx/agent-identity.gitconfig" "$h/gitconfig.aside"; quick q-lost
+expect "quick: the Codex record lost, the block in config.toml alone is noticed" reports "the Codex agent identity" "bash .*/apply-agent-identity.sh"
+mv "$h/gitconfig.aside" "$cx/agent-identity.gitconfig"
+save "$cx/config.toml"
+sed '/^# >>> jarvis agent-identity/,/^# <<< jarvis agent-identity/d' "$cx/config.toml.saved" >"$cx/config.toml"; quick q-lost
+expect "quick: the Codex record lost, the gitconfig alone is noticed" reports "the Codex agent identity" "bash .*/apply-agent-identity.sh"
+restore "$cx/config.toml"; restore "$rec"
+rec="$h/.gemini/config/agent-identity.applied.json"; save "$rec"; rm "$rec"; quick q-lost
+expect "quick: the agy identity record lost is a problem" reports "the agy agent identity" "bash .*/apply-agent-identity.sh"
+restore "$rec"
 clear_ident
 fixture q-switch
 jq '.env.JARVIS_REQUIRE_AGENT_IDENTITY = "1"' "$h/.claude/settings.json" >"$h/s.new" && cat "$h/s.new" >"$h/.claude/settings.json"
@@ -1037,6 +1080,13 @@ standin h-slow 'sleep 60 & sleep 60'
 started=$SECONDS; hook_run "$h"; took=$((SECONDS - started))
 expect "hook: a check over the time limit is stopped and said, exit 0" said "did not finish in 5 s"
 expect "hook: the time limit holds (under 9 s, inside the entry's 10 s)" test "$took" -lt 9
+standin h-tmp 't=$(mktemp "$TMPDIR/standin.XXXXXX"); trap '"'"'rm -f "$t"'"'"' EXIT; sleep 60'
+mkdir -p "$h/tmp"; TMPDIR="$h/tmp" hook_run "$h"
+expect "hook: a stopped check removes its temporary file" bash -c "[ -z \"\$(ls -A '$h/tmp')\" ]"
+standin h-stubborn '(trap "" TERM; exec sleep 60) & a=$!; (trap "" TERM; exec sleep 60 >/dev/null 2>&1) & echo "$a $!" >"$HOME/pids"; wait'
+started=$SECONDS; hook_run "$h"; took=$((SECONDS - started))
+expect "hook: children that ignore SIGTERM are killed, inside the limit" bash -c '
+  read -r a b <"$1/pids" && ! kill -0 "$a" 2>/dev/null && ! kill -0 "$b" 2>/dev/null && [ "$2" -lt 9 ]' _ "$h" "$took"
 standin h-ctl 'printf "doctor: a\033[31m b\n"; exit 1'; hook_run "$h"
 expect "hook: control characters are removed from the line" bash -c "
   jq -e '.systemMessage == \"doctor: a[31m b\"' '$log' >/dev/null"
@@ -1045,9 +1095,9 @@ expect "hook: control characters are removed from the line" bash -c "
 cmd=$(jq -r '.hooks.SessionStart[] | .hooks[] | select(.command | contains("jarvis-doctor.py")) | .command' "$repo/.agents/claude-guard/guard.json")
 entry_run() { log="$1.entry"; env HOME="$1" sh -c "$cmd" </dev/null >"$log" 2>/dev/null; code=$?; }
 h="$root/h-nohook"; mkdir -p "$h/.claude/hooks"; entry_run "$h"
-expect "entry: hook copy missing: one line, exit 0" bash -c "[ '$code' = 0 ] && grep -q '^doctor: .*jarvis-doctor.py is missing' '$log'"
+expect "entry: hook copy missing: one line, exit 0" bash -c "[ '$code' = 0 ] && jq -e '.systemMessage | test(\"^doctor: .*jarvis-doctor.py is missing\")' '$log' >/dev/null"
 printf 'this is not python (\n' >"$h/.claude/hooks/jarvis-doctor.py"; entry_run "$h"
-expect "entry: hook copy crashes: one line, exit 0" bash -c "[ '$code' = 0 ] && grep -q '^doctor: the quick check crashed' '$log'"
+expect "entry: hook copy crashes: one line, exit 0" bash -c "[ '$code' = 0 ] && jq -e '.hookSpecificOutput.additionalContext | startswith(\"doctor: the quick check crashed\")' '$log' >/dev/null"
 
 echo
 if [ "$fails" -gt 0 ]; then echo "$fails of $total failed"; exit 1; fi
