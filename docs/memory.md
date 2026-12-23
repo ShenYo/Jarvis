@@ -16,7 +16,7 @@ true ([Where a note goes](./session-notes.md#where-a-note-goes)).
 
 | Layer | Holds for | Covers | Read by |
 | --- | --- | --- | --- |
-| Rules: the [personal instructions](../.agents/AGENTS.md), a repository's `AGENTS.md` and docs | Always | What must be followed, and lessons any contributor needs | Every agent |
+| Rules: the personal instructions (edit their [sources](../.agents), then run `scripts/build-instructions.sh`), a repository's `AGENTS.md` and docs | Always | What must be followed, and lessons any contributor needs | Every agent |
 | [The vault](./session-notes.md#the-vault) | Long-term | Lessons only the owner needs | An agent that is stuck, or about to change what a lesson names |
 | Auto memory | Long-term | The owner's preferences | Claude Code only |
 | [Handoff](./session-notes.md#handoff-format), one file per task | Until the task ends | A task's current state and next step; its decisions go to the issue or pull request | The next session, in any tool |

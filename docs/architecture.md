@@ -41,6 +41,13 @@ and Codex adapter are in [`docs/dispatch/`](./dispatch/policy.md).
 Keep that file short, because it is loaded on every turn of every session, and
 keep a rule about one repository in that repository instead.
 
+That second file is generated. `scripts/build-instructions.sh` joins
+[`instructions.generic.md`](../.agents/instructions.generic.md), the rules any
+owner would keep, and
+[`instructions.personal.md`](../.agents/instructions.personal.md), which a fork
+replaces; edit those. It is committed because Codex does not expand `@`
+imports, and `pre-commit` and CI refuse it when it does not match them.
+
 The directory is `.agents/`, not `agents/`, to match the `~/.agents` name it is
 reached through. The bridge migrates a `~/.agents` still pointing at the old
 `.Jarvis/agents`, and only that exact target.

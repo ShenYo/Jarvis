@@ -31,3 +31,11 @@ and `pre-commit` point here when they refuse something.
 - `pre-commit` refuses staged additions that match known credential formats,
   and files of the kinds that usually hold them. It is a net under reading the
   diff, not a replacement for it.
+
+## Generated instructions
+
+`.agents/AGENTS.md` is generated from `.agents/instructions.generic.md` and
+`.agents/instructions.personal.md`. `pre-commit` refuses a commit that stages
+any of the three unless the staged output is the join of the staged sources,
+whatever the working tree holds. To fix it, run
+`bash scripts/build-instructions.sh` and stage all three.

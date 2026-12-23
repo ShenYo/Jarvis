@@ -75,8 +75,12 @@ already loads. These five are this repository's own:
 3. Never write to `~/.Jarvis` from inside a consumer project's workflow. This
    repository is optional for every project; a project that writes here has
    made it mandatory.
-4. `.agents/AGENTS.md` is grouped by scope -- base behavior, coding,
-   contracts -- and each scope opens with a comment naming what it is
+4. `.agents/AGENTS.md` is generated: edit
+   `.agents/instructions.generic.md` (any owner) or
+   `.agents/instructions.personal.md` (this owner's taste and tools), run
+   `bash scripts/build-instructions.sh`, and commit the three together. Both
+   are grouped by scope -- base behavior, coding, contracts, the owner's
+   preferences -- and each scope opens with a comment naming what it is
    responsible for. A new rule goes under its scope. Write it out only when
    every turn needs it; reference that only some tasks reach goes in its own
    file under `docs/`, with a pointer that says when to read it. Codex does

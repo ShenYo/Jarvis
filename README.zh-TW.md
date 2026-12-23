@@ -65,9 +65,14 @@ runner 或別人的筆電上沒有這個 repository 的副本。因此專案所�
   `~/.claude/CLAUDE.md`、Codex 的 `~/.codex/AGENTS.md`，以及 agy 的
   `~/.gemini/config/AGENTS.md`（CLI 1.5.18 與 Antigravity IDE 2.24.0，不碰
   `~/.gemini/GEMINI.md`），所以三者在每個 session 都會載入它。它依 scope 分組：
-  *Base behavior*（回覆語系、書面規則優先於 auto memory、把工作交給較便宜的
+  *Base behavior*（書面規則優先於 auto memory、把工作交給較便宜的
   model）、*Coding*（先理解、不做臆測、外科手術式的修改、驗證、把決定寫在它該在的
-  地方）與 *Contracts*（英文文件加中文摘要、沒有自己規則的 repository 的 Git 規則）。
+  地方）、*Contracts*（session notes 與 handoff、沒有自己規則的 repository 的 Git 規則）
+  與 *The owner's preferences*（回覆語系、英文文件加中文摘要）。這個檔案是產生出來的：要改請改
+  [`instructions.generic.md`](./.agents/instructions.generic.md) 或
+  [`instructions.personal.md`](./.agents/instructions.personal.md)（fork 只要換掉
+  後者），再執行 `scripts/build-instructions.sh`。個人規則可以整份換成你的，做法見
+  [fork checklist](./docs/fork-checklist.md#3-replace-the-personal-instructions-and-the-model-table)。
 - **派工文件。** [`docs/dispatch/`](./docs/dispatch/policy.md) 收有 policy、prompt
   templates、Codex adapter、[review loop](./docs/dispatch/review-loop.md) 與
   [model routing](./docs/dispatch/model-routing.md)：Claude Code、Codex 與 agy 共用一張 tier 表，
