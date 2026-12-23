@@ -570,7 +570,8 @@ def before_compaction(event, now):
         # Saved after the last hold, and stale again: ask anew, but keep the count.
         state = {"blocks": blocks}
     state.pop("through", None)
-    state.update(held_at=now, held_tokens=tokens)
+    # A refused request has no size to grow from: 0 leaves only the 15 minutes.
+    state.update(held_at=now, held_tokens=0 if tokens == math.inf else tokens)
     if blocks >= BLOCK_LIMIT or tokens >= CEILING_TOKENS:
         why = (f"{blocks} holds" if blocks >= BLOCK_LIMIT
                else "a request the API refused as too long" if tokens == math.inf

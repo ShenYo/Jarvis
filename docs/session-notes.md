@@ -78,7 +78,8 @@ its notes:
 1. `PreCompact` blocks every automatic attempt while the notes are stale or
    missing. Claude Code tries again before its next request. The notes are fresh
    when they were saved within the last 15 minutes, or since the last attempt
-   was held with less than 30k tokens added to the context after it.
+   was held with less than 30k tokens added to the context after it. (A rewind
+   after a held attempt hides that much new work from this measure.)
 2. At the next `PostToolBatch`, the agent is asked to save them, and again after
    every five further attempts held. At the end of a turn, `Stop` asks once. The
    words are harmless if a compaction has just happened.

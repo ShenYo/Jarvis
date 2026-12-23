@@ -1152,6 +1152,8 @@ run "$(pre c9b)"
 check "compaction: the last request was refused as too long: let through" passed
 run "$(start c9b compact)"
 check "compaction: ...and the owner is told why" owner_has "after a request the API refused as too long"
+run "$(pre c9f)"; notes_file c9f >/dev/null; transcript < <(usage 367000); later 18000 "$(pre c9f)"
+check "compaction: refused, not compacted, notes saved, 5 hours of work: held" held_rc
 transcript < <(usage 400000; too_long false); run "$(prompt c9c)"
 check "hint: a refused request does not change the size it names" ctx_has "about 400k tokens"
 transcript < <(too_long false; usage 160000); run "$(pre c9d)"
