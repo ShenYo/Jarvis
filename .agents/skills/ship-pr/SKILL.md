@@ -10,6 +10,13 @@ path. It is the rule; this list only fixes the order. Each step names the
 sections to read there for the detail, and where this list is shorter, the
 document holds. A step is done when its "Done" line holds.
 
+While the owner has said that nothing can be posted as the agent, read "When
+nothing can be posted as the agent" first. On a PR an agent opened, wherever this
+list posts or looks for a comment, use the "Independent review" section of the
+description; on any other PR, keep the review in the session. In step 1 expect
+the operator's login; for Sourcery and bot threads follow that section's "Bots"
+rule instead of steps 3 and 6; in step 8 arm nothing.
+
 Resuming a PR: do steps 1 and 2. Unless it is exempt, read the PR and its
 comments, and start at the first row that fits:
 

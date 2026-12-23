@@ -109,6 +109,21 @@ GitHub 停權 agent 的機器帳號期間，agent 改用這台機器的 operator
 
 agent 的 `gh api user` 回 `HTTP 403`、訊息是 "Your account was suspended"，而且它開過的 pull request 都回 404，就表示帳號被停權了。`bash ~/.Jarvis/scripts/apply-agent-identity.sh --check` 全部通過，也就是 SSH 回 `Hi <login>!`、`gh` 登入的是身分設定檔裡的 `login`，就表示帳號恢復了。
 
+### 哪些照常運作
+
+| 帳號停權期間 | 狀態 | 改由誰做 |
+| --- | --- | --- |
+| 編輯、測試、本機 commit | 照常 | |
+| Git hook 與 guard | 照常：都在這台機器上執行，不需要帳號 | |
+| agent 與 subagent，包括 fresh reviewer | 照常 | |
+| 還沒切換的 session 讀取 GitHub | 失敗，回 `403` | 完成下面的切換後，用 operator 的帳號 |
+| push、開 pull request、寫入 issue | 無法以 agent 身分進行。`--require` 開著、身分又已移除時，guard 會拒絕 | 完成下面的切換後，用 operator 的帳號 |
+| 該帳號開過的 pull request | 恢復之前都回 `404` | agent 從同一個 branch 開一個新的 |
+| review 留言與結尾留言 | 不張貼 | agent 寫進 pull request 的說明 |
+| 預約 auto-merge | 會被拒絕：檢查要求登入的帳號不能繞過 ruleset | owner 手動 merge |
+| Approve | GitHub 不接受作者 approve 自己的 pull request | owner 以 ruleset 的 bypass actor 身分 merge。別人擁有的 repository，則由另一位 code owner approve |
+| [對停權提出申訴](https://docs.github.com/en/site-policy/acceptable-use-policies/github-appeal-and-reinstatement) | 六個月內可以提出 | owner，以機器帳號登入；無法登入時透過 GitHub Support |
+
 ### 切換到 operator 帳號
 
 每台套用過身分的機器都做：
@@ -117,13 +132,14 @@ agent 的 `gh api user` 回 `HTTP 403`、訊息是 "Your account was suspended"�
 bash ~/.Jarvis/scripts/apply-agent-identity.sh --unrequire
 bash ~/.Jarvis/scripts/apply-agent-identity.sh --unapply
 bash ~/.Jarvis/scripts/apply-agent-identity.sh --unapply --codex
+bash ~/.Jarvis/scripts/apply-agent-identity.sh --unapply --agy
 ```
 
-1. 先關掉開關：開關打開、身分卻沒套用時，guard 會擋下所有 GitHub 寫入。
+1. agy 從沒套用過身分的話，略過 `--agy` 那一行。先關掉開關：開關打開、身分卻沒套用時，guard 會擋下所有 GitHub 寫入。
 2. 開關會改變 Codex hook 的 command，所以要在 Codex `/hooks` 重新信任 guard（見 [C](#c-更新後檢查失敗)）。
-3. 開新的 Claude Code 和 Codex session。正在跑的 session 會保留 agent 的環境變數，背景 session 也會，直到背景 daemon 重新啟動（見 [Agent identity](./agent-identity.md#what-a-run-writes)）。
+3. 開新的 Claude Code、Codex 和 agy session。正在跑的 session 會保留 agent 的環境變數，背景 session 也會，直到背景 daemon 重新啟動（見 [Agent identity](./agent-identity.md#what-a-run-writes)）。
 4. 在新 session 檢查：`gh api user -q .login` 印出 operator 的帳號，和一般終端機印的一樣；`git var GIT_AUTHOR_IDENT` 是 operator 的名字。
-5. 開一個 pull request 把暫時規則放回去：review loop 的 "While the machine account is suspended" 段落，以及 Jarvis `AGENTS.md` 的第 6 條，兩者都取 [`a226a64`](https://github.com/ShenYo/Jarvis/blob/a226a64/docs/dispatch/review-loop.md#while-the-machine-account-is-suspended) 的版本；以及你維護的其他 repository 裡上次停權時也有的對應暫時規則（從該 repository 自己的歷史取回）。它們規定沒辦法用 agent 身分張貼時 review 怎麼進行。把裡面的日期和 issue 編號改成這次停權的，並把段落結尾 "When the account is restored" 那一段換成指向下方「切換回機器帳號」的說明：那一段自己的清單已經過時。
+5. 告訴每個 session 機器帳號已停權。之後的 review 照 review loop 的 [When nothing can be posted as the agent](./dispatch/review-loop.md#when-nothing-can-be-posted-as-the-agent) 段落進行，不需要先改任何檔案。
 
 ### 切換回機器帳號
 
@@ -132,11 +148,12 @@ bash ~/.Jarvis/scripts/apply-agent-identity.sh --unapply --codex
 ```sh
 bash ~/.Jarvis/scripts/apply-agent-identity.sh
 bash ~/.Jarvis/scripts/apply-agent-identity.sh --codex
+bash ~/.Jarvis/scripts/apply-agent-identity.sh --agy
 bash ~/.Jarvis/scripts/apply-agent-identity.sh --require
 ```
 
-1. Codex 沒有 unapply 過的話，跳過 `--codex`；這時 `--check --codex` 會顯示 `state: applied`。
+1. 停權前 agy 沒有套用身分的話，跳過 `--agy`；Codex 沒有 unapply 過的話，跳過 `--codex`；這時 `--check --codex` 會顯示 `state: applied`。
 2. 和上面第 2 步一樣，在 Codex `/hooks` 重新信任 guard。Codex 不信任 guard 時 `--require` 會拒絕執行，所以 `--check --codex` 顯示 `UNTRUSTED` 的話，先信任一次，`--require` 之後再信任一次。
 3. 和上面第 3 步一樣，開新的 session。
 4. 在新 session 檢查：`gh api user -q .login` 印出身分設定檔的 `login`，一般終端機則仍然印出 operator 的帳號。`--check --codex` 顯示 `agent-identity switch: Claude Code on, Codex on`。
-5. 開一個 pull request 移除暫時規則，做法同 [#77](https://github.com/ShenYo/Jarvis/pull/77)（以及你維護的其他 repository 裡有對應暫時規則的那一條）。也檢查每個專案的 agent memory（`~/.claude/projects/*/memory/`）裡有沒有停權相關的紀錄，有的話一併移除。
+5. 告訴每個 session 帳號已恢復。用 operator 帳號開的 pull request，作者不會改變，照原本的方式做完。也檢查每個專案的 agent memory（`~/.claude/projects/*/memory/`）裡有沒有停權相關的紀錄，有的話一併移除。

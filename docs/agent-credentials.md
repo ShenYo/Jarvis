@@ -156,13 +156,13 @@ Why:
 2. **The gain is small for this owner.** With a handful of repositories, all used by the agent, per-repository scoping removes little. Push and merge cannot be separated in any option.
 3. **The cost is real.** A broker, HTTPS in three runtimes, guard changes and installs by the other owners, all kept working by one person. A broker that fails stops every agent write.
 4. **When narrowing is worth it, D2 fits better than B.** It keeps the author, the email, the review flow and most checks, and leaves no permanent App key on a laptop.
-5. **Suspension needs a procedure first.** The degraded mode planned in [#91](https://github.com/ShenYo/Jarvis/issues/91) works for any credential. D2 does not help with suspension, and B's help is unverified.
+5. **Suspension needs a procedure first.** The [degraded mode](./dispatch/review-loop.md#when-nothing-can-be-posted-as-the-agent) works for any credential. D2 does not help with suspension, and B's help is unverified.
 
 Recommended conditions for keeping A:
 
 - The account stays at Write, on no bypass list, and only on repositories the agent uses.
 - The ruleset stays active on every repository that can have one.
-- #91's degraded mode is written, so a suspension slows work instead of stopping it.
+- The [degraded mode](./dispatch/review-loop.md#when-nothing-can-be-posted-as-the-agent) stays current, so a suspension slows work instead of stopping it.
 - Keys of retired machines and runtimes are removed from the account.
 
 What would reopen the choice before then, as #233 lists it:
@@ -180,11 +180,10 @@ What would reopen the choice before then, as #233 lists it:
 
 | Work | Waits for | Dimension it raises |
 | --- | --- | --- |
-| Degraded mode while the account is suspended ([#91](https://github.com/ShenYo/Jarvis/issues/91)) | Nothing | Single point of failure and recovery |
 | Review the account: its repositories, its keys, and any key of a retired machine | The owner, signed in as the account | Hard security boundary |
 | Test an App on a throwaway repository, then decide on D2 ([#233](https://github.com/ShenYo/Jarvis/issues/233)) | The planned enhancement work, or a trigger | Verification and evidence |
 | Token broker, and D2 in the identity script and the guard | That test, and the owner's yes | Hard security boundary |
-| Fallback App owned by the owner's account, used only while the machine account is suspended | #91, the test, and a second suspension | Single point of failure and recovery |
+| Fallback App owned by the owner's account, used only while the machine account is suspended | The test, and a second suspension | Single point of failure and recovery |
 
 ## 8. Not verified
 

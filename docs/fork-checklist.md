@@ -118,11 +118,14 @@ commits elsewhere are references, not instructions, and can stay too. The
   stops, posts nothing, and tells the owner
   ([review-loop.md](./dispatch/review-loop.md#never-as-the-owner)). Without a
   machine account the loop therefore posts nothing on an agent-opened pull
-  request. The agents' pull requests are then your own: GitHub does not let an
+  request. Once you tell your sessions that there is none, the result goes into
+  the description instead; if none of your machines has one, you can say it
+  once, in your fork's personal instructions
+  ([how](./dispatch/review-loop.md#when-nothing-can-be-posted-as-the-agent)).
+  The agents' pull requests are then your own: GitHub does not let an
   author approve their own pull request, so a recreated code-owner rule is met
   only when you merge as the admin bypass actor, and the guard never arms
-  auto-merge for your login. A standing fallback is tracked in
-  [ShenYo/Jarvis#91](https://github.com/ShenYo/Jarvis/issues/91).
+  auto-merge for your login.
 - **The owner's GitHub settings:** the ruleset and the required checks
   on `main`. Recreate what you want (section 2).
 - **Support promises.** See the audience and support statement in the
