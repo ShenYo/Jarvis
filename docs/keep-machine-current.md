@@ -179,6 +179,21 @@ answer `404`. You know it is back when
 `bash ~/.Jarvis/scripts/apply-agent-identity.sh --check` passes: SSH answers
 `Hi <login>!` and `gh` is logged in as the `login` of the identity config.
 
+### What keeps working
+
+| While the account is suspended | State | Who acts instead |
+| --- | --- | --- |
+| Editing, tests, local commits | Works | |
+| The Git hooks and the guard | Work: they run on this machine and need no account | |
+| Agents and subagents, fresh reviewers included | Work | |
+| Reading GitHub, in a session that has not switched | Fails with `403` | The operator's account, after the switch below |
+| Pushing, opening a pull request, writing to an issue | Fails as the agent. With `--require` on and the identity removed, the guard refuses it | The operator's account, after the switch below |
+| Pull requests the account opened | Answer `404` until it is restored | An agent opens a new one from the same branch |
+| Review comments and the closing comment | Not posted | The agent writes them into the pull request's description |
+| Arming auto-merge | Refused: the check needs a login that cannot bypass the ruleset | The owner merges by hand |
+| Approving | GitHub refuses the author's own approval | The owner merges as the ruleset's bypass actor |
+| Appealing the suspension | | The owner, signed in as the machine account |
+
 ### Switch to the operator's account
 
 On every machine with the identity applied:
@@ -199,17 +214,10 @@ bash ~/.Jarvis/scripts/apply-agent-identity.sh --unapply --codex
 4. Check, in a new session: `gh api user -q .login` prints the operator's
    login, the same as in a normal terminal, and `git var GIT_AUTHOR_IDENT`
    names the operator.
-5. Put the interim rules back, in a pull request: the review loop's section
-   "While the machine account is suspended" and rule 6 of Jarvis's
-   `AGENTS.md`, both as of
-   [`a226a64`](https://github.com/ShenYo/Jarvis/blob/a226a64/docs/dispatch/review-loop.md#while-the-machine-account-is-suspended),
-   and the matching interim rule in any other repository you maintain that
-   carried one during the last suspension, restored from that repository's
-   own history. They say how reviews run while nothing can be posted as the
-   agent. Update their dates
-   and issue numbers to the new suspension, and replace the section's
-   closing "When the account is restored" paragraph with a pointer to
-   "Switch back to the machine account" below: its own list is out of date.
+5. Tell each session that the machine account is suspended. Reviews then follow
+   the review loop's section
+   [When nothing can be posted as the agent](./dispatch/review-loop.md#when-nothing-can-be-posted-as-the-agent).
+   No file has to change first.
 
 ### Switch back to the machine account
 
@@ -230,8 +238,7 @@ bash ~/.Jarvis/scripts/apply-agent-identity.sh --require
 4. Check, in a new session: `gh api user -q .login` prints the identity
    config's `login`, while a normal terminal still prints the operator's.
    `--check --codex` reports `agent-identity switch: Claude Code on, Codex on`.
-5. Remove the interim rules, in a pull request, as
-   [#77](https://github.com/ShenYo/Jarvis/pull/77) did (and the matching
-   interim rule in any other repository you maintain that has one). Also
-   look for notes about the suspension in the agents' memory of each
-   project (`~/.claude/projects/*/memory/`), and remove them.
+5. Tell each session that the account is back. A pull request opened under the
+   operator's account keeps that author and is finished the way it was started.
+   Look for notes about the suspension in the agents' memory of each project
+   (`~/.claude/projects/*/memory/`), and remove them.

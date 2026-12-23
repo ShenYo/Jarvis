@@ -171,6 +171,7 @@ Codex。接下來是 guard 與 agent identity；[在新機器上設定](./docs/s
 | [Maintenance](./docs/maintenance.md) | 新增、更新、移除或驗證 Skill，或 bridge 出了問題。 |
 | [Local Git hooks](./docs/git-hooks.md) | hook 拒絕了某件事，或你要修改其中一個。 |
 | [Releases](./docs/releases.md) | 要選版本號或發佈 release。 |
+| [If the owner cannot](./docs/if-the-owner-cannot.md) | owner 無法維護這些 repository，要有人接手：會停下什麼、這個角色需要什麼、怎麼接手。 |
 | [Git rules](./docs/git.md) | 要在這裡執行 Git 操作之前。 |
 | [History](./docs/history.md) | 想看某條規則背後的來歷與量測。 |
 | [Dispatch policy](./docs/dispatch/policy.md) | 要把工作交給另一個 model。 |

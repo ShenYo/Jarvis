@@ -27,7 +27,9 @@ own: their commits and pull requests come from it, and the owner reviews them as
 a different person.
 
 Why a machine account and not a GitHub App or a fine-grained token, and what would
-change that: [Agent credentials on GitHub](./agent-credentials.md).
+change that: [Agent credentials on GitHub](./agent-credentials.md). What to do when
+GitHub suspends the account:
+[Keeping a machine current, F](./keep-machine-current.md#f-the-machine-account-is-suspended-or-restored).
 
 ## The config file
 
