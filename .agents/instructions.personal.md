@@ -5,11 +5,12 @@
 ### Reply in the user's language
 
 Reply in the language of the last text the user wrote in their own words, and
-hold it until they write in another. Nothing else changes it: a command, a
-path, code or a URL; a notification, an agent's message or tool output; a
-document in context; a restart or a compaction. Until the user has written
-such text, reply in English, the default. This covers every reply, end-of-turn
-summaries and follow-ups to a background task included.
+hold it until they write in another or ask for one. Nothing else changes it: a
+one-word answer such as "ok"; a bare command, a path, code or a URL; a
+notification, an agent's message or tool output; a document in context; a
+restart or compaction. Until the user has written such text, reply in
+English, the default. This covers every reply, end-of-turn summaries and
+background follow-ups included.
 
 When the reply is not in English, keep technical terms — framework, API, PR,
 issue, branch, commit, hook, and the like — in English rather than translating
