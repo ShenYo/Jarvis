@@ -388,9 +388,9 @@ When resuming, read the PR first
 (`gh pr view <n> -R <owner/repo> --json isDraft,labels,autoMergeRequest,headRefOid,comments`).
 On a draft (`isDraft: true`, or a `draft` label), start at step 1. When
 already ready (`isDraft: false` and no `draft` label), skip `gh pr ready`: set
-`head` to `headRefOid`, run step 1's wait and step 2's thread listing, then
-confirm `headRefOid == $head`. If a check failed by step 1's rules, a push is
-needed, `headRefOid` changed, or an existing closing comment's `Head` differs
+`head` to `headRefOid`, run step 1's wait, its comparison of the required
+checks and step 2's thread listing, then confirm `headRefOid == $head`. If a
+check failed by step 1's rules, a push is needed, `headRefOid` changed, or an existing closing comment's `Head` differs
 from `headRefOid`, follow **After ready** (for a declined bot blocker, its
 declined-blocker rule). Otherwise post or update the closing comment if
 missing or stale (step 5), then run step 6.
@@ -409,11 +409,6 @@ Run this single linear flow in order:
    base=$(gh pr view <n> -R <owner/repo> --json baseRefName -q '.baseRefName | @uri') &&
      gh api "repos/<owner>/<repo>/rules/branches/$base"
    ```
-
-   A check can become required while the PR waits, and `gh pr checks` lists only
-   checks that ran, so all of them passing does not show the gap. If a required
-   check is missing there because this head predates it, merge the base branch in
-   and push, then restart at step 1.
 
    Poll in a background task where the CLI has one (`run_in_background` in
    Claude Code), never foreground `--watch` (time limits cut it off; macOS has
@@ -448,6 +443,13 @@ Run this single linear flow in order:
    Known-flaky checks named in the repo's docs count as passed and are listed. A
    repo with no checks has nothing to wait for.
 
+   **A required check that never ran:** `gh pr checks` does not list it, so all
+   listed checks passing does not show the gap. Once the wait ends, compare the
+   required checks with the listed ones. If one is missing because the base
+   branch gained the workflow job that runs it after this head was pushed, merge
+   the base branch in and push, then restart at step 1; on a PR already ready,
+   follow **After ready** instead.
+
    **No runner took the job:** a GitHub Actions job that ended `cancelled` with
    no steps (`gh run view <run-id> -R <owner/repo> --json jobs`) tested nothing
    when `gh run view <run-id> -R <owner/repo>` says under ANNOTATIONS that it
@@ -481,11 +483,12 @@ Run this single linear flow in order:
      the owner asks to mark ready (and nothing else keeps the draft), continue
      with **Otherwise** below.
    - **Otherwise,** confirm `headRefOid == $head` (if changed, restart at step
-     1), read the required checks again (step 1; one missing on this head is
-     handled there), record `PREV` (step 1) for any check that already ran on
+     1), compare the required checks again (step 1 says what to do when one
+     never ran), record `PREV` (step 1) for any check that already ran on
      this head and will re-run on ready, then run
-     `gh pr ready <n> -R <owner/repo>`. If that fails, read `isDraft,labels` back and run `gh pr ready <n> --undo -R <owner/repo>`
-     if it is already ready, then post "Stopped" with the error, arm nothing,
+     `gh pr ready <n> -R <owner/repo>`. If that fails, read `isDraft,labels`
+     back and run `gh pr ready <n> --undo -R <owner/repo>` if it is already
+     ready, then post "Stopped" with the error, arm nothing,
      and tell the owner.
 
 4. **Wait for ready-triggered checks and re-list threads.** If marking ready
