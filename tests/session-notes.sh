@@ -936,7 +936,7 @@ check "usage: text in the file is not repeated" test -n "$out" -a "$(ctx_lacks I
 # The state directory: private, and an id cannot name a path outside it.
 uf 96 $R5; run "$(batch "../../escape")"
 sd="$TMPDIR/jarvis-usage-hint-$(id -u)"
-check "usage: state directory is mode 0700" test "$(stat -f %Lp "$sd" 2>/dev/null || stat -c %a "$sd")" = 700
+check "usage: state directory is mode 0700" test "$(stat -c %a "$sd" 2>/dev/null || stat -f %Lp "$sd")" = 700
 check "usage: an id with odd characters stays inside the state directory" \
   test "$(ls "$TMPDIR")" = "jarvis-usage-hint-$(id -u)" -a ! -e "$root/escape" -a ! -e "$TMPDIR/escape"
 # A state directory open to others is not trusted: silent.

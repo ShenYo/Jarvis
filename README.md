@@ -24,8 +24,8 @@ Antigravity IDE 2.36.0) has personal instructions, native Skills discovery
 (`~/.agents/skills/`), the guard (CLI user hooks fail open on hook errors from
 1.5.25 at the latest), and CLI wrapper identity (Antigravity IDE stays on the
 owner's identity); Gemini CLI is out of scope. Linux and Windows are not
-supported, and CI tests on macOS only
-([#168](https://github.com/ShenYo/Jarvis/issues/168)).
+supported ([#168](https://github.com/ShenYo/Jarvis/issues/168)): CI runs the
+tests on ubuntu for pull requests, and on macOS after a merge.
 
 ## What it solves
 
