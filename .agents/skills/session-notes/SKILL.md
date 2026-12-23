@@ -70,7 +70,9 @@ State or Open has finished.
 
 ## 4. Hand over
 
-Tell the user the path, and suggest they run `/compact` now: only they can.
+If a held automatic compaction asked for these notes, carry on with the work: it
+runs by itself. Otherwise tell the user the path and, unless auto-compact is on,
+suggest they run `/compact` now: only they can.
 
 Before the session's task ends, or when you write a handoff, propose a home
 for each "Learned" item, or drop it, and note which:

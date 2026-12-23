@@ -6,7 +6,8 @@
 # The hooks themselves are installed under ~/.claude/hooks/: bash-guard.py as
 # claude-guard.py, doctor-check.py, which says at the start of a session what
 # scripts/doctor.sh --quick finds, as jarvis-doctor.py, session-notes.py, which
-# tells the agent when to save its session notes, as jarvis-session-notes.py,
+# tells the agent when to save its session notes, and holds an automatic compaction
+# until it has, as jarvis-session-notes.py,
 # shell-syntax.py, which tells it when a shell script it edited does not parse,
 # as jarvis-shell-syntax.py, and review-round.py, which puts the round check in
 # front of it when it dispatches a review round, as jarvis-review-round.py.
@@ -102,7 +103,7 @@ result=$(jq -n \
               ["autoMode","hard_deny"], ["autoMode","soft_deny"],
               ["hooks","PreToolUse"], ["hooks","UserPromptSubmit"],
               ["hooks","SessionStart"], ["hooks","PostToolUse"],
-              ["hooks","PostToolBatch"]];
+              ["hooks","PostToolBatch"], ["hooks","PreCompact"], ["hooks","Stop"]];
   def has_e($a; $e): ($a | index([$e])) != null;
   def owned_before($p):
     if ($prev | has("owned")) then ($prev.owned[$p | join(".")] // [])

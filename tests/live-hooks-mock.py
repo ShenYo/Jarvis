@@ -37,6 +37,7 @@ CASES = {
                             "description": "live-hooks failclosed case"}),
     "batch": ("Bash", {"command": "cp usage-ready.json usage.json",
                        "description": "live-hooks batch case"}),
+    "hold": ("Bash", {"command": "true", "description": "live-hooks hold case"}),
     "write": ("Write", {"file_path": workdir + "/broken.sh",
                         "content": "#!/bin/bash\nif true; then\n"}),
     "roundover": ("Agent", {"description": "live-hooks round case", "subagent_type": "general-purpose",
@@ -131,7 +132,8 @@ class Handler(BaseHTTPRequestHandler):
         model = body.get("model") or "claude-haiku-5-5"
         msg = {"id": "msg_livehooks01", "type": "message", "role": "assistant", "model": model,
                "content": [], "stop_reason": None, "stop_sequence": None,
-               "usage": {"input_tokens": 1, "output_tokens": 1}}
+               # The hold case's context is near the compaction window its run is given.
+               "usage": {"input_tokens": 90000 if case == "hold" else 1, "output_tokens": 1}}
         if not body.get("stream"):
             msg.update(content=blocks, stop_reason=stop)
             return self.send_json(200, msg)

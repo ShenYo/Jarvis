@@ -84,6 +84,8 @@ check "fresh: session-notes hook runs on every prompt" q '.hooks.UserPromptSubmi
 check "fresh: session-notes hook runs after every tool batch" q '[.hooks.PostToolBatch[] | select((.matcher // "") == "" and (.hooks[0].command | contains("hooks/jarvis-session-notes.py")) and .hooks[0].timeout == 10)] | length == 1'
 check "fresh: session-notes hook runs after a compaction" q '[.hooks.SessionStart[] | select(.matcher == "compact" and (.hooks[0].command | contains("hooks/jarvis-session-notes.py")))] | length == 1'
 check "fresh: session-notes hook lists handoffs at startup and resume" q '[.hooks.SessionStart[] | select(.matcher == "startup|resume" and (.hooks[0].command | contains("hooks/jarvis-session-notes.py")) and .hooks[0].timeout == 10)] | length == 1'
+check "fresh: session-notes hook runs before an automatic compaction only" q '[.hooks.PreCompact[] | select(.hooks[0].command | contains("hooks/jarvis-session-notes.py")) | .matcher] == ["auto"]'
+check "fresh: session-notes hook runs when a turn ends" q '[.hooks.Stop[] | select(.hooks[0].command | contains("hooks/jarvis-session-notes.py"))] | length == 1'
 # A UserPromptSubmit hook that exits 2 refuses the prompt, so a missing hook
 # file must be a silent no-op, never Python's "can't open file" exit 2.
 # Every group that runs the session-notes hook is checked, each by its matcher.
@@ -94,7 +96,7 @@ notes_groups() { # event -> "index<TAB>matcher" of each session-notes group
 }
 check "fresh: session-notes groups are UserPromptSubmit, SessionStart compact and startup|resume" test \
   "$( { notes_groups UserPromptSubmit; notes_groups SessionStart; } | cut -f2 | tr '\n' ,)" = ",compact,startup|resume,"
-for ev in UserPromptSubmit PostToolBatch SessionStart; do
+for ev in UserPromptSubmit PostToolBatch SessionStart PreCompact Stop; do
   while IFS=$'\t' read -r i m; do
     cmd=$(jq -r --arg ev "$ev" --argjson i "$i" '.hooks[$ev][$i].hooks[0].command' "$s")
     out=$(echo '{}' | CLAUDE_CONFIG_DIR="$root/no-such-dir" bash -c "$cmd" 2>&1); rc=$?
@@ -135,6 +137,17 @@ while IFS=$'\t' read -r i m; do
   check "installed PostToolBatch command exits 0" test "$rc" = 0
   check "installed PostToolBatch command runs the hook" jq -e '.hookSpecificOutput.hookEventName == "PostToolBatch" and (.hookSpecificOutput.additionalContext | contains("usage limit"))' <<<"$out"
 done < <(notes_groups PostToolBatch)
+# A held compaction through the installed commands: exit 2, then Stop asks for the notes.
+installed() { # event, the rest of the hook input as JSON; sets out and rc
+  local cmd
+  cmd=$(jq -r --arg ev "$1" '.hooks[$ev][] | .hooks[0].command | select(contains("hooks/jarvis-session-notes.py"))' "$s")
+  out=$(jq -nc --arg ev "$1" --arg c "$p" --argjson more "$2" '{hook_event_name:$ev,session_id:"s2",cwd:$c} + $more' |
+    CLAUDE_CONFIG_DIR="$dir" CLAUDE_PROJECT_DIR="$p" TMPDIR="$dir/tmp" bash -c "$cmd" 2>/dev/null); rc=$?
+}
+installed PreCompact "$(jq -nc --arg t "$dir/t.jsonl" '{trigger:"auto",transcript_path:$t}')"
+check "installed PreCompact command holds with stale notes: exit 2" test "$rc" = 2
+installed Stop '{"stop_hook_active":false}'
+check "installed Stop command asks for the notes" jq -e '.hookSpecificOutput.additionalContext | contains("compaction is waiting")' <<<"$out"
 check "fresh: shell-syntax hook installed" cmp -s "$repo/.agents/claude-guard/shell-syntax.py" "$dir/hooks/jarvis-shell-syntax.py"
 check "fresh: shell-syntax hook runs after Edit and Write" q '.hooks.PostToolUse[-1].matcher == "Edit|Write" and .hooks.PostToolUse[-1].hooks[0].timeout == 10'
 # Exit 2 from a PostToolUse hook is shown to the agent as a problem, so a
