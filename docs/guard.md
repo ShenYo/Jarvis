@@ -206,7 +206,8 @@ prohibited. When it cannot parse the command at all, it refuses it if it names
   The line that opens a heredoc must not end in a backslash
   (`cat <<EOF > f && \`): the shell runs the next line as part of the command, not
   as the body. Write the whole command on that line, or put the next command
-  after the terminator.
+  after the terminator. A `<<word` in quotes or in a comment counts too, so
+  `grep '<<EOF' f \` with a line after it is refused: write it on one line.
   A heredoc in a substitution needs its closing `)` on a line after the
   terminator: `$(cat <<EOF)` on one line is refused, as is a heredoc in
   backticks, and a body line there that starts with the word and holds a `)`,

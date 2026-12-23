@@ -685,7 +685,8 @@ HEREDOC_JOINED_END_REASON = (
 HEREDOC_CONTINUED_LINE_REASON = (
     "the line that opens a heredoc ends in a backslash, so the shell runs the next line as part "
     "of the command, not as the body; write the whole command on the line with the <<, or put the "
-    "next command after the terminator")
+    "next command after the terminator (a <<word in quotes or a comment counts too: do not end "
+    "its line in a backslash)")
 BODY_SUB_HEREDOC_REASON = (
     "a substitution in an unquoted heredoc holds a <<, so the guard cannot tell where the "
     "substitution ends; quote the word (<<'EOF'), or run it before the heredoc and use a variable")

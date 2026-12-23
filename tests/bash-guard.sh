@@ -2807,6 +2807,9 @@ hook_args=""
 probe deny $'echo "$(cat <<EOF; \\\nrm -rf ~/x\nhello\nEOF\ntrue\n)"'
 probe deny $'bash -c \'cat <<EOF; \\\nrm -rf ~/x\nhello\nEOF\ntrue\''
 reason_is "a continued opening line says where to put the command" '*on the line with the <<*' $'cat <<EOF > f && \\\necho ok\nhello\nEOF'
+# a quoted <<word counts too, and the message says so; on the last line nothing follows
+reason_is "the message names a quoted <<word" '*in quotes or a comment counts too*' $'grep -rn "<<EOF" docs \\\n  tests'
+probe allow $'echo ok; cat <<EOF \\'
 # an even number of backslashes joins nothing, nor does one in the body
 probe allow $'cat <<EOF; echo \\\\\nrm -rf is refused\nEOF'
 probe allow $'cat <<\'EOF\'\nrm -rf is \\\nrefused\nEOF'
