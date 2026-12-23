@@ -500,9 +500,13 @@ Run this single linear flow in order:
    ```
 
    **Counting checks:** `fail`, `cancel`, still `pending` at the bound, and an
-   expected or required check that never appears all count as failed. `skipping`
-   counts as passed unless it is a required check skipped because of the draft;
-   list any skipped required check under "Not verified" in the closing comment.
+   expected or required check that never appears all count as failed. One
+   exception, here and in step 4: a check that no runner took, that is not
+   required, and that the repo's docs let you go on without. Follow those docs,
+   cancel its run if it is still queued, and list it under "Not verified".
+   `skipping` counts as passed unless it is a required check skipped because of
+   the draft; list any skipped required check under "Not verified" in the closing
+   comment.
    Known-flaky checks named in the repo's docs count as passed and are listed. A
    repo with no checks has nothing to wait for.
 
@@ -520,9 +524,8 @@ Run this single linear flow in order:
    line. macOS runners run short at times. Without asking, record `PREV` for that
    job, re-run it (`gh run rerun <run-id> --failed -R <owner/repo>`), and wait
    again with `CHECK` set to its name and `end` left as it was. If no runner has
-   taken it by then, or it is still queued, it counts as failed, unless the check
-   is not required and the repo's docs let you go on without it: then follow them,
-   and list it under "Not verified".
+   taken it by then, it counts as failed, but for the exception under **Counting
+   checks**.
 
 2. **List review threads again (still a draft):**
 
