@@ -1098,10 +1098,31 @@ check "compaction: notes 14 minutes old: let through" passed
 old_notes c4 $((16 * 60)); run "$(pre c4)"
 check "compaction: notes 16 minutes old: held" held_rc
 run "$(pre c5)"; notes_file c5 >/dev/null
-later 3600 "$(pre c5)"
-check "compaction: notes saved since the first hold count, however long ago" passed
+later 7200 "$(pre c5)"
+check "compaction: notes saved since the last hold count, however long ago" passed
+transcript < <(usage 189999); later 7200 "$(pre c5)"
+check "compaction: ...with 29999 tokens added since the hold" passed
+tpath=$small; run "$(pre c5b)"; notes_file c5b >/dev/null; run "$(batch c5b)"
+transcript < <(usage 190000); later 7200 "$(pre c5b)"
+check "compaction: ...not with 30k added: held" held_rc
+tpath=$small
+run "$(pre c5d)"; transcript < <(usage 195000); run "$(pre c5d)"; notes_file c5d >/dev/null
+transcript < <(usage 200000); later 7200 "$(pre c5d)"
+check "compaction: growth counts from the last hold, not the first" passed
+tpath=$small
+run "$(pre c5c)"; run "$(batch c5c)"; run "$(stop c5c)"; notes_file c5c >/dev/null
+transcript < <(usage 367000); later 18000 "$(pre c5c)"
+check "compaction: an idle hold, notes saved, 5 hours of work: held again" held_rc
+later 18001 "$(pre c5c)"
+check "compaction: ...and still held at the next attempt" held_rc
+later 18002 "$(batch c5c)"
+check "compaction: ...and asked for again at once" asks
+check "compaction: ...with the owner told again" owner_has "Auto-compact is held"
+later 18003 "$(stop c5c)"
+check "compaction: ...by Stop too" asks
+tpath=$small
 old_notes c6 $((16 * 60)); run "$(pre c6)"; later 3600 "$(pre c6)"
-check "compaction: notes from before the first hold do not" held_rc
+check "compaction: notes from before the hold do not" held_rc
 
 # The limit of 20 holds in a row.
 times 20 "$(pre c7)"
@@ -1122,6 +1143,21 @@ check "compaction: ...and the owner is told why" owner_has "after about 450k tok
 transcript < <(usage 449999)
 run "$(pre c9)"
 check "compaction: at 449999 tokens: held" held_rc
+
+# A request the API refused as too long, at a size below the ceiling: holding cannot
+# help any more. It carries no usage, and a prompt may follow it.
+too_long() { echo '{"type":"assistant","isSidechain":'"$1"',"message":{"model":"<synthetic>","usage":{"input_tokens":0}},"apiError":"prompt_too_long"}'; }
+transcript < <(usage 190000; too_long false; echo '{"type":"user"}')
+run "$(pre c9b)"
+check "compaction: the last request was refused as too long: let through" passed
+run "$(start c9b compact)"
+check "compaction: ...and the owner is told why" owner_has "after a request the API refused as too long"
+transcript < <(usage 400000; too_long false); run "$(prompt c9c)"
+check "hint: a refused request does not change the size it names" ctx_has "about 400k tokens"
+transcript < <(too_long false; usage 160000); run "$(pre c9d)"
+check "compaction: refused, then answered: held" held_rc
+transcript < <(usage 160000; too_long true); run "$(pre c9e)"
+check "compaction: a subagent's refused request: held" held_rc
 
 tpath="$root/no-transcript.jsonl"; run "$(pre c10)"
 check "compaction: no transcript: size unreadable, let through" passed
@@ -1156,6 +1192,12 @@ printf 'not json' >"$cycle"; run "$(pre c15)"
 check "compaction: an unreadable record: let through" passed
 printf '[1]' >"$cycle"; run "$(pre c15)"
 check "compaction: a record that is not an object: let through" passed
+for bad in NaN -Infinity -1 1.5 '"3"' true; do
+  printf '{"blocks": %s}' "$bad" >"$cycle"; run "$(pre c15)"
+  check "compaction: a record counting $bad holds: let through" passed
+done
+printf 'not json' >"$cycle"; run "$(start c15 compact)"; run "$(pre c15)"
+check "compaction: an unreadable record is gone after a compaction: held" held_rc
 mkdir -p "$root/loose2/jarvis-usage-hint-$(id -u)"; chmod 755 "$root/loose2/jarvis-usage-hint-$(id -u)"
 out=$(pre c16 | TMPDIR="$root/loose2" python3 -I "$hook" 2>/dev/null); rc=$?
 check "compaction: a state directory open to others: let through" passed
@@ -1187,6 +1229,16 @@ check "held: Stop asks too, after a batch already did" asks
 check "held: ...on the Stop event" event_is Stop
 run "$(stop c21)"
 check "held: Stop asks only once" no_out
+times 4 "$(pre c21)"; run "$(batch c21)"
+check "held: silent for 4 holds after the second request too" no_out
+if [ "$(id -u)" = 0 ]; then echo "skip held: unwritable record (running as root)"; else
+  run "$(pre c21b)"; d="$TMPDIR/jarvis-usage-hint-$(id -u)"
+  chmod 500 "$d"; run "$(batch c21b)"; chmod 700 "$d"
+  check "held: a request that cannot be recorded is not made" no_out
+fi
+run "$(pre c21c)"; run "$(stop c21c)"; uf 95 $R5; run "$(stop c21c)"
+check "held: the usage hint stays off Stop" no_out
+rm -f "$CLAUDE_USAGE_CACHE_FILE"
 run "$(pre c22)"; run "$(stop c22 true)"
 check "held: stop_hook_active: Stop does not ask" not_asked
 check "held: ...but the owner still hears of the hold" owner_has "Auto-compact is held"
@@ -1210,6 +1262,21 @@ check "compaction: the cycle is over: nothing more is asked" no_out
 # A limit let one through but it did not happen, and the notes were saved after all.
 times 21 "$(pre c26)"; notes_file c26 >/dev/null; run "$(pre c26)"; run "$(start c26 compact)"
 check "compaction: saved after a limit's pass: no stale line" owner_none
+# The same, where the next compaction is a typed one: no PreCompact runs for it.
+times 21 "$(pre c27)"; notes_file c27 >/dev/null; later 3600 "$(start c27 compact)"
+check "compaction: ...nor before a typed /compact" owner_none
+# Let through at the ceiling but not done, then held at a smaller size, then typed.
+transcript < <(usage 450000); run "$(pre c28)"; tpath=$small; run "$(pre c28)"; run "$(start c28 compact)"
+check "compaction: a later hold forgets an earlier limit's pass" owner_none
+# Saved after a hold, but stale again when the limit lets it through: that is said.
+run "$(pre c29)"; notes_file c29 >/dev/null; transcript < <(usage 450000); later 18000 "$(pre c29)"
+check "compaction: saved long before the ceiling: let through" passed
+later 18001 "$(start c29 compact)"
+check "compaction: ...and the owner is told the notes were stale" owner_has "after about 450k tokens"
+# Such a pass, not done, does not use up the count or hide the next stale notes.
+tpath=$small; times 20 "$(pre c31)"; notes_file c31 >/dev/null; transcript < <(usage 367000); later 18000 "$(pre c31)"
+check "compaction: the count survives a save: the 21st goes through" passed
+tpath=$small
 
 # The 300k hint: save without being asked; /compact only where auto-compact is off.
 transcript < <(usage 400000)

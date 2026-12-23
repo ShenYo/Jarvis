@@ -77,8 +77,8 @@ its notes:
 
 1. `PreCompact` blocks every automatic attempt while the notes are stale or
    missing. Claude Code tries again before its next request. The notes are fresh
-   when they were saved within the last 15 minutes, or since the first attempt
-   was held.
+   when they were saved within the last 15 minutes, or since the last attempt
+   was held with less than 30k tokens added to the context after it.
 2. At the next `PostToolBatch`, the agent is asked to save them, and again after
    every five further attempts held. At the end of a turn, `Stop` asks once. The
    words are harmless if a compaction has just happened.
@@ -89,6 +89,7 @@ It never holds a `/compact` you type, or a subagent's own compaction, and it let
 an automatic one through, whatever the notes say, when any of these holds:
 
 - 20 attempts were held since the last compaction;
+- the API refused the last request with `Prompt is too long`;
 - the context is at about 450k tokens or more (a 500k ceiling, less a margin,
   since the size read from the transcript is up to two requests late);
 - the size cannot be read, the repository does not ignore `docs/temp/`, or the
@@ -98,11 +99,10 @@ Claude Code shows nothing when a hook blocks a compaction, so the hook says it:
 one line, `Auto-compact is held until the session notes are saved.`, and one when
 a limit let a compaction through with stale notes.
 
-One case still costs turns. On a model with a 200k window the 450k ceiling is
+One case still costs a turn. On a model with a 200k window the 450k ceiling is
 never reached. If the context gets so full that the API itself refuses the
-request while attempts are still held, that turn fails with `Prompt is too long`,
-and so do the next ones until the count reaches 20. Type `/compact`, which is
-never held.
+request while attempts are still held, that turn fails with `Prompt is too long`.
+The next message compacts first, with the notes as they are.
 
 **Turning it on** is the owner's step, after
 [`apply-claude-guard.sh`](../scripts/apply-claude-guard.sh) has installed the

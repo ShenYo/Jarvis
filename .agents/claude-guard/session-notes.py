@@ -5,9 +5,9 @@ scripts/apply-claude-guard.sh installs this as ~/.claude/hooks/jarvis-session-no
 and registers it for these events:
 
   UserPromptSubmit   once the context passes HINT_TOKENS, say how large it is and how
-                     old the notes are, so the agent can save them and suggest /compact
-                     at the next boundary; and, with the usage-limit hint below,
-                     warn when the account's usage limit is close;
+                     old the notes are, so the agent can save them at the next boundary
+                     and, only if auto-compact is off, suggest /compact; and, with the
+                     usage-limit hint below, warn when the account's usage limit is close;
   PreCompact         (auto) hold an automatic compaction, exit 2, while the notes are
                      stale, up to the limits in before_compaction();
   PostToolBatch      the usage-limit hint, so it also reaches an agent in the middle of
@@ -56,6 +56,8 @@ HINT_TOKENS = 300_000
 # compaction through whatever the notes say, so a session never stays stuck. The size
 # read from the transcript is up to two requests late, hence 450k for a ceiling of 500k.
 FRESH_SECONDS = 15 * 60
+# Notes saved after a hold also count, until the context has grown this much since it.
+GROWTH_TOKENS = 30_000
 BLOCK_LIMIT = 20
 CEILING_TOKENS = 450_000
 # Attempts held before the agent is asked again after a tool batch: the first request
@@ -94,10 +96,11 @@ USAGE_LEVEL_STOP = 95
 RESET_SLACK = 3600
 
 
-def context_tokens(transcript):
+def context_tokens(transcript, refused=None):
     """The context size of the latest main-thread request, or None if unknown.
 
-    A compaction after that request replaces it with the compaction's own count.
+    A compaction after that request replaces it with the compaction's own count. When
+    the API refused that request as too long, the answer is refused, if one is given.
     """
     with open(transcript, "rb") as f:
         f.seek(0, os.SEEK_END)
@@ -112,6 +115,8 @@ def context_tokens(transcript):
             continue
         if entry.get("subtype") == "compact_boundary":
             return (entry.get("compactMetadata") or {}).get("postTokens")
+        if refused is not None and entry.get("apiError") == "prompt_too_long":
+            return refused
         usage = (entry.get("message") or {}).get("usage") if entry.get("type") == "assistant" else None
         if isinstance(usage, dict):
             tokens = sum(usage.get(k) or 0 for k in
@@ -531,12 +536,18 @@ def read_cycle(path):
     return state
 
 
-def fresh(notes, state, now):
-    """Whether the notes were saved lately, or since the first attempt was held."""
+def fresh(notes, state, now, tokens=None):
+    """Whether the notes were saved lately, or since the last attempt was held. Given
+    the context size, the second holds only while little has been added since that hold:
+    after an idle one, the next attempt can be hours of work away."""
     if not os.path.isfile(notes):
         return False
     saved = os.path.getmtime(notes)
-    return now - saved <= FRESH_SECONDS or ("first" in state and saved >= state["first"])
+    if now - saved <= FRESH_SECONDS:
+        return True
+    if "held_at" not in state or saved < state["held_at"]:
+        return False
+    return tokens is None or tokens - state["held_tokens"] < GROWTH_TOKENS
 
 
 def before_compaction(event, now):
@@ -549,20 +560,24 @@ def before_compaction(event, now):
     if not notes:
         return 0
     state = read_cycle(path)
-    passed = state.pop("through", None)
-    if fresh(notes, state, now):
-        if passed:
-            write_state(path, state)
-        return 0
-    tokens = context_tokens(event.get("transcript_path") or "")
-    if tokens is None:
+    tokens = context_tokens(event.get("transcript_path") or "", refused=math.inf)
+    if tokens is None or fresh(notes, state, now, tokens):
         return 0
     blocks = state.get("blocks", 0)
+    if type(blocks) is not int or blocks < 0:
+        return 0
+    if fresh(notes, state, now):
+        # Saved after the last hold, and stale again: ask anew, but keep the count.
+        state = {"blocks": blocks}
+    state.pop("through", None)
+    state.update(held_at=now, held_tokens=tokens)
     if blocks >= BLOCK_LIMIT or tokens >= CEILING_TOKENS:
-        why = f"{blocks} holds" if blocks >= BLOCK_LIMIT else f"about {tokens // 1000}k tokens"
+        why = (f"{blocks} holds" if blocks >= BLOCK_LIMIT
+               else "a request the API refused as too long" if tokens == math.inf
+               else f"about {tokens // 1000}k tokens")
         write_state(path, {**state, "through": why})
         return 0
-    state.update(first=state.get("first", now), blocks=blocks + 1)
+    state["blocks"] = blocks + 1
     return 2 if write_state(path, state) else 0
 
 
@@ -591,21 +606,24 @@ def held(event, name, now):
     return (text, owner, path, new) if text or owner else None
 
 
-def end_cycle(event):
+def end_cycle(event, now):
     """Forget what was held, a compaction being done. Returns the line for the owner
-    when a limit let it through with stale notes."""
+    when a limit let it through and the notes were not saved after that."""
     path = cycle_path(event)
     if not path:
         return None
     try:
-        why = read_cycle(path).get("through")
+        state = read_cycle(path)
     except (OSError, ValueError):
-        why = None
+        state = {}
     try:
         os.unlink(path)
     except FileNotFoundError:
         pass
-    return f"Auto-compact went ahead with stale session notes, after {why}." if why else None
+    why = state.get("through")
+    if not why or fresh(notes_path(event) or "", state, now):
+        return None
+    return f"Auto-compact went ahead with stale session notes, after {why}."
 
 
 def say(event_name, text=None, owner=None):
@@ -633,7 +651,7 @@ def main():
     if name == "PreCompact":
         return before_compaction(event, time.time())
     if name == "SessionStart" and event.get("source") == "compact":
-        owner = attempt(end_cycle, event)
+        owner = attempt(end_cycle, event, time.time())
         path = notes_path(event)
         text = None
         if path and os.path.isfile(path):
