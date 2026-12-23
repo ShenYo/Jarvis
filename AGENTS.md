@@ -52,6 +52,10 @@ hook and its rule in [`docs/git-guideline/`](docs/git-guideline/) (see the
 
 Do not reach for `--no-verify`; the Claude Code guard refuses that flag.
 
+Pull requests are tested on ubuntu only. Before a change to a hook, a guard or
+a shell script merges, run the macOS tests on its branch:
+`gh workflow run macos.yml -R ShenYo/Jarvis --ref <branch>`.
+
 ## Working rules
 
 The general rules for how to work -- understand first, nothing speculative,

@@ -87,7 +87,7 @@ runner 或別人的筆電上沒有這個 repository 的副本。因此專案所�
   advisory 作用，`doctor.sh` 與 `--check` 只能在事後偵測到竄改（[agy](./docs/guard.md#agy)）。
 - **Git hooks 與 CI。** 三道[本機 hook](./docs/git-hooks.md) 在這個 clone 裡執行。
   [`CI`](.github/workflows/ci.yml) workflow 在每個 pull request 上執行，它的三項檢查
-  （macOS 上的測試、Skills 檢查、secret 掃描）在 `main` 上是必要的。
+  （ubuntu 上的測試、Skills 檢查、secret 掃描）在 `main` 上是必要的。
 - **發佈版本。** Jarvis 從 v1.0.0（第一個 tag）開始有版本；每個 release 的說明在
   [`CHANGELOG.md`](./CHANGELOG.md)（見[發佈版本](./docs/releases.md)）。
 - **Agent 身分。** Claude Code 與 Codex 以各自設定在每台機器上的 machine account 在

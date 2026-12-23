@@ -73,8 +73,8 @@ jobs:
       - name: Both workflows run every suite
         run: |
           want=$(find tests -maxdepth 1 -name '*.sh' ! -name live-hooks.sh -exec basename {} .sh \; | sort)
-          ci=$(sed -n 's/^          - \([a-z-]*\)$/\1/p' .github/workflows/ci.yml | sort)
-          macos=$(sed -n 's|^        run: bash tests/\([a-z-]*\)\.sh$|\1|p' .github/workflows/macos.yml | sort)
+          ci=$(sed -n 's/^          - \([a-z0-9_-]*\)$/\1/p' .github/workflows/ci.yml | sort)
+          macos=$(sed -n 's|^        run: bash tests/\([a-z0-9_-]*\)\.sh$|\1|p' .github/workflows/macos.yml | sort)
           diff <(echo "$want") <(echo "$ci")
           diff <(echo "$want") <(echo "$macos")
 

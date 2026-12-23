@@ -103,7 +103,7 @@ In place:
   ([agy](./docs/guard.md#agy)).
 - **Git hooks and CI.** The three [local hooks](./docs/git-hooks.md) run in this
   clone. The [`CI`](.github/workflows/ci.yml) workflow runs on every pull
-  request, and its three checks (the tests on macOS, the Skills check,
+  request, and its three checks (the tests on ubuntu, the Skills check,
   and the secret scan) are required on `main`.
 - **Releases.** Jarvis is versioned from v1.0.0, the first tag; each release's
   notes are in [`CHANGELOG.md`](./CHANGELOG.md) (see [Releases](./docs/releases.md)).
