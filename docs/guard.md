@@ -610,6 +610,24 @@ Run this checklist on your real `HOME` after applying the guard to confirm live 
 
    Do **not** run `scripts/uninstall.sh --remove` just to undo the agy guard: `uninstall.sh` removes everything Jarvis installed (the Claude Code guard, the Skill bridge, and the agent identity) in addition to the agy guard.
 
+## Cases shared with Friday
+
+> **繁中摘要**：Jarvis 與 Friday 的 guard 共用一份案例檔；每個案例記錄兩邊各自的預期結果，有差異就要寫原因。
+
+[`tests/guard-corpus.jsonl`](../tests/guard-corpus.jsonl) is one list of commands that both this
+guard and [Friday](https://github.com/ShenYo/Friday)'s are tried on, with the expected answer of
+each. The two policies differ by design, and [Where the two guards differ](./guard-differences.md)
+lists every case where they do, with the reason. No case's command is ever run.
+
+```sh
+bash ~/.Jarvis/tests/guard-corpus.sh   # the Jarvis hook; CI runs this
+python3 ~/.Jarvis/tests/guard-corpus.py friday <Friday checkout> <tag>   # Friday's hooks at a tag
+python3 ~/.Jarvis/tests/guard-corpus.py table   # rewrite the table after a case changes
+```
+
+A change to either guard's answer on a case fails the run until the case says so. An escape found
+in one guard goes into the file, so it is tried on the other too.
+
 ## The agent-identity switch
 
 The switch belongs to the [agent identity](./agent-identity.md), which gives agents a GitHub account of their own. The guard side of it is below: the switch, what the guard refuses once an identity is applied, and how to turn the switch on.
