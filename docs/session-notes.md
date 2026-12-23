@@ -17,7 +17,9 @@ events, tells the agent when to update it and when to read it back. At startup
 or resume, the same hook lists the repository's task handoffs.
 
 The notes are one of several places an agent writes things down;
-[Where a note goes](#where-a-note-goes) says which one to use.
+[Where a note goes](#where-a-note-goes) says which one to use, and
+[Memory](./memory.md) gives the overview, what is still open, and the review
+planned for 2027-01-11.
 
 ## Why compact at a boundary
 
