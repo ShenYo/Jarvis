@@ -85,14 +85,15 @@ taste as its own rules. The file is built from two others:
    [set](./setup-new-machine.md)) and CI refuse it when it does not match the
    two sources; `bash scripts/build-instructions.sh --check` says the same at
    any time.
-3. Check the link in each CLI you use. Each command prints a path that ends in
-   `.agents/AGENTS.md`; if one does not, run
+3. Check the link in each CLI you use: Claude Code, Codex and agy, in this
+   order. Each command prints a path that ends in `.agents/AGENTS.md`; if one
+   does not, run
    `bash ~/.Jarvis/sync-personal-skills.sh`:
 
    ```sh
-   readlink ~/.claude/CLAUDE.md          # Claude Code
-   readlink ~/.codex/AGENTS.md           # Codex
-   readlink ~/.gemini/config/AGENTS.md   # agy
+   readlink ~/.claude/CLAUDE.md
+   readlink ~/.codex/AGENTS.md
+   readlink ~/.gemini/config/AGENTS.md
    ```
 
 4. Start a **new** session in each CLI, since a running one may still hold the
@@ -137,19 +138,26 @@ an empty one fails the build. What then holds:
 Your changes to `instructions.personal.md` and upstream's to
 `instructions.generic.md` do not overlap, so the generic file merges by itself.
 The other two can conflict. Keep your own personal file, and build the output
-again instead of resolving it by hand:
+again instead of resolving it by hand. Once, name the upstream:
+
+```sh
+git -C ~/.Jarvis remote add upstream https://github.com/ShenYo/Jarvis
+```
+
+Then, for each update:
 
 ```sh
 cd ~/.Jarvis
-git remote add upstream https://github.com/ShenYo/Jarvis   # once
 git fetch upstream
 git merge --no-ff --no-commit upstream/main
 git show HEAD:.agents/instructions.personal.md > .agents/instructions.personal.md
 bash scripts/build-instructions.sh
 git add .agents
-git status    # resolve anything else still listed as unmerged
-git commit
+git status
 ```
+
+Resolve anything else that `git status` still lists as unmerged, then run
+`git commit`.
 
 Run all of it even when the merge reports no conflict: Git may join the two
 outputs or the two personal files into something you never wrote, and a merge
