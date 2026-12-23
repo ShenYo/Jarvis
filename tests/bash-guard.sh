@@ -134,6 +134,11 @@ cat >"$root/sandbox/q.json" <<'EOF'
 {"query": "mutation { mergePullRequest(input: {pullRequestId: \"x\"}) { clientMutationId } }"}
 EOF
 
+# A repository on main inside one on a feature branch: a cd too many changes the branch.
+git_init "$root/outer"; git -C "$root/outer" switch -q -c feat/o
+git_init "$root/outer/m"; git -C "$root/outer/m" remote add origin "$shared"
+mkdir "$root/outer/m/w"
+
 fails=0
 total=0
 probe() { # expected, command, [cwd]
@@ -2542,7 +2547,9 @@ probe allow $'echo $[ "$n" + 1 ]'
 probe allow $'echo "pid $$ (main)"; cat <<EOF\nrm -rf ~/x is refused\nEOF'
 probe allow $'echo $((1<<n))\necho ok'
 probe allow $'(( x = 1<<n ))\necho ok'
-probe allow $'echo $[1<<n]\necho ok'
+probe allow $'echo ok\necho $[1<<n]'
+# a shell without $[...] reads a heredoc here, so a line after it is refused (#202)
+probe deny $'echo $[1<<n]\necho ok'
 probe allow 'for ((i=0; i<3; i++)); do echo "$i"; done'
 probe allow $'(( $# > 1 )) && echo many  # it\'s fine'
 probe allow $'cat <<EOF\nrm -rf is refused\nEOF'
@@ -2634,6 +2641,194 @@ probe allow '[ ! a ]; echo x rm -rf ~/y'
 # each such word is another command to judge, up to a limit
 probe allow 'echo ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! !'
 reason_is "too many reserved words as arguments says to split" '*split the command up*' 'echo ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! ! !'
+
+# #202, part 1: a heredoc can hide a command. Its word is not plain, the substitution that opens
+# it closes before the body, its terminator is split, or its unquoted body runs substitutions.
+for hook_args in "" "--codex"; do
+  probe deny '<<n: git push --force origin x'
+  probe deny $'cat <<\\EOF\n\'\nEOF\ngit push --force origin x\n\''
+  probe deny $'echo $(cat <<EOF)\ngit push --force origin x\nEOF'
+  probe deny $'cat <<EOF\n$(git push --force origin x)\nEOF'
+  probe allow $'cat <<\'EOF\'\n$(git push --force origin x)\nEOF'
+  # one of each rule the review of part 1 added
+  probe deny $'cat <<EOF\n$(cat <<X\n1) a\nX\ngit push --force origin x\n)\nEOF'
+  probe deny $'cat <<EOF\n`echo \\"; git push --force origin x; echo \\"`\nEOF'
+  probe deny '((env <<n: git push --force origin x))'
+  probe deny $'echo \\<<<\\EOF\n\'\nEOF\ngit push --force origin x\n: \''
+  probe deny 'python3 -c '\''import os; os.system("<< n: git push --force origin x")'\'''
+done
+hook_args=""
+# a word that is not plain
+probe deny 'cat <<-n: git push --force origin x'
+probe deny 'x=1 << n: git push --force origin x'
+probe deny '<<1 git push --force origin x'
+probe deny $'cat <<\'E F\'\n\'\nE F\ngit push --force origin x\n\''
+probe deny $'cat <<E"O"F\n\'\nEOF\ngit push --force origin x\n\''
+probe deny $'cat <<$x\n\'\n$x\ngit push --force origin x\n\''
+probe deny "bash -c '<<n: git push --force origin x'"
+probe deny 'echo $(<<n: git push --force origin x)'
+probe deny 'read a <<<$x <<n: git push --force origin x'
+# a substitution that closes before the body, or whose end bash finds inside it
+probe deny $'echo "$(cat <<EOF)"\ngit push --force origin x\nEOF'
+probe deny $'x=$(cat <<\'EOF\') && echo\ngit push --force origin x\nEOF'
+probe deny $'echo `cat <<EOF\nx\nEOF\n`'
+probe deny $'echo $(cat <<EOF\nx\nEOF)\ngit push --force origin x'
+probe deny $'echo $(cat <<EOF\nx\nEOF )\ngit push --force origin x\nEOF\n)'
+probe deny $'echo $(cat <<\'EOF\'\nx\n EOF )\ngit push --force origin x\nEOF\n)'
+probe deny $'(:); echo $(cat <<\'EOF\'\n\'\nEOF )\ngit push --force origin x\n\'\nEOF\n)'
+probe allow $'echo "$(cat <<\'EOF\'\nEOFs mark the end\nEOF\n)"'
+# a terminator split by a backslash-newline
+probe deny $'cat <<EOF\nx\nE\\\nOF\ngit push --force origin x'
+probe deny $'cat <<-EOF\nx\n\tE\\\nOF\ngit push --force origin x'
+probe deny $'cat <<EOF\nE\\\nO\\\nF\ngit push --force origin x'
+probe allow $'cat <<EOF\nE\\\n\tOF\nEOF'
+probe allow $'cat <<\'EOF\'\nE\\\nOF\ngit push --force origin x\nEOF'
+# what an unquoted body runs
+probe deny $'cat <<EOF\n`git push --force origin x`\nEOF'
+probe deny $'cat <<EOF\n\'$(git push --force origin x)\'\nEOF'
+probe deny $'cat <<EOF\nsay "it\'s $(git push --force origin x)\nEOF'
+probe deny $'cat <<EOF\n$\'$(git push --force origin x)\'\nEOF'
+probe deny $'cat <<EOF\n${x:-$(git push --force origin x)}\nEOF'
+probe deny $'cat <<EOF\n$(( 1 + $(git push --force origin x; echo 1) ))\nEOF'
+probe deny $'cat <<-EOF\n\t$(git push --force origin x)\n\tEOF'
+probe deny $'cat <<A <<B\n$(git push --force origin x)\nA\ny\nB'
+probe deny $'cat <<EOF\n$\\\n(git push --force origin x)\nEOF'
+probe deny $'cat <<EOF > f\nrun `rm -rf ~/x` first\nEOF'
+# everyday forms
+probe allow $'cat <<EOF\nToday is $(date +%F), in $(pwd)\nEOF'
+probe allow $'cat <<"EOF"\n$(rm -rf ~/x)\nEOF'
+probe allow $'cat <<EOF\n\\$(rm -rf ~/x) \\`rm -rf ~/x\\`\nEOF'
+probe allow $'git commit -F - <<\'EOF\'\nfix: `git push --force` is (now) refused\n\n- never `rm -rf x`\nEOF'
+probe allow $'git commit -m "$(cat <<\'EOF\'\nfix: it (again)\n\n1) `x`\nEOF\n)"'
+probe allow $'cat <<EOF\nEOF) is how it ends\nEOF'
+probe allow $'echo "$(grep \'<<EOF\' f)"'
+probe allow "echo '<<n:'"
+probe allow 'echo "a <<n: b"'
+probe allow '(( x <<= 2 ))'
+probe allow 'read a <<<$x'
+probe allow 'cat <<< "$x"'
+probe allow $'cat <<-EOF\n\thi\n\tEOF'
+probe allow $'cat <<A <<B\nx\nA\ny\nB'
+# a string in a script is read as shell though it may be code, where << is a shift
+probe allow 'python3 -c '\''import subprocess; s = "find = 1 << 20"'\'''
+probe deny 'python3 -c '\''import os; os.system("<<n: git push --force origin x")'\'''
+reason_is "an odd heredoc word says to write a plain one" '*write a plain word*' '<<n: ls'
+reason_is "a one-line substitution heredoc says where to put the )" '*on a line after the terminator*' $'echo $(cat <<EOF)\nx\nEOF'
+reason_is "a split terminator says to quote the word" '*quote the word*' $'cat <<EOF\nE\\\nOF'
+
+# #202, part 1, review: each rule stepped aside for a reading that a shell does not share.
+# A heredoc inside a substitution of an unquoted body: its ) ended the substitution early.
+probe deny $'cat <<EOF\n$(cat <<X\n1) a\nX\ngit push --force origin x\n)\nEOF'
+probe deny $'cat <<EOF\n$(cat <<\'X\'\n1) a\nX\ngit push --force origin x\n)\nEOF'
+probe deny $'cat <<-EOF\n\t$(cat <<-X\n\t1) a\n\tX\n\tgit push --force origin x\n\t)\n\tEOF'
+probe deny $'cat <<EOF\n${x:-$(cat <<X\n1) a\nX\ngit push --force origin x\n)}\nEOF'
+probe deny $'cat <<EOF\n$(echo $(cat <<X\n1) a\nX\ngit push --force origin x\n))\nEOF'
+probe deny $'eval \'cat <<EOF\n$(cat <<X\n1) a\nX\ngit push --force origin x\n)\nEOF\''
+probe deny $'sh -c \'cat <<EOF\n$(cat <<X\n1) a\nX\ngit push --force origin x\n)\nEOF\''
+probe deny $'echo "$(cat <<EOF\n$(cat <<X\n1) a\nX\ngit push --force origin x\n)\nEOF\n)"'
+probe deny $'cat <<EOF\n$(cat <\\\n<X\n1) a\nX\ngit push --force origin x\n)\nEOF'
+probe deny $'cat <<EOF\n$(cat \\<<<X\n1) a\nX\ngit push --force origin x\n)\nEOF'
+probe allow $'cat <<EOF\n$((1 << 4)) $(echo $((1<<n)))\nEOF'
+probe allow $'cat <<EOF\n$(jq . <<<"$x")\nEOF'
+probe allow $'cat <<\'EOF\'\n$(cat <<X\n1) a\nX\n)\nEOF'
+# \" in the backticks of a body, where the shells keep the backslash
+probe deny $'cat <<EOF\n`echo \\"; git push --force origin x; echo \\"`\nEOF'
+probe deny $'cat <<-EOF\n\t`echo \\"; git push --force origin x; echo \\"`\n\tEOF'
+probe deny $'cat <<EOF\n${x:-"`echo \\"; git push --force origin x; echo \\"`"}\nEOF'
+probe deny $'cat <<EOF\n$(echo \'`\') `echo \\"; git push --force origin x; echo \\"`\nEOF'
+probe deny $'eval \'cat <<EOF\n`echo \\"; git push --force origin x; echo \\"`\nEOF\''
+probe allow $'cat <<EOF\nuse \\`x\\` and say \\"hi\\"\nEOF'
+probe allow $'cat <<EOF\nsay \\"hi\\" on $(date)\nEOF'
+# a << in ((...)) whose right operand does not end the arithmetic: a shell that has no ((
+# runs the words around it
+probe deny '((<<n: git push --force origin x); :)'
+probe deny '((<<n: git push --force origin x) )'
+probe deny "eval '((<<n: git push --force origin x); :)'"
+probe deny "sh -c '((<<n: git push --force origin x) )'"
+probe deny 'echo $( ((<<n: git push --force origin x); :) )'
+probe deny '((<<n git push --force origin x))'
+probe deny '((if <<n git push --force origin x; then :; fi))'
+probe deny $'((a\n<<n git push --force origin x))'
+probe deny '((a&<<n git push --force origin x))'
+probe deny $'(( x <<= 2 ))\n\'\n=\ngit push --force origin x\n\''
+probe deny '((env <<n: git push --force origin x))'
+probe deny '((command <<1 git push --force origin x))'
+probe deny '((env <<1] git push --force origin x))'
+probe deny '((env <<= git push --force origin x))'
+probe deny '((time <<n: git push --force origin x); :)'
+probe deny '((x <<n: git push --force origin x); :)'
+probe allow '(( y = (a+1) << 2 ))'
+probe allow '(( x = 1 << (n - 1) ))'
+probe allow '((mask = (1<<bits) - 1))'
+probe allow '((x<<=1)); echo ok'
+probe allow '(( flags |= 1<<3 ))'
+probe allow 'echo $[1<<2]'
+# a << split by a continued line
+probe deny $'<\\\n<n: git push --force origin x'
+probe deny $'<\\\n\\\n<n: git push --force origin x'
+probe deny $'eval \'<\\\n<n: git push --force origin x\''
+probe deny $'echo $(<\\\n<n: git push --force origin x)'
+# a <<< is read where it stands, not by the character before it
+probe deny $'echo \\<<<\\EOF\n\'\nEOF\ngit push --force origin x\n: \''
+probe deny $'cat \\<<<EOF\n\'\nEOF\ngit push --force origin x\n: \''
+probe deny $'cat \\<<<\'EOF\'\n\'\nEOF\ngit push --force origin x\n: \''
+probe deny $'eval \'echo \\<<<\\EOF\n"\nEOF\ngit push --force origin x\n: "\''
+probe allow 'cat<<<x'
+# $[...], which dash does not have
+probe deny $'cat $[ <<E"O"F ]\n\'\nEOF\ngit push --force origin x\n: \''
+probe deny $'cat $[ x <<E"O"F ]\n\'\nEOF\ngit push --force origin x\n: \''
+probe deny $'cat $[ x <<1 ]\n\'\n1\ngit push --force origin x\n: \''
+probe deny $'cat $[ x <<\\EOF ]\n\'\nEOF\ngit push --force origin x\n: \''
+# a string of a script that runs a shell: a << there is read as a shift and also taken out
+probe deny 'python3 -c '\''import os; os.system("<< n: git push --force origin x")'\'''
+probe deny 'python3 -c '\''import os; os.system("<<1 git push --force origin x")'\'''
+probe deny $'python3 -c \'import os; os.system("<<\t1 git push --force origin x")\''
+probe deny 'python3 -c '\''import os; os.system("<<= git push --force origin x")'\'''
+probe deny $'python3 - <<\'PY\'\nimport os\nos.system("<< n: git push --force origin x")\nPY'
+probe deny $'python3 - <<\'PY\'\nimport os\nos.system("""cat << \\EOF\n\'\nEOF\ngit push --force origin x\n\'""")\nPY'
+probe deny $'python3 - <<\'PY\'\nimport os\nos.system("""cat <<1\n\'\n1\ngit push --force origin x\n\'""")\nPY'
+probe deny 'node -e '\''require("child_process").execSync("<< n: git push --force origin x")'\'''
+probe allow $'python3 -c \'import subprocess; s = "find = 1 <<\t20"\''
+probe allow 'python3 -c '\''import subprocess; s = "find x <<= 2"'\'''
+probe allow 'python3 -c '\''import subprocess; s = "find = 1<<20"'\'''
+probe allow $'python3 - <<\'PY\'\nimport subprocess\ns = \'find = 1 << 20\'\nif \'rm\' in s:\n    s = s << 2\nPY'
+# code in a string of code keeps the outer string read as code
+probe allow $'python3 - <<\'PY\'\nos.system("python3 -c os.system\\(\\\'find\\\'\\); eval find 1 \\<\\< 20")\nPY'
+# a line that the shell joins to the one before it is no terminator
+probe deny $'cat <<EOF\nx\\\nEOF\n: \'\nEOF\ngit push --force origin x\n: \''
+probe deny $'cat <<-EOF\n\tx\\\n\tEOF\n\t: \'\n\tEOF\ngit push --force origin x\n: \''
+probe deny $'cat <<EOF\nx\\\\\\\nEOF\n: \'\nEOF\ngit push --force origin x\n: \''
+probe allow $'cat <<EOF\na \\\\\nEOF'
+probe allow $'cat <<\'EOF\'\nx\\\nEOF'
+# the word after a tab, where bash also ends the body
+probe deny $'echo $(cat <<\'EOF\'\nx\n\tEOF )\ngit push --force origin x\nEOF\n)'
+# round 2: a << is a shift only on the last line. Lines after it are the body of a heredoc for
+# a shell that reads one there; it runs their substitutions, and joins them into the terminator.
+probe deny $'((cat <<1); :)\n: \'$(git push --force origin x)\''
+probe deny $'((cat <<1); :)\n# $(git push --force origin x)'
+probe deny $'((cat <<10); :)\n\'\n1\\\n0\ngit push --force origin x\n: \''
+probe deny $'((cat <<-1); :)\n\'\n\t1\ngit push --force origin x\n: \''
+probe deny $'((cat <<(1)); :)\n: \'$(git push --force origin x)\''
+probe deny $'cat $[ x <<1 ]\n: \'$(git push --force origin x)\''
+probe deny $'(( x = 1 <<3 ))\n: \'$(git push --force origin x)\''
+probe deny $'echo $( ((cat <<1); :) )\n: \'$(git push --force origin x)\''
+probe deny $'echo `((cat <<1); :)`\n: \'$(git push --force origin x)\''
+probe deny $'cat <<\'EOF\'; ((cat <<1); :)\nx\nEOF\n: \'$(git push --force origin x)\''
+probe deny $'((cat <<1); :); cat <<\'EOF\'\n: \'$(git push --force origin x)\'\nEOF'
+probe deny $'python3 - <<\'PY\'\nimport os\nos.system("""cat <<1\n: \'$(git push --force origin x)\'""")\nPY'
+probe deny $'python3 - <<\'PY\'\nimport os\nos.system("""cat <<10\n\'\n1\\\n0\ngit push --force origin x\n: \'""")\nPY'
+probe allow $'cd x\n(( x = 1<<3 ))\n'
+probe allow 'for ((i=1; i<=1<<4; i<<=1)); do echo $i; done'
+probe allow '(( x <<= ${n} ))'
+probe allow $'x=$((x << 2))\necho $((1<<n-1)) $(( ((1<<2)+1) * $(echo 1) ))'
+reason_is "a shift with lines after it says to use \$((...))" '*use $((...))*' $'(( x <<= 2 ))\nls'
+# the second reading of a code string must not leave its cd behind
+probe ask $'python3 - <<\'PY\'\nimport os\nos.system("cd ..; find . -name 1 << 2")\nos.system("git push origin HEAD")\nPY' "$root/outer/m/w"
+# a plain subscript in the arithmetic of a body
+probe allow $'cat <<EOF\n$((a[0]+1))\nEOF'
+probe deny $'cat <<EOF\n$((a[$(git push --force origin x)]+1))\nEOF'
+reason_is "a heredoc in a body substitution says to quote the word" '*quote the word*' $'cat <<EOF\n$(cat <<X\nX\n)\nEOF'
+reason_is "an escaped quote in body backticks says to use \$(...)" '*use $(...)*' $'cat <<EOF\n`echo \\"a\\"`\nEOF'
 
 # #208: shlex drops quotes, so a quoted or escaped > or < was read as a redirection, which took
 # the ; or && after it as its target, and the command after that was never judged.
