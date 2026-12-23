@@ -54,8 +54,15 @@ Do not reach for `--no-verify`; the Claude Code guard refuses that flag.
 
 Every pull request is tested on ubuntu. One that changes a hook, a guard or a
 script also starts `tests (macos-latest)`, which GitHub does not require: wait
-for it before arming auto-merge. If it failed or got no runner, tell the owner,
-who decides whether to merge without it. A change to `tests/` alone does not
+for it before arming auto-merge. If it ran and failed, tell the owner, who
+decides whether to merge without it. If no runner took it, after the one re-run
+`review-loop.md` allows, or it is still queued an hour after that run was queued
+(look at the hour yourself: the wait loop runs on), stop waiting: cancel a
+queued run with `gh run cancel <run-id> -R ShenYo/Jarvis`, and judge whether the
+job is needed. It is optional when every suite the change can affect passed on a
+Mac at the same head; run the missing ones there, then finish the pull request
+and give the job and the reason under "Not verified" in the closing comment.
+Where they cannot be run, tell the owner. A change to `tests/` alone does not
 start it; for that, or another change macOS may treat differently, run
 `gh workflow run macos.yml -R ShenYo/Jarvis --ref <branch>`.
 
