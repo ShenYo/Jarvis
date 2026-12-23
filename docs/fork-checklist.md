@@ -72,6 +72,9 @@ taste as its own rules. The file is built from two others:
 
 1. Write your own rules into `.agents/instructions.personal.md`, over the
    owner's.
+   Start with the default language. "Reply in the user's language" answers in
+   whatever language you write, and says "reply in English, the default" for
+   when you have written nothing yet: name your own language there.
 2. Build, then commit the two files that changed:
 
    ```sh
