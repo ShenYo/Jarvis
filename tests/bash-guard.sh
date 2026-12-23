@@ -2794,6 +2794,26 @@ probe allow 'python3 -c '\''import subprocess; s = "find = 1<<20"'\'''
 probe allow $'python3 - <<\'PY\'\nimport subprocess\ns = \'find = 1 << 20\'\nif \'rm\' in s:\n    s = s << 2\nPY'
 # code in a string of code keeps the outer string read as code
 probe allow $'python3 - <<\'PY\'\nos.system("python3 -c os.system\\(\\\'find\\\'\\); eval find 1 \\<\\< 20")\nPY'
+# the line that opens the heredoc goes on after a backslash: the next line is a command, not the body
+for hook_args in "" "--codex"; do
+  probe deny $'cat <<\'EOF\' > f && \\\nrm -rf ~/x\nhello\nEOF\ntrue'
+  probe deny $'cat <<EOF > f && \\\nrm -rf ~/x\nhello\nEOF\ntrue'
+  probe deny $'cat <<-EOF; \\\nrm -rf ~/x\n\thello\n\tEOF\ntrue'
+  probe deny $'cat <<EOF | \\\nsh\nhello\nEOF\ntrue'
+  probe deny $'cat <<A <<B; \\\nrm -rf ~/x\na\nA\nb\nB\ntrue'
+  probe deny $'cat <<EOF; echo \\\\\\\nrm -rf ~/x\nhello\nEOF\ntrue'
+done
+hook_args=""
+probe deny $'echo "$(cat <<EOF; \\\nrm -rf ~/x\nhello\nEOF\ntrue\n)"'
+probe deny $'bash -c \'cat <<EOF; \\\nrm -rf ~/x\nhello\nEOF\ntrue\''
+reason_is "a continued opening line says where to put the command" '*on the line with the <<*' $'cat <<EOF > f && \\\necho ok\nhello\nEOF'
+# a quoted <<word counts too, and the message says so; on the last line nothing follows
+reason_is "the message names a quoted <<word" '*in quotes or a comment counts too*' $'grep -rn "<<EOF" docs \\\n  tests'
+probe allow $'echo ok; cat <<EOF \\'
+# an even number of backslashes joins nothing, nor does one in the body
+probe allow $'cat <<EOF; echo \\\\\nrm -rf is refused\nEOF'
+probe allow $'cat <<\'EOF\'\nrm -rf is \\\nrefused\nEOF'
+probe allow $'cat <<EOF > f &&\nrm -rf is refused\nEOF\necho ok'
 # a line that the shell joins to the one before it is no terminator
 probe deny $'cat <<EOF\nx\\\nEOF\n: \'\nEOF\ngit push --force origin x\n: \''
 probe deny $'cat <<-EOF\n\tx\\\n\tEOF\n\t: \'\n\tEOF\ngit push --force origin x\n: \''

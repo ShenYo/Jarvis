@@ -58,10 +58,17 @@ Paste this into every brief:
   file dumps.
 - When an authorized task needs an artifact over about 30 lines, put it in its
   proper file and return the path; report length never authorizes a write.
+- A Claude Code subagent returns the report itself in its final message, at
+  any length, never in a file.
 - Never commit, push or change GitHub: the Commander does, after checking
   the report.
 - End with exactly one of: `DONE`; `BLOCKED:` followed by the exact blocker;
   or `UNVERIFIED:` followed by what could not be checked and why.
+
+Claude Code refuses its subagents a report file ("Subagents should return
+findings as text, not write report files"); any other artifact still goes in
+its file. Never name a report path in such a brief; when the report must
+outlast the session, the Commander saves it.
 
 ## Workspace ownership
 
@@ -105,6 +112,13 @@ ask, the user runs them all.
   to the Commander the same way.
 - The Commander cannot solve it either: ask the user whether to use the
   [`escalation` tier](./model-routing.md#1-tiers); never dispatch it unasked.
+- An assignee runs out of quota mid-task: the Commander writes the
+  [handoff](../session-notes.md#notes-and-handoffs) itself, from the brief and
+  the worktree's status, diff and new files (`git diff` leaves out untracked
+  ones), since the assignee cannot answer. Once that assignee has stopped, the
+  next one continues in the same worktree and checks what is there first: name
+  its path in the brief, and in Claude Code dispatch without
+  `isolation: "worktree"`, which would make a new one.
 - Once a hard case yields an exact pattern, hand the repetition back to a
   Worker, on the tier its task gets.
 
