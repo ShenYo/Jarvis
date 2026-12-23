@@ -17,7 +17,7 @@ sets it again. When a hook refuses, it points at the rule it enforces, in
 | --- | --- |
 | [`pre-commit`](../.githooks/pre-commit) | A staged diff whose added lines look like a credential, key, token, password or connection string. It names the rule and the file, never the matched value. |
 | [`commit-msg`](../.githooks/commit-msg) | A subject that is not Conventional Commits, and a larger change with no body saying why it exists. |
-| [`pre-push`](../.githooks/pre-push) | Deleting a remote ref, rewriting history (a force-push), and pushing directly to the default branch. It decides from the refs being pushed, not from the command text. |
+| [`pre-push`](../.githooks/pre-push) | Deleting a remote ref, unless a person confirms it ([below](#deleting-a-remote-branch-or-tag)); rewriting history (a force-push); and pushing directly to the default branch. It decides from the refs being pushed, not from the command text. |
 
 ## Owned here
 
@@ -49,9 +49,25 @@ ref. And it protects this clone even against a remote that has no rules —
 a fork, a mirror, or a ruleset someone later relaxes. The server rule is the
 one that cannot be skipped; the hook is the one that explains itself.
 
-Either way the hook protects this clone only, which is why the three operations
-it refuses are also written down as permanently agent-prohibited rather than
-relying on the hook to be present.
+Either way the hook protects this clone only, which is why the operations it
+refuses are also written down in the safety boundary rather than relying on the
+hook to be present.
+
+## Deleting a remote branch or tag
+
+Run the push in your own terminal. `pre-push` shows the ref and its commit, and
+deletes it once you type its name; anything else cancels:
+
+```sh
+git push origin --delete <branch>
+```
+
+It refuses without asking when a variable that an agent CLI sets, such as
+`CLAUDECODE` or `JARVIS_AGENT_IDENTITY`, is present, or when there is no
+terminal. So `!` inside a Claude Code session does not work. The default branch
+is refused for everyone. An agent that hid those variables and faked a terminal
+would pass: the hook stops mistakes, while the guard on agent commands and the
+[safety boundary](./git-guideline/safety-boundary.md) say what an agent may do.
 
 ## If a hook refuses something it should not
 

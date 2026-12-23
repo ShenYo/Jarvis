@@ -36,7 +36,7 @@ undoes or that skip a check, which the person runs.
 | --- | --- |
 | Force push, `reset --hard`, rewriting pushed history | **Never the agent's**, even when asked |
 | Discarding uncommitted work: `git clean`, `stash drop`/`clear`, `worktree remove --force`, `git rm -f`/`--force`, `restore`/`checkout --` | **Never the agent's**, even when asked |
-| Deleting a remote branch or tag, a ref through `update-ref -d`, or a GitHub Release | **Never the agent's**, even when asked. `pre-push` refuses remote deletion. |
+| Deleting a remote branch or tag, a ref through `update-ref -d`, or a GitHub Release | **Never the agent's**, even when asked. `pre-push` refuses it from an agent, and asks a person to type the name in [their own terminal](../git-hooks.md#deleting-a-remote-branch-or-tag); `!` in an agent session is refused too. |
 | Deleting files: `rm -r` anywhere else, of a target that is not a literal absolute path, through `xargs` or another wrapper, or beside another command on the line; under `sudo` or `doas`, which is the owner's to run; `find -delete` | **Never the agent's**, even when asked |
 | Rewriting a remote URL through `git config`; GitHub API `DELETE`; deleting a repository | **Never the agent's**, even when asked |
 
