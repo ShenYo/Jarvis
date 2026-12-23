@@ -13,22 +13,47 @@ on:
 permissions:
   contents: read
 
-# A new push to a pull request cancels the run it replaces, so that run stops
-# holding a runner (an account may run only 5 macOS jobs at once). A run on
+# The suites run on ubuntu here, and on macOS in macos.yml.
+#
+# A new push to a pull request cancels the run it replaces. A run on
 # main is grouped by its commit, so every merged commit keeps its own result.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
 jobs:
-  tests:
+  # One job per suite, so a pull request waits only for the slowest one.
+  suite:
     strategy:
       fail-fast: false
       matrix:
-        # macOS only while Linux support is paused (#168). The one-entry matrix
-        # keeps the required check's name, tests (macos-latest).
-        os: [macos-latest]
-    runs-on: ${{ matrix.os }}
+        suite:
+          - claude-guard
+          - session-notes
+          - shell-syntax
+          - review-round
+          - bash-guard
+          - codex-guard
+          - agy-guard
+          - guard-corpus
+          - statusline
+          - agent-identity
+          - githooks
+          - skill-lock
+          - check-model-routing
+          - dispatch-usage
+          - sync-personal-skills
+          - maintained-skills
+          - doctor
+          - uninstall
+          - bootstrap
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash "tests/${{ matrix.suite }}.sh"
+
+  checks:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - name: Every Git hook is executable in git
@@ -40,48 +65,33 @@ jobs:
           exit "$fail"
       - name: Every suite sets its traps before it makes its sandbox
         run: bash scripts/check-suite-traps.sh
-      - name: The guard's apply script keeps the person's rules
-        run: bash tests/claude-guard.sh
-      - name: Session-notes hook
-        run: bash tests/session-notes.sh
-      - name: Shell-syntax hook
-        run: bash tests/shell-syntax.sh
-      - name: Review-round hook
-        run: bash tests/review-round.sh
-      - name: The guard hook refuses every probed spelling and passes ordinary work
-        run: bash tests/bash-guard.sh
-      - name: The Codex guard installs beside other hooks and refuses at the checkpoints
-        run: bash tests/codex-guard.sh
-      - name: The agy guard installs beside other hooks and refuses at the checkpoints
-        run: bash tests/agy-guard.sh
-      - name: Statusline scripts and installer
-        run: bash tests/statusline.sh
-      - name: The agent identity script checks a machine and writes only when it passes
-        run: bash tests/agent-identity.sh
-      - name: The Git hooks refuse what they should
-        run: bash tests/githooks.sh
-      - name: The Skill lock check refuses a locked maintained Skill and an unlocked unknown one
-        run: bash tests/skill-lock.sh
-      - name: The model-routing check reports each row against fake CLIs and never probes Claude without --live
-        run: bash tests/check-model-routing.sh
-      - name: The dispatch usage report totals each run's tokens by billing class, each request once
-        run: bash tests/dispatch-usage.sh
-      - name: The Skill bridge links, reports a wrong-target entry, and leaves it alone
-        run: bash tests/sync-personal-skills.sh
-      - name: Each Skill written here has valid front matter, is in the maintained list, and is bridged
-        run: bash tests/maintained-skills.sh
-      - name: The doctor aggregates the checks, reports each fault, and writes nothing
-        run: bash tests/doctor.sh
-      - name: The uninstaller removes only what the records say, is a dry run by default, and leaves the person's rules and links
-        run: bash tests/uninstall.sh
-      - name: The bootstrap runs the scriptable setup steps, stops at each person-only one, and --check writes nothing
-        run: bash tests/bootstrap.sh
       - name: The two READMEs agree
         run: python3 scripts/check-readme-parity.py README.md README.zh-TW.md scripts/readme-stale-terms.txt
       - name: The two setup guides agree
         run: python3 scripts/check-readme-parity.py docs/setup-new-machine.md docs/setup-new-machine.zh-TW.md scripts/readme-stale-terms.txt
       - name: The two keeping-current guides agree
         run: python3 scripts/check-readme-parity.py docs/keep-machine-current.md docs/keep-machine-current.zh-TW.md scripts/readme-stale-terms.txt
+      - name: Both workflows run every suite
+        run: |
+          want=$(find tests -maxdepth 1 -name '*.sh' ! -name live-hooks.sh -exec basename {} .sh \; | sort)
+          ci=$(sed -n 's/^          - \([a-z0-9_-]*\)$/\1/p' .github/workflows/ci.yml | sort)
+          macos=$(sed -n 's|^        run: bash tests/\([a-z0-9_-]*\)\.sh$|\1|p' .github/workflows/macos.yml | sort)
+          diff <(echo "$want") <(echo "$ci")
+          diff <(echo "$want") <(echo "$macos")
+
+  # The required check. It always runs: a skipped job would count as passed.
+  tests:
+    if: always()
+    needs: [suite, checks]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every suite and check passed
+        env:
+          SUITE: ${{ needs.suite.result }}
+          CHECKS: ${{ needs.checks.result }}
+        run: |
+          echo "suite=$SUITE checks=$CHECKS"
+          [ "$SUITE" = success ] && [ "$CHECKS" = success ]
 
   skills:
     runs-on: ubuntu-latest

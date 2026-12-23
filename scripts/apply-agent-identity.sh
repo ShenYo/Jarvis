@@ -101,9 +101,13 @@
 # stays on the owner's identity.
 #
 # Usage: apply-agent-identity.sh [--codex | --agy] [--check | --setup | --unapply]
+#        apply-agent-identity.sh [--codex | --agy] --check --offline
 #        apply-agent-identity.sh --require | --unrequire
 #   (none)     run every check; when all pass, write the identity into settings
 #   --check    run every check and write nothing
+#   --offline  with --check: only what the files on this machine say (the config, the
+#              settings or record, the switch, Codex's trust); SSH, gh, the repositories
+#              and the git commands under the agent's env are not checked
 #   --setup    guided setup of steps 1-4 on a new machine (needs a terminal)
 #   --unapply  remove exactly what a real run recorded, and the record
 #   --codex    the same, for Codex instead of Claude Code
@@ -116,6 +120,7 @@ set -uo pipefail
 
 target=claude   # or codex (--codex), or agy (--agy)
 run_mode=apply  # apply | check: a --check also says an applied state that is stale or partial
+offline=0       # 1 with --check --offline: no check that could reach the network
 
 usage() { sed -n '/^# Usage:/,/2 usage or internal error/s/^# \{0,1\}//p' "$0"; }
 
@@ -2878,7 +2883,9 @@ run_checks() {
   valid_login=0 valid_ssh_key=0 valid_gh_config_dir=0 valid_repos=0 cfg_ready=0
   if [ "$target" = codex ]; then ccfg_sum=$(sum_of "$codex_cfg"); elif [ "$target" != agy ]; then snapshot_settings; fi
   chk_config_file
-  if [ "$have_cfg" = 1 ]; then
+  if [ "$offline" = 1 ]; then
+    :
+  elif [ "$have_cfg" = 1 ]; then
     chk_ssh
     chk_gh
   else
@@ -2886,20 +2893,22 @@ run_checks() {
     say SKIP "SSH key, gh login and repository access (need the config file)"
   fi
   chk_tokens
-  chk_operator
-  chk_operator_ssh
-  if [ "$have_cfg" = 1 ]; then chk_repos; fi
+  if [ "$offline" = 0 ]; then
+    chk_operator
+    chk_operator_ssh
+    if [ "$have_cfg" = 1 ]; then chk_repos; fi
+  fi
   if [ "$target" = codex ]; then
     chk_codex_config
-    chk_codex_git
+    [ "$offline" = 1 ] || chk_codex_git
     flush_codex_deferred
   elif [ "$target" = agy ]; then
     chk_agy_config
-    chk_agy_git
+    [ "$offline" = 1 ] || chk_agy_git
     flush_agy_deferred
   else
     chk_settings
-    chk_git_urls
+    [ "$offline" = 1 ] || chk_git_urls
   fi
   if [ "$run_mode" = check ] && [ "$target" != agy ]; then
     chk_switch
@@ -3271,6 +3280,7 @@ main() {
   local mode=apply have_mode=0 have_target=0 a
   for a in "$@"; do
     case $a in
+      --offline) offline=1 ;;
       --codex) [ "$have_target" = 0 ] || { usage >&2; exit 2; }; have_target=1; target=codex ;;
       --agy)   [ "$have_target" = 0 ] || { usage >&2; exit 2; }; have_target=1; target=agy ;;
       --check|--setup|--unapply|--require|--unrequire|-h|--help)
@@ -3288,6 +3298,7 @@ main() {
     esac
   done
   case $mode in require|unrequire) [ "$have_target" = 0 ] || { usage >&2; exit 2; } ;; esac
+  [ "$offline" = 0 ] || [ "$mode" = check ] || { usage >&2; exit 2; }
   # cleanup reads tmpfiles and tmpdirs one path per line: a newline in a path would split it and
   # remove its first part. TMPDIR is checked here; the paths a temporary file is made beside, once
   # init has set them. Nothing is created before either check.

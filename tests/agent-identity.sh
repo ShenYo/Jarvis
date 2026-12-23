@@ -2442,6 +2442,8 @@ trust_codex
 check "abort_switch decides from state: a switch removed but not flagged is put back, exit 143" bash -c "test $rc = 143 && jq -e '$sw_claude' '$settings' >/dev/null && test -e '$swrec'"
 
 # abort_switch and each switch failure/exit path must ignore HUP/QUIT/PIPE while rolling back and reset HUP/QUIT/PIPE traps to the default (empty)
+# a shell cannot reset a signal that was ignored when it started, and GitHub's Linux runner starts steps with SIGPIPE ignored: start these at the default
+sig_dfl='import os, signal, sys; [signal.signal(s, signal.SIG_DFL) for s in (signal.SIGHUP, signal.SIGQUIT, signal.SIGPIPE)]; os.execvp(sys.argv[1], sys.argv[1:])'
 rsandbox
 run --require >/dev/null 2>&1
 trust_codex
@@ -2462,7 +2464,7 @@ trust_codex
 check "abort_switch with broken stdout pipe: both sides rolled back, exit 129" bash -c "test '$rc' = 129 && ! grep -q JARVIS_REQUIRE_AGENT_IDENTITY '$settings' && test ! -e '$swrec' && jq -e '.hooks.PreToolUse[0].hooks[0].command | endswith(\" --codex\")' '$hooks' >/dev/null"
 
 rsandbox
-(cd "$dir" && base_env bash -c 'source "$1"; trap cleanup EXIT; init
+(cd "$dir" && base_env python3 -I -c "$sig_dfl" bash -c 'source "$1"; trap cleanup EXIT; init
   claude_switch_set() { printf "{}\n" >"$sw_record"; return 1; }
   eval "orig_$(declare -f sw_restore_before)"
   sw_restore_before() { [ "${_sig_sent:-0}" = 1 ] || { _sig_sent=1; kill -HUP $$; kill -QUIT $$; kill -PIPE $$; }; orig_sw_restore_before "$@"; }
@@ -2470,7 +2472,7 @@ rsandbox
 check "do_require claude_switch_set failure: ignores HUP/QUIT/PIPE during rollback and resets HUP/QUIT/PIPE traps to default" bash -c "grep -qx 'rc=1' '$dir/out' && grep -q -- '--require stopped at Claude Code' '$dir/out' && test ! -e '$swrec' && grep -qx 'hup=' '$dir/out' && grep -qx 'quit=' '$dir/out' && grep -qx 'pipe=' '$dir/out'"
 
 rsandbox
-(cd "$dir" && base_env bash -c 'source "$1"; trap cleanup EXIT; init
+(cd "$dir" && base_env python3 -I -c "$sig_dfl" bash -c 'source "$1"; trap cleanup EXIT; init
   run_codex_guard() { return 1; }
   eval "orig_$(declare -f sw_restore_before)"
   sw_restore_before() { [ "${_sig_sent:-0}" = 1 ] || { _sig_sent=1; kill -HUP $$; kill -QUIT $$; kill -PIPE $$; }; orig_sw_restore_before "$@"; }
@@ -2478,14 +2480,14 @@ rsandbox
 check "do_require run_codex_guard failure: ignores HUP/QUIT/PIPE during rollback and resets HUP/QUIT/PIPE traps to default" bash -c "grep -qx 'rc=1' '$dir/out' && grep -q -- '--require rolled back; the switch is off for both' '$dir/out' && jq -S . '$settings' | cmp -s - <(jq -S . '$dir/settings.orig') && test ! -e '$swrec' && grep -qx 'hup=' '$dir/out' && grep -qx 'quit=' '$dir/out' && grep -qx 'pipe=' '$dir/out'"
 
 rsandbox
-(cd "$dir" && base_env bash -c 'source "$1"; trap cleanup EXIT; init
+(cd "$dir" && base_env python3 -I -c "$sig_dfl" bash -c 'source "$1"; trap cleanup EXIT; init
   do_require; echo "rc=$?"; echo "hup=$(trap -p HUP)"; echo "quit=$(trap -p QUIT)"; echo "pipe=$(trap -p PIPE)"' _ "$apply") >"$dir/out" 2>&1
 check "do_require normal exit: resets HUP/QUIT/PIPE traps to default" bash -c "grep -qx 'rc=0' '$dir/out' && grep -qx 'hup=' '$dir/out' && grep -qx 'quit=' '$dir/out' && grep -qx 'pipe=' '$dir/out'"
 
 rsandbox
 run --require >/dev/null 2>&1
 trust_codex
-(cd "$dir" && base_env bash -c 'source "$1"; trap cleanup EXIT; init
+(cd "$dir" && base_env python3 -I -c "$sig_dfl" bash -c 'source "$1"; trap cleanup EXIT; init
   claude_switch_clear() { rm -f "$sw_record"; return 1; }
   eval "orig_$(declare -f sw_restore_before)"
   sw_restore_before() { [ "${_sig_sent:-0}" = 1 ] || { _sig_sent=1; kill -HUP $$; kill -QUIT $$; kill -PIPE $$; }; orig_sw_restore_before "$@"; }
@@ -2495,7 +2497,7 @@ check "do_unrequire claude_switch_clear failure: ignores HUP/QUIT/PIPE during ro
 rsandbox
 run --require >/dev/null 2>&1
 trust_codex
-(cd "$dir" && base_env bash -c 'source "$1"; trap cleanup EXIT; init
+(cd "$dir" && base_env python3 -I -c "$sig_dfl" bash -c 'source "$1"; trap cleanup EXIT; init
   run_codex_guard() { return 1; }
   eval "orig_$(declare -f sw_restore_before)"
   sw_restore_before() { [ "${_sig_sent:-0}" = 1 ] || { _sig_sent=1; kill -HUP $$; kill -QUIT $$; kill -PIPE $$; }; orig_sw_restore_before "$@"; }
@@ -2505,7 +2507,7 @@ check "do_unrequire run_codex_guard failure: ignores HUP/QUIT/PIPE during rollba
 rsandbox
 run --require >/dev/null 2>&1
 trust_codex
-(cd "$dir" && base_env bash -c 'source "$1"; trap cleanup EXIT; init
+(cd "$dir" && base_env python3 -I -c "$sig_dfl" bash -c 'source "$1"; trap cleanup EXIT; init
   do_unrequire; echo "rc=$?"; echo "hup=$(trap -p HUP)"; echo "quit=$(trap -p QUIT)"; echo "pipe=$(trap -p PIPE)"' _ "$apply") >"$dir/out" 2>&1
 check "do_unrequire normal exit: resets HUP/QUIT/PIPE traps to default" bash -c "grep -qx 'rc=0' '$dir/out' && grep -qx 'hup=' '$dir/out' && grep -qx 'quit=' '$dir/out' && grep -qx 'pipe=' '$dir/out'"
 

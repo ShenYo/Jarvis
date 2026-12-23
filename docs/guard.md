@@ -27,6 +27,7 @@ Code session on this machine runs under, whichever repository it starts in:
 | `hooks.PreToolUse` | Runs [`bash-guard.py`](../.agents/claude-guard/bash-guard.py) on every Bash call. It parses the command rather than matching its text, so it sees through `git -C <dir>`, `-c` options, a path such as `/usr/bin/git`, `bash -c` and `eval`, `$(...)`, a heredoc fed to a shell, `env`, `xargs` and `timeout`, flag clusters such as `-an` and `-vrf`, and git aliases. It denies the same operations and asks at the same checkpoints, including a bare `git push` from the default branch, and it also asks before a push that may carry a tag (`--tags`, `--follow-tags`, `push.followTags`, or a refspec naming a tag), and before publishing a release (`gh release create`, `edit` or `upload`, or the same through `gh api`), because a release tag and a release are checkpoints too. It fails closed: if it cannot start, the Bash call is blocked. |
 | `hooks.PreToolUse` on `Agent` and `SendMessage` | Runs [`review-round.py`](../.agents/claude-guard/review-round.py), which is not a guard either: it reads the text sent for a review class (`Class: safety`, "class is `rules`") with a round number close to it, as the reviewer brief's `Class: <class>, round <n> of <max>` line has. On the last round the class allows it gives the agent the [round check](./dispatch/review-loop.md#how-many-rounds) as context; it refuses a round over that limit unless the same text answers the check's three questions and names the owner's approval, in the four lines written there; otherwise it says nothing. The limit comes from the class, not from `<max>`. It proves the check was written, not that the judgment is right. It sees nothing in a text that names no class or only points to a brief file, nor in a brief sent through Bash (`hc send`, `codex exec`), and any error in the hook is silent. Codex and agy have the rule only. |
 | `hooks.UserPromptSubmit`, `hooks.PostToolBatch`, `hooks.SessionStart` | Run [`session-notes.py`](../.agents/claude-guard/session-notes.py), which is not a guard: it tells the agent when to save its [session notes](./session-notes.md), where they are after a compaction, when the [usage limit](./session-notes.md#the-usage-limit-hint) is close, and, at startup or resume, which [handoffs](./session-notes.md#handoff-format) the repository holds. It only advises, and never blocks. |
+| `hooks.SessionStart` (startup and resume) | Runs [`doctor-check.py`](../.agents/claude-guard/doctor-check.py), which is not a guard: it runs `~/.Jarvis/scripts/doctor.sh --quick` and shows the user and the agent what it finds, in one line. `--quick` reads this machine only, with no network: each installed guard and its hooks are the repository's, Codex trusts its guard and has not disabled it (a trust that cannot be read, say with no Python 3.11, is not reported), and each identity that was applied or switched on matches its record and switch, a record lost while the rest of the apply is in place included (`apply-agent-identity.sh --check --offline`: no SSH key, `gh` login or repository access). The checks run at the same time. When nothing is wrong it says nothing, and a CLI or identity that is not set up is nothing wrong; a CLI counts as set up when its config directory exists (`~/.codex`, `~/.gemini/config`), so a guard never installed there is reported. A missing checkout, a failure or a run over 5 s is said in one line too, and the session starts either way. It does not run the bridge, Skill-lock, statusline and duplicate-name checks of the full `doctor.sh`. |
 | `hooks.PostToolUse` | Runs [`shell-syntax.py`](../.agents/claude-guard/shell-syntax.py) after every Edit and Write. When the file is a shell script (`.sh`, `.bash`, or a `#!` line that runs `sh` or `bash`, such as a Git hook) and `bash -n` cannot parse it, the agent sees bash's message at once, rather than in a review round. It uses `/bin/bash` where there is one, which on macOS is bash 3.2, so syntax only a newer bash accepts is caught there. For a script with a `shopt -s extglob` at the start of a line it runs `bash -O extglob -n`, since `bash -n` runs nothing and would otherwise reject that script's own patterns. Like `session-notes.py`, it only advises: the edit has already happened, and any error in the hook is silent. It does not see a script changed through Bash (`sed -i`, a heredoc). |
 | `disableBypassPermissionsMode` | Turns bypass mode off; in bypass mode no ask rule would prompt. |
 
@@ -38,8 +39,8 @@ Apply it, or check whether the settings already carry it:
 ```
 
 The script copies the rules into the settings file, and the hooks to
-`~/.claude/hooks/` (`claude-guard.py`, `jarvis-session-notes.py`,
-`jarvis-shell-syntax.py` and `jarvis-review-round.py`), rather
+`~/.claude/hooks/` (`claude-guard.py`, `jarvis-doctor.py`,
+`jarvis-session-notes.py`, `jarvis-shell-syntax.py` and `jarvis-review-round.py`), rather
 than linking them here, so a
 session keeps its guard on a machine where this repository is missing. It
 keeps every rule the person wrote, including one that equals a guard rule,
@@ -371,6 +372,7 @@ one line per row:
 | Row | Proves |
 | --- | --- |
 | `session-start` | the `SessionStart` (startup) hook ran, exited 0, and its output, which lists the handoff file placed in the sandbox repository, reached the agent |
+| `session-doctor` | the `SessionStart` (startup) doctor hook ran, exited 0, and the line it took from a stand-in `doctor.sh` in the sandbox reached the agent |
 | `user-prompt` | the `UserPromptSubmit` entry ran and exited 0. This row proves the call only: the hook says nothing below its context-size threshold, so there is no message to assert on |
 | `pretooluse-deny` | the `PreToolUse` hook answered `deny` (outcome success, exit 0) to a prohibited command (`bash -c 'git clean -fdx ...'`), the session acted on it (the refusal carries the guard's reason and Claude Code attributes it to the hook), and the command did not run |
 | `pretooluse-ask` | the same for a checkpoint command (`bash -c 'git branch -d <missing>; touch ...'`) answered `ask`: the refusal carries the guard's reason, and the command did not run |
@@ -421,7 +423,7 @@ Claude Code refused the call because of onFailure: block`) or let it through
 (`the command RAN; no onFailure refusal seen`).
 
 `real-config` compares only the files the installer manages in the real config
-directory (`settings.json`, `claude-guard.applied.json` and the four hooks) by
+directory (`settings.json`, `claude-guard.applied.json` and the five hooks) by
 SHA-256 before and after, not the whole directory, which live sessions write
 constantly; #88 asked for a byte-identical directory. The isolation is checked
 from the other side: each session must have left its state under the sandbox's
@@ -614,6 +616,25 @@ Run this checklist on your real `HOME` after applying the guard to confirm live 
    Resolving the link first keeps a dotfiles symlink intact, and `cp -p` into the temporary file keeps its mode; chaining the steps ensures the copied hooks are removed only after `hooks.json` is rewritten cleanly (if `jq` fails, the temporary file is removed and both `hooks.json` and the hooks stay untouched). A hook that another group still names is kept, as `uninstall.sh` keeps it. The `.guard-backup` and step-1 `.manual-backup` files are manual recovery aids only — do not blindly restore them, because they may predate later `herdr` or `orca-status` changes, and `.manual-backup` may already hold `jarvis-guard`.
 
    Do **not** run `scripts/uninstall.sh --remove` just to undo the agy guard: `uninstall.sh` removes everything Jarvis installed (the Claude Code guard, the Skill bridge, and the agent identity) in addition to the agy guard.
+
+## Cases shared with Friday
+
+> **繁中摘要**：Jarvis 與 Friday 的 guard 共用一份案例檔；每個案例記錄兩邊各自的預期結果，有差異就要寫原因。
+
+[`tests/guard-corpus.jsonl`](../tests/guard-corpus.jsonl) is one list of commands that both this
+guard and [Friday](https://github.com/ShenYo/Friday)'s are tried on, with the expected answer of
+each. The two policies differ by design, and [Where the two guards differ](./guard-differences.md)
+lists every case where they do, with the reason. No case's command is ever run.
+
+```sh
+bash ~/.Jarvis/tests/guard-corpus.sh   # the Jarvis hook; CI runs this
+python3 ~/.Jarvis/tests/guard-corpus.py friday <Friday checkout> <tag>   # Friday's hooks at a tag
+python3 ~/.Jarvis/tests/guard-corpus.py table   # rewrite the table after a case changes
+```
+
+A change to either guard's answer on a case fails the run until the case says so. CI runs only
+the Jarvis side; Friday's is checked only when someone runs its runner by hand. An escape found
+in one guard goes into the file, so it is tried on the other too.
 
 ## The agent-identity switch
 

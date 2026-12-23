@@ -58,7 +58,9 @@ creates missing links; `sync-personal-skills.sh --check` reports them as
 `MISSING`, `DANGLING` or `CONFLICT` and changes nothing. `scripts/doctor.sh`
 runs that check together with the guard, Skill-lock and identity checks; it
 repairs nothing, apart from one SSH probe that may add `github.com` to
-`~/.ssh/known_hosts`. For a manual read-only inspection, use:
+`~/.ssh/known_hosts`. `scripts/doctor.sh --quick` runs only the guard and identity checks, with no
+network, and prints nothing unless something is wrong; a Claude Code session
+runs it [at startup and resume](./guard.md). For a manual read-only inspection, use:
 
 ```sh
 test -L ~/.agents && test "$(cd -P ~/.agents && pwd)" = "$(cd -P ~/.Jarvis/.agents && pwd)"
@@ -131,6 +133,17 @@ Afterwards check which agent directories it wrote to. That run also dropped
 the `ref` pin from both entries. After that, `npx skills update -g <name>`
 moved them (`skills` 1.9.0, 2026-11-20, run per Skill from a terminal), wrote
 only the named Skill's folder and lock entry, and added no agent link.
+
+`skills` 1.12.2 (2026-12-22, [#213](https://github.com/ShenYo/Jarvis/pull/213))
+also changed only the named Skills' entries, but rewrote the whole lock with its
+keys sorted, so the line diff touched every entry. To see what an
+update really changed, compare the lock with the committed one regardless of
+key order (needs `jq`):
+
+```sh
+diff -u <(git -C ~/.Jarvis show HEAD:.agents/.skill-lock.json | jq -S .) \
+  <(jq -S . ~/.Jarvis/.agents/.skill-lock.json)
+```
 
 The existing global lock filename is
 [`.agents/.skill-lock.json`](../.agents/.skill-lock.json);

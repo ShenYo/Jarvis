@@ -59,7 +59,7 @@ alt_guard() {
   cp "$apply" "$alt/scripts/"
   cp "$repo/.agents/claude-guard/bash-guard.py" "$repo/.agents/claude-guard/session-notes.py" \
      "$repo/.agents/claude-guard/shell-syntax.py" "$repo/.agents/claude-guard/review-round.py" \
-     "$alt/.agents/claude-guard/"
+     "$repo/.agents/claude-guard/doctor-check.py" "$alt/.agents/claude-guard/"
   jq "$1" "$guard" >"$alt/.agents/claude-guard/guard.json"
   echo "$alt/scripts/apply-claude-guard.sh"
 }
@@ -154,6 +154,14 @@ check "missing review-round hook file: command exits 0 silently" test "$rc:$out"
 event=$(jq -nc '{hook_event_name:"PreToolUse",tool_name:"Agent",tool_input:{prompt:"Class: safety, round 4 of 4"}}')
 out=$(echo "$event" | CLAUDE_CONFIG_DIR="$dir" bash -c "$cmd" 2>/dev/null); rc=$?
 check "installed review-round command runs the hook" jq -e '.hookSpecificOutput.permissionDecision == "deny"' <<<"$out"
+check "fresh: doctor hook installed" cmp -s "$repo/.agents/claude-guard/doctor-check.py" "$dir/hooks/jarvis-doctor.py"
+check "fresh: doctor hook runs at startup and resume" q '[.hooks.SessionStart[] | select(.matcher == "startup|resume" and (.hooks[0].command | contains("hooks/jarvis-doctor.py")) and .hooks[0].timeout == 10)] | length == 1'
+cmd=$(jq -r '.hooks.SessionStart[] | .hooks[0].command | select(contains("hooks/jarvis-doctor.py"))' "$s")
+out=$(echo '{}' | CLAUDE_CONFIG_DIR="$root/no-such-dir" bash -c "$cmd" 2>&1); rc=$?
+check "missing doctor hook file: exit 0 and one line saying nothing was checked" test "$rc:$(jq -r .systemMessage <<<"$out" | grep -c 'is missing, so the agent setup was not checked'):$(grep -c . <<<"$out")" = "0:1:1"
+mkdir -p "$dir/nohome"
+out=$(echo '{}' | HOME="$dir/nohome" CLAUDE_CONFIG_DIR="$dir" bash -c "$cmd" 2>/dev/null); rc=$?
+check "installed doctor command runs the hook, which reports a missing checkout" jq -e '.hookSpecificOutput.additionalContext | contains("scripts/doctor.sh is missing")' <<<"$out"
 check "fresh: record lists the guard's deny rules as its own" q_file "(.owned[\"permissions.deny\"] | sort) == ($(jq -c '.permissions.deny | sort' "$guard"))" "$r"
 
 # 2. Existing settings: everything the person wrote survives.
@@ -174,7 +182,7 @@ run
 check "keep: unrelated keys untouched" q '.model == "opus" and .hooks.Stop[0].hooks[0].command == "true" and .permissions.defaultMode == "auto"'
 check "keep: another tool's PreToolUse hook stays first" q '.hooks.PreToolUse[0].hooks[0].command == "other-tool" and (.hooks.PreToolUse | length) == 3'
 check "keep: another tool's PostToolUse hook stays first" q '.hooks.PostToolUse[0].hooks[0].command == "other-post" and (.hooks.PostToolUse | length) == 2'
-check "keep: another tool's SessionStart hook stays first" q '.hooks.SessionStart[0].hooks[0].command == "other-start" and (.hooks.SessionStart | length) == 3'
+check "keep: another tool's SessionStart hook stays first" q '.hooks.SessionStart[0].hooks[0].command == "other-start" and (.hooks.SessionStart | length) == 4'
 check "keep: person's deny and allow rules stay" q '(.permissions.deny | index("Bash(user-rule *)")) != null and .permissions.allow == ["Bash(npm test)"]'
 check "keep: person's rule stays ahead of the guard's" q '.permissions.deny[0] == "Bash(user-rule *)"'
 check "keep: autoMode environment untouched" q '.autoMode.environment == ["Source control: example"]'
@@ -223,9 +231,14 @@ run --check; rc=$?
 check "review-round hook drift: --check exit 1" test "$rc" = 1
 run
 check "review-round hook drift: run restores it" cmp -s "$repo/.agents/claude-guard/review-round.py" "$dir/hooks/jarvis-review-round.py"
+echo "# edited" >>"$dir/hooks/jarvis-doctor.py"
+run --check; rc=$?
+check "doctor hook drift: --check exit 1" test "$rc" = 1
+run
+check "doctor hook drift: run restores it" cmp -s "$repo/.agents/claude-guard/doctor-check.py" "$dir/hooks/jarvis-doctor.py"
 
 # 3c. A destination that is a link, even to an identical file, is not a copy.
-for pair in claude-guard.py:bash-guard.py jarvis-session-notes.py:session-notes.py jarvis-shell-syntax.py:shell-syntax.py jarvis-review-round.py:review-round.py; do
+for pair in claude-guard.py:bash-guard.py jarvis-session-notes.py:session-notes.py jarvis-shell-syntax.py:shell-syntax.py jarvis-review-round.py:review-round.py jarvis-doctor.py:doctor-check.py; do
   hook_file=${pair%%:*}; target="$repo/.agents/claude-guard/${pair#*:}"
   sandbox
   run

@@ -1,0 +1,91 @@
+name: macOS
+
+# The full test run on macOS, the only supported platform. GitHub often has no
+# macOS runner to give (#221), so CI tests every pull request on ubuntu, and
+# this runs once a commit is on main. A pull request that changes a hook, a
+# guard or a script starts it too. It must not become a required check: a pull
+# request outside these paths never reports it. On any other branch:
+#   gh workflow run macos.yml --ref <branch>
+
+on:
+  pull_request:
+    paths:
+      - .githooks/**
+      - .agents/claude-guard/**
+      - scripts/*.sh
+      - scripts/*.py
+      - statusline/**
+      - sync-personal-skills.sh
+      - .github/workflows/macos.yml
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# As in ci.yml: a new push to a pull request cancels the run it replaces, and
+# every merged commit keeps its own result.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: tests (macos-latest)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Every Git hook is executable in git
+        run: |
+          fail=0
+          while read -r mode _ _ file; do
+            [ "$mode" = 100755 ] || { echo "MODE  $file is $mode, not 100755 -- git would skip it"; fail=1; }
+          done < <(git ls-files -s -- .githooks)
+          exit "$fail"
+      - name: Every suite sets its traps before it makes its sandbox
+        run: bash scripts/check-suite-traps.sh
+      - name: The guard's apply script keeps the person's rules
+        run: bash tests/claude-guard.sh
+      - name: Session-notes hook
+        run: bash tests/session-notes.sh
+      - name: Shell-syntax hook
+        run: bash tests/shell-syntax.sh
+      - name: Review-round hook
+        run: bash tests/review-round.sh
+      - name: The guard hook refuses every probed spelling and passes ordinary work
+        run: bash tests/bash-guard.sh
+      - name: The Codex guard installs beside other hooks and refuses at the checkpoints
+        run: bash tests/codex-guard.sh
+      - name: The agy guard installs beside other hooks and refuses at the checkpoints
+        run: bash tests/agy-guard.sh
+      - name: The guard cases shared with Friday get their expected answers
+        run: bash tests/guard-corpus.sh
+      - name: Statusline scripts and installer
+        run: bash tests/statusline.sh
+      - name: The agent identity script checks a machine and writes only when it passes
+        run: bash tests/agent-identity.sh
+      - name: The Git hooks refuse what they should
+        run: bash tests/githooks.sh
+      - name: The Skill lock check refuses a locked maintained Skill and an unlocked unknown one
+        run: bash tests/skill-lock.sh
+      - name: The model-routing check reports each row against fake CLIs and never probes Claude without --live
+        run: bash tests/check-model-routing.sh
+      - name: The dispatch usage report totals each run's tokens by billing class, each request once
+        run: bash tests/dispatch-usage.sh
+      - name: The Skill bridge links, reports a wrong-target entry, and leaves it alone
+        run: bash tests/sync-personal-skills.sh
+      - name: Each Skill written here has valid front matter, is in the maintained list, and is bridged
+        run: bash tests/maintained-skills.sh
+      - name: The doctor aggregates the checks, reports each fault, and writes nothing
+        run: bash tests/doctor.sh
+      - name: The uninstaller removes only what the records say, is a dry run by default, and leaves the person's rules and links
+        run: bash tests/uninstall.sh
+      - name: The bootstrap runs the scriptable setup steps, stops at each person-only one, and --check writes nothing
+        run: bash tests/bootstrap.sh
+      - name: The two READMEs agree
+        run: python3 scripts/check-readme-parity.py README.md README.zh-TW.md scripts/readme-stale-terms.txt
+      - name: The two setup guides agree
+        run: python3 scripts/check-readme-parity.py docs/setup-new-machine.md docs/setup-new-machine.zh-TW.md scripts/readme-stale-terms.txt
+      - name: The two keeping-current guides agree
+        run: python3 scripts/check-readme-parity.py docs/keep-machine-current.md docs/keep-machine-current.zh-TW.md scripts/readme-stale-terms.txt
