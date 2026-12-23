@@ -54,8 +54,9 @@ Do not reach for `--no-verify`; the Claude Code guard refuses that flag.
 
 Every pull request is tested on ubuntu. One that changes a hook, a guard or a
 script also starts `tests (macos-latest)`, which GitHub does not require: wait
-for it before arming auto-merge, and tell the owner if it failed or got no
-runner. For another change that macOS may treat differently, start it with
+for it before arming auto-merge. If it failed or got no runner, tell the owner,
+who decides whether to merge without it. A change to `tests/` alone does not
+start it; for that, or another change macOS may treat differently, run
 `gh workflow run macos.yml -R ShenYo/Jarvis --ref <branch>`.
 
 ## Working rules
