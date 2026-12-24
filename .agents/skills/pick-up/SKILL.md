@@ -6,7 +6,7 @@ description: "Continue work from where it stopped: read this session's notes or 
 # Pick up
 
 Read, check, report. This Skill writes nothing: no notes, no handoff, no file.
-Writing is [`session-notes`](../session-notes/SKILL.md) and the handoff format
+Writing is [`session-notes-sync`](../session-notes-sync/SKILL.md) and the handoff format
 in `~/.Jarvis/docs/session-notes.md`: open it at that path. It works the same
 in Claude Code, Codex and agy; no hook is assumed.
 

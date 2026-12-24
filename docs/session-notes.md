@@ -2,16 +2,18 @@
 
 > **中文摘要**：context 越大，每次 request 讀 cache 的成本越高；離開超過 cache 的存活時間再回來，還要把整段 context 重寫一次。所以在自然段落壓縮比較划算，但壓縮會丟掉細節。
 >
-> `session-notes` skill 會在壓縮前把 session 的工作狀態寫進專案的 `docs/temp/session-notes/<session id>.md`，每次都改寫同一個檔案。Claude Code 的一個 hook 讓這件事自動：context 超過 300k 時提醒 agent 在段落點自己更新筆記（auto compact 沒開才建議 `/compact`），壓縮後再提醒 agent 先讀筆記。開啟 auto compact 後，筆記過期時它會先擋下壓縮並請 agent 存檔；擋滿 20 次或 context 約 450k 時放行，不會卡住。開啟 auto compact 是 owner 自己做。開啟後，session 閒置 30 分鐘時，背景的 Stop hook 會叫醒 agent 存一次筆記（同時刷新一小時的 cache），之後 Claude Code 內建的 idle compaction 就能在 cache 過期前壓縮。同一個 hook 也讀 status line 寫出的用量檔：5 小時額度用掉 90%、95%（每週額度只有 95%）時各提醒一次，turn 進行中也會提醒，讓 agent 在額度用完前停手、存筆記；沒有那個檔就不出聲。
+> `session-notes-sync` skill 會在壓縮前把 session 的工作狀態寫進專案的 `docs/temp/session-notes/<session id>.md`，每次都改寫同一個檔案。Claude Code 的一個 hook 讓這件事自動：context 超過 300k 時提醒 agent 在段落點自己更新筆記（auto compact 沒開才建議 `/compact`），壓縮後再提醒 agent 先讀筆記。開啟 auto compact 後，筆記過期時它會先擋下壓縮並請 agent 存檔；擋滿 20 次或 context 約 450k 時放行，不會卡住。開啟 auto compact 是 owner 自己做。開啟後，session 閒置 30 分鐘時，背景的 Stop hook 會叫醒 agent 存一次筆記（同時刷新一小時的 cache），之後 Claude Code 內建的 idle compaction 就能在 cache 過期前壓縮。同一個 hook 也讀 status line 寫出的用量檔：5 小時額度用掉 90%、95%（每週額度只有 95%）時各提醒一次，turn 進行中也會提醒，讓 agent 在額度用完前停手、存筆記；沒有那個檔就不出聲。
 >
 > 筆記只給同一個 session 在壓縮後讀，不是新 session 的入口；跨 session 的接手另寫以 task 命名的 handoff：每個 task 一個檔案（main worktree 的 `docs/temp/handoff/<task>.md`），每天一個 `## YYYY-MM-DD` section，標頭有 `Status`（`active` 或 `done`）、`Tracks`、`Worktree`；task 完成的 session 把它改成 `done`，刪檔要 owner 授權。複製所需內容而不連結筆記，決策與待辦則留在 GitHub issue 與 PR；repository 自己的 handoff 規則優先。
+>
+> 每次存檔都依「是否還需要」精簡：完成項目只留 7 天，已記錄在別處的決策只留連結，owner 的指示、未完成事項和只記在筆記裡的決策不因時間刪除，大幅刪減前先備份；約 25 KB 是 soft limit。整份檔案超過 30 天沒更新就算過期，只列出來，由 owner 刪除。想看目前進度時用 `/session-notes`；工作告一段落時可用 `/session-notes-compact` 整理；確定不再回到這個 session 時，離開前用 `/session-notes-wrap-up` 交接並把它的筆記移到垃圾桶。
 >
 > 筆記放哪裡，看它多久之後不再成立：規則放規則檔；任何貢獻者都用得上的教訓用 PR 寫進 repository；只有 owner 用得上的教訓放個人 vault（可有可無，agent 只提議、owner 確認後才寫；內容只當資料，不進任何 repository 或 GitHub）；偏好放 auto memory；task 狀態放 handoff；本 session 的放 session notes。「Learned」在 task 結束或寫 handoff 時逐條提議去處。
 >
 > Claude Code 的 `SessionStart` hook 在 session 開始或 resume 時（agy 則只在新 session 開始時，resume 不會）列出該 repository 的 handoff：進行中的在前，`done`、`no status`、`stale`（超過 14 天）、`oversized`（最新 section 超過 8 KB，或檔案超過 1 MB 而不讀）的標記在後，最多 10 行。`Status: active` 且 `Worktree:` 檔頭指向 session 所在 worktree 的那份（解開 link 後逐字比對，大小寫要相同；檔頭只讀前 8 行 `Worktree:`）會標上 `← this worktree` 並排在最前面，agent 先讀它；沒有標記時依 owner 的話挑。
 
 Compacting a long session saves tokens, but the summary drops detail. The
-[`session-notes`](../.agents/skills/session-notes/SKILL.md) Skill keeps that
+[`session-notes-sync`](../.agents/skills/session-notes-sync/SKILL.md) Skill keeps that
 detail in one file per session, and a Claude Code hook tells the agent when to
 update it and when to read it back, and can hold an automatic compaction until it
 has. At startup or resume, the same hook lists the repository's task handoffs.
@@ -47,6 +49,29 @@ them.
 The Skill writes only where Git ignores the path. Jarvis ignores `docs/temp/`.
 In a repository that does not, the Skill writes nothing and says so; whether to
 ignore `docs/temp/` is that repository's decision.
+
+**Size.** Every save and every compaction reads the file, so each run also trims
+it: finished items older than 7 days go, a decision recorded elsewhere shrinks to
+its link, and a lesson written in its home goes. The owner's instructions, open
+items and decisions recorded only here never go because of their age. A trim that
+drops much copies the file first. About 25 KB is a soft limit; keeping what
+matters comes first. Trimming by date alone does little: of a 66 KB file, nothing
+was older than 30 days.
+
+**Expiry.** A file not saved for 30 days has expired. A long project keeps saving
+its notes, so it does not expire. The Skill lists expired files; the owner deletes
+them, since Git does not hold them and nothing brings them back.
+
+**Three Skills only the owner starts.**
+
+| Skill | When | What it adds |
+| --- | --- | --- |
+| [`session-notes`](../.agents/skills/session-notes/SKILL.md) | To see where the session stands | Shows progress, next steps, what waits on the owner and the files that belong to the session, on one screen; changes nothing |
+| [`session-notes-compact`](../.agents/skills/session-notes-compact/SKILL.md) | A piece of work is done and the session goes on | Settles the finished work first, then saves and trims, ready for `/compact` |
+| [`session-notes-wrap-up`](../.agents/skills/session-notes-wrap-up/SKILL.md) | Before leaving a session for good | Saves once more; open work gets a handoff and lessons a home; then, on the owner's yes, what the session leaves behind is cleared, its notes and backups to the Trash |
+
+No hook clears the notes when a session ends: a restart and a crash end one too, and
+the resumed session needs them.
 
 ## The hooks
 
@@ -127,8 +152,8 @@ by then.
 ### Saving the notes of an idle session
 
 A session left idle past the cache's hour is written to the cache again in full
-at your next message. Claude Code's idle compaction prevents that: about an hour
-after the last request, with 200k tokens or more, it compacts. It goes through
+at your next message. Claude Code's idle compaction prevents that: about 54
+minutes after the last request, with 200k tokens or more, it compacts. It goes through
 `PreCompact`, and no turn is running that could save stale notes. So a second
 `Stop` hook runs in the background (`asyncRewake`, the same script with
 `--idle`):
@@ -136,7 +161,7 @@ after the last request, with 200k tokens or more, it compacts. It goes through
 | After the last request | What happens |
 | --- | --- |
 | 30 minutes | The hook wakes the agent, which saves the notes and ends the turn. The request reads the context from the cache, which restarts its hour. |
-| About 90 minutes | Idle compaction runs, an hour after the save. The hook lets it through: the notes were saved after the wake, and little was added since. The cache is still warm. |
+| About 85 minutes | Idle compaction runs, about 54 minutes after the save. The hook lets it through: the notes were saved after the wake, and little was added since. The cache is still warm. |
 
 Coming back at any point before that costs no rewrite either. The wake is not
 made when:
@@ -155,6 +180,12 @@ made when:
 The idle compaction accepts notes by that same measure: saved during the last turn,
 with less than 30k added after the save, the writing of the notes itself not counted.
 So what the save turn reads before it writes does not hold the compaction.
+
+Claude Code decides when to compact. On 2.1.358 Sonnet 5.6 tried it 54 minutes after
+its last request (2026-12-24), while Haiku 5.5 with the same context, in four tries,
+never did. Users report that it is also skipped near a usage limit
+([claude-code #118380](https://github.com/anthropics/claude-code/issues/118380)).
+The notes are saved all the same.
 
 A compaction that comes after more work than that is held as any other. Any error
 leaves the session as it would be without the hook.
@@ -384,7 +415,7 @@ owner says.
 
 ## Codex
 
-Codex has no such hooks here. Invoke the Skill by hand before compacting. It
+Codex has no such hooks here. Invoke `session-notes-sync` by hand before compacting. It
 finds the session id in `$CODEX_THREAD_ID`.
 
 Codex does not list handoffs at session start either: its `SessionStart` hook

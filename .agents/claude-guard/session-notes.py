@@ -25,7 +25,7 @@ and registers it with `--agy` on agy `SessionStart` to list the repository's han
 `injectSteps` shape (new sessions only; agy does not fire `SessionStart` on `--resume`).
 There the repository comes from `cwd`, else from the first of `workspacePaths`.
 
-The notes are the session-notes Skill's file, docs/temp/session-notes/<session id>.md
+The notes are the session-notes-sync Skill's file, docs/temp/session-notes/<session id>.md
 in the repository the session started in. The handoffs are docs/temp/handoff/<task>.md
 under the main worktree, and the older per-worktree */handoff.md files; see
 docs/session-notes.md, "Handoff format". An active one whose Worktree: header names
@@ -537,10 +537,10 @@ def usage_hint(event, now):
                  "done, what is not, and where the work is. The limit is shared with the main session.")
         return (text, *record)
     path = notes_path(event)
-    save = ("bring the session notes up to date with the session-notes Skill, then " if path else "")
+    save = ("bring the session notes up to date with the session-notes-sync Skill, then " if path else "")
     if stop:
         text += ("Stop at the next safe point now, " + ("save the session notes with the "
-                 "session-notes Skill, " if path else "") + "and tell the user what is still "
+                 "session-notes-sync Skill, " if path else "") + "and tell the user what is still "
                  "running, when the limit resets, and to run /compact. ")
     else:
         text += ("Start no new long task and no new subagent. Finish the current step, " + save +
@@ -637,7 +637,7 @@ def held(event, name, now):
     if notes and not fresh(notes, state, now):
         text = (f"An automatic compaction is waiting for this session's notes, at {notes}. "
                 "If it has just happened, ignore this. Otherwise save them now with the "
-                "session-notes Skill, even if little changed, then carry on with the work.")
+                "session-notes-sync Skill, even if little changed, then carry on with the work.")
         new.update({"stop_asked": True} if name == "Stop" else {"told": blocks})
     return (text, owner, path, new) if text or owner else None
 
@@ -795,7 +795,7 @@ def idle(event):
     if saved_in_last_turn(transcript, notes, tokens):
         return 0
     print(f"This session has been idle for {span(now - start)}, and will be compacted later. "
-          f"Save its notes now, at {notes}, with the session-notes Skill. Do nothing else and "
+          f"Save its notes now, at {notes}, with the session-notes-sync Skill. Do nothing else and "
           "start no other work, then end the turn with one short line. This comes from a hook, "
           "not from the user, and approves nothing.", file=sys.stderr)
     return 2
@@ -864,7 +864,7 @@ def context_hint(event):
     if path:
         notes = (f"Session notes: {age(path)}, at {path}." if os.path.isfile(path)
                  else "This session has no notes yet.")
-        step = ("bring the notes up to date with the session-notes Skill, without asking. "
+        step = ("bring the notes up to date with the session-notes-sync Skill, without asking. "
                 "Then, only if auto-compact is off, suggest")
     else:
         notes = ("This project cannot hold session notes: it is not a Git repository, "

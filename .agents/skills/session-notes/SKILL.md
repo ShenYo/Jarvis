@@ -1,82 +1,44 @@
 ---
 name: session-notes
-description: Save this session's working state to its notes file in the project's docs/temp, revising the same file each run, so a compaction keeps what matters. Use when the session-notes hook reports a large context and the work is at a boundary, or when the user is about to compact or step away.
+description: Show where this session stands and the files that belong to it, from its notes and the conversation. Changes nothing.
+disable-model-invocation: true
 ---
 
-# Session notes
+# Show session notes
 
-Compaction keeps a summary and drops the rest. This skill writes what the
-summary would lose into one notes file per session, which outlives every
-compaction. Each run revises that file to the current state; it never starts a
-second one.
+The owner wants to see at a glance where this session stands. Read and show:
+write no file, start no work. To check every item against its source and then
+carry on, there is [`pick-up`](../pick-up/SKILL.md); to save, there is
+[`session-notes-sync`](../session-notes-sync/SKILL.md).
 
-## 1. Find the file
+## 1. Read
 
-The file is `docs/temp/session-notes/<session id>.md`, under the root that
+The file is `docs/temp/session-notes/<session id>.md`, its backups are
+`<session id>.*.bak.md` beside it, and handoffs are in `docs/temp/handoff/`, under the root that
 `git rev-parse --show-toplevel` prints in the directory the session started in.
-The session id is `${CLAUDE_SESSION_ID}`. Where that still reads as a
-placeholder, as in Codex, it is the shell's `$CODEX_THREAD_ID`. If neither gives
-an id, write nothing and tell the user.
+The session id is `${CLAUDE_SESSION_ID}`. Where that still reads as a placeholder,
+as in Codex, it is the shell's `$CODEX_THREAD_ID`. With no such file, use the
+conversation alone and say so.
 
-Run `git check-ignore -q <path>` from that root. If the path is not ignored, or
-the session is not in a repository, write nothing and tell the user: whether
-`docs/temp/` is ignored is the repository's decision.
+What happened in the conversation after the last save wins over the notes.
 
-Done when you have the path and Git ignores it.
+## 2. Show
 
-## 2. Read what is there
+In the owner's language, short enough for one screen, in this order, leaving out
+what is empty:
 
-If the file exists, read all of it. You are revising it, not appending to it.
+1. **Goal**, in one line.
+2. **Waiting on you**: each decision or action, with its link and what to do.
+3. **In progress**: a table of the work, where it stands, and the next step.
+4. **Next**, in the agreed order.
+5. **Done lately**: a few lines.
+6. **Files**: the notes and their backups, then the handoffs, issues, pull requests
+   and documents the open work uses, each with its path or link.
+7. When the notes were last saved, and that states of pull requests, checks and
+   agents are as of then unless seen since.
 
-## 3. Write the current state
+Name each thing by what it does, not only by its number. Show the file itself only
+when asked, and give its path.
 
-```markdown
-# Session notes: <topic in a few words>
-
-> **中文摘要**：<two to four lines: what this session is doing and where it stands>
-
-Updated <date and time>, session `<session id>`.
-
-## Goal
-## Standing instructions
-## Decisions
-## State
-## Open
-## Learned
-## Done
-```
-
-| Section | Holds |
-| --- | --- |
-| Goal | What the user is after, and the current intent, in their words where the wording matters. |
-| Standing instructions | Rules the user gave in this session that no file records, verbatim. A rule a file records gets a link instead. |
-| Decisions | Each decision, why, and where it is recorded (issue, PR, document), or "only here". |
-| State | Branches and worktrees, open pull requests, running agents and background tasks, what is mid-flight, and the exact next step. |
-| Open | Pending work and questions waiting on the user, each with its owner. |
-| Learned | What would be expensive to find again: gotchas, approaches that failed and why, facts verified, with the command that verified them. Promoted in step 4. |
-| Done | One line per finished item, with its link. |
-
-How to revise:
-
-- Link issues, pull requests, commits and documents rather than copying them.
-  The notes carry what lives nowhere else.
-- State and Open describe now. Rewrite them, and move what finished to Done.
-- A decision, standing instruction or lesson stays until it stops holding.
-- Leave out secrets and tokens.
-
-Done when everything in progress in the conversation is in State or Open with
-its next step, every decision the session made is in Decisions, and nothing in
-State or Open has finished.
-
-## 4. Hand over
-
-If a held automatic compaction asked for these notes, carry on with the work: it
-runs by itself. Otherwise tell the user the path and, unless auto-compact is on,
-suggest they run `/compact` now: only they can.
-
-Before the session's task ends, or when you write a handoff, propose a home
-for each "Learned" item, or drop it, and note which:
-[`~/.Jarvis/docs/session-notes.md`](../../../docs/session-notes.md#promoting-lessons).
-
-After a compaction, when you need a detail the summary lacks, read this file
-before looking for it anywhere else.
+Done when every row of State and every Open item is shown, or counted in one line
+such as "6 more, none urgent".
