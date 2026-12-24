@@ -2450,6 +2450,30 @@ done
 reason_is "a push from a program's variable says so" "*the program's own variables*" "python3 -c 'import subprocess; subprocess.run([\"git\", \"push\", \"origin\", b])'"
 reason_is "a program on a heredoc's line says where to put it" '*in a file or on one line*' $'cat <<\'EOF\' | jq \'.a | {\nb: 1}\'\n{}\nEOF'
 
+echo "== PR #248 round 2: a shell with an input of its own, and a line break after an operator"
+printf 'ls\n' >"$feat/r4-ls.sh"
+for c in $'printf \'%s\\n\' "it\'s" b | while read -r l; do bash -s -- "$l" < r4-ls.sh; done' \
+         $'printf \'%s\\n\' "it\'s" b | while read -r l; do bash -s -- "$l" <<\'EOT\'\necho "$1"\nEOT\ndone' \
+         "echo 'git push --force' | while read -r l; do echo ls | sh; done" "echo 'git push --force' | { sh <<< ls; }" \
+         "echo 'git push --force' | { sh < r4-ls.sh; }" $'printf \'%s\\n\' "it\'s" b | { sh; }' \
+         $'echo ls |\nsh' $'echo "git push --force" |\n  grep push\nsh -c ls' $'make &&\n  ls ||\n  echo no' \
+         $'echo "a |"\nbash r4-ls.sh'; do
+  probe allow "$c"
+done
+for c in 'read -r l; do echo "$l" | sh; done' 'read -r l; do sh <<< "$l"; done' $'read -r l; do sh <<EOT\n$l\nEOT\ndone' \
+         'true; do cat | sh; done' 'true; do sh < /dev/stdin; done' 'true; do cat r4-ls.sh - | sh; done' \
+         'true; do { echo ls; cat; } | sh; done' 'true; do echo "$(cat)" | sh; done' 'true; do sh 3< r4-ls.sh; done' 'true; do { cat; echo ls; } | sh; done' \
+         'true; do echo ls | sh; sh; done'; do
+  probe deny "echo \"$F\" | while $c"
+done
+for c in $'|\nsh' $'|\n  cat |\n\n  sh' $'| # to a shell\n  # that runs it\n  sh' $'|&\nbash' $'|\nwhile true; do sh; done' $'|\n(sh)'; do
+  probe deny "echo \"$F\" $c"
+done
+probe deny $'cat <<\'EOT\' |\n'"$F"$'\nEOT\nsh'
+probe deny $'for i in 1; do echo "'"$F"$'"; done |\nsh'
+probe deny $'git status &&\n'"$F"
+rm -f "$feat/r4-ls.sh"
+
 echo "== PR #186 round 1: arithmetic, brace groups, continuations and the fallback"
 # A body of $((...)) holding a quote, backslash, [ ], # ; or a newline outside a nested
 # substitution is refused: the shells disagree on where it ends and what it runs.
@@ -3880,11 +3904,17 @@ for cmd in ("cp .env.example .env", "cp other.db app.db", "echo x | tee app.db",
 for cmd in ("cp .env.example new.db", "cp -n .env.example .env", "echo x | tee -a app.db", "cp app.db backup/", "cp .env.example ."):
     check("allow", cmd)
 for cmd in ("test -f .env || cp .env.example .env", "[ -f .env ] || cp .env.example .env",
-            "[[ -e .env ]] || cp .env.example .env", "test -s app.db || cp other.db app.db"):
+            "[[ -e .env ]] || cp .env.example .env", "test -s app.db || cp other.db app.db",
+            "test -f .env ||\n  cp .env.example .env", "ls; { test -f .env || cp .env.example .env; }",
+            "test -d x && (test -f .env || cp .env.example .env)"):
     check("allow", cmd)
 for cmd in ("test -f .env && cp .env.example .env", "test -f other.db || cp other.db app.db",
             "! test -f .env || cp .env.example .env", "[ ! -f .env ] || cp .env.example .env",
-            "test -f .env || true; cp .env.example .env", "test -f .env || mv other.db .env"):
+            "test -f .env || true; cp .env.example .env", "test -f .env || mv other.db .env",
+            "test -f x && test -f .env || cp .env.example .env", "true || test -f .env || cp .env.example .env",
+            "test -f x &&\n  test -f .env || cp .env.example .env", "! { test -f .env; } || cp .env.example .env",
+            "test -f x && { ls; test -f .env; } || cp .env.example .env", "cd . && test -f .env || cp .env.example .env",
+            "test -f .env || > new.db\ncp .env.example .env"):
     check("ask", cmd)
 real = g.pwd.getpwuid
 def missing(uid):

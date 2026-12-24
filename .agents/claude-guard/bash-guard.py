@@ -1614,6 +1614,7 @@ def split_operators(tokens):
 
 
 FORKS = ("|", "|&", "&")
+CONTINUES = {"|", "|&", "||", "&&"}
 
 
 def _quoted(m):
@@ -1633,7 +1634,7 @@ def segments(text):
     words that may be commands of their own (KEEP_RESERVED), or the words as another shell
     reads a redirection; a subshell's parentheses
     come through as their own ("(", None, False, []) and (")", None, False, []) so
-    the caller can scope a cd inside one, and a pipe after a group as
+    the caller can scope a cd inside one, and a pipe or a || after a group as
     ("group", None, False, (start, end)), the entries of the group; one that a pipe feeds
     stands between a "feed" and a "fed" entry."""
     global TWO_WAYS, ARGUMENT_SEEN
@@ -1683,6 +1684,8 @@ def segments(text):
             seg.append(t)
             if len(starts) <= MAX_KEPT:  # one more than the limit is refused; each costs a copy
                 starts.append(len(seg))
+        elif t == ";" and last in CONTINUES and tokens[k - 1] in CONTINUES | {";"}:
+            pass  # a line break after a |, && or ||: the command goes on
         elif t in SEPARATORS:
             if writes:
                 out.append(["write", None, False, writes])
@@ -1695,6 +1698,8 @@ def segments(text):
                     e[2] = True
                 if t != "&":
                     out.append(["group", None, False, closed])
+            elif t == "||" and closed:
+                out.append(["group", None, False, closed])
             seg, starts, files = [], [], set()
             if t in ("{", "("):
                 feeds = last in ("|", "|&")
@@ -1800,6 +1805,8 @@ def analyze_text(text, ctx, res, depth=0, bodies=None):
     entries, start = segments(text), 0  # where the pipeline being read starts
     fed = {}  # how far a pipeline has been judged for a shell, and for an interpreter
     feeds, begins = [], {}  # what open groups are fed: (start, end); where a fed group's pipeline starts
+    numbered = NUMBERED_INPUT.search(text)
+    own_text = False  # whether the pipeline being read starts with a text of its own
     blocks = []  # open loops, ifs and cases: whether a pipe feeds each
     for at, (op, seg, forked, tails) in enumerate(entries):
         if op == "(":
@@ -1814,7 +1821,7 @@ def analyze_text(text, ctx, res, depth=0, bodies=None):
                 judge_write(redirect, target, ctx, res)
             continue
         if op == "group":
-            start = begins.get(tails[0], tails[0])
+            start, own_text, prev_op = begins.get(tails[0], tails[0]), False, "}"
             continue
         if op == "feed":
             feeds.append((start, at))
@@ -1826,6 +1833,7 @@ def analyze_text(text, ctx, res, depth=0, bodies=None):
         if op not in ("|", "|&"):
             # What a loop, an if or a case writes comes from the commands before its last word.
             start = 0 if seg[0] in ("done", "fi", "esac") else at
+            own_text = bool(feeds) and start == at and writes_own_text(seg, ctx, bodies)
         # The commands of a loop or an if that a pipe feeds read from it as a group's do.
         if seg[0] in ("done", "fi", "esac") and blocks and blocks.pop():
             feeds.pop()
@@ -1837,7 +1845,11 @@ def analyze_text(text, ctx, res, depth=0, bodies=None):
             if word not in KEYWORDS:
                 break
         flow = []
-        sources = feeds + [(start, at)] if op in ("|", "|&") else feeds
+        sources = feeds
+        if feeds and (own_text and op in ("|", "|&") or not numbered and has_own_input(seg, bodies)):
+            sources = []
+        if op in ("|", "|&"):
+            sources = sources + [(start, at)]
         if sources and any(map(reads_commands, seg)):
             for begin, end in sources:
                 key = (begin, any(os.path.basename(w) in SHELLS for w in seg))
@@ -1881,13 +1893,35 @@ def written_text(seg, ctx, bodies):
     return found + [t for t in map(unescaped, found) if t not in found]
 
 
+NUMBERED_INPUT = re.compile(r"[0-9]<")  # `3< f` leaves standard input alone
+
+
+def outside_text(text):
+    """Whether a word or a heredoc may hold what a pipe into the loop or group around it brings: a
+    variable that `read` sets, a substitution, or standard input under a name."""
+    return ("$" in text or "`" in text or "__SUBST__" in text or PARAM_UNSAFE in text
+            or text == "-" or text.startswith(("/dev/", "/proc/")))
+
+
+def has_own_input(seg, bodies):
+    """Whether a heredoc, a here-string or a `<` file takes the place of that pipe."""
+    given = heredoc_bodies(seg, bodies) + [
+        seg[k + 1] for k, a in enumerate(seg[:-1]) if a == "__STDIN_FILE__"]
+    return bool(given) and not any(map(outside_text, given))
+
+
+def writes_own_text(seg, ctx, bodies):
+    """Whether a command writes a text of its own, and nothing that pipe brings."""
+    return bool(written_text(seg, ctx, bodies)) and not any(
+        map(outside_text, seg + heredoc_bodies(seg, bodies)))
+
+
 def judge_flow(flow, known, judge):
     """Judge what the commands before a pipe write: all of it as one text, and each part, since
-    the guard does not know which of them run. A part that cannot be read alone is no command;
-    the parts in `known` have been judged."""
-    if len(flow) > 1:
-        judge("\n".join(flow))
-    for text in dict.fromkeys(flow):
+    the guard does not know which of them run. One that cannot be read is no command; the parts
+    in `known` have been judged."""
+    whole = ["\n".join(flow)] if len(flow) > 1 else []
+    for text in whole + list(dict.fromkeys(flow)):
         if text in known:
             continue
         try:
@@ -2669,9 +2703,11 @@ PATCH_PATH = re.compile(r"^\*\*\* (Add File|Update File|Delete File|Move to): (.
 
 
 def tested_file(words, op):
-    """The path `test -f X`, `[ -f X ]` or `[[ -f X ]]` asks about, unless it is negated."""
+    """The path `test -f X`, `[ -f X ]` or `[[ -f X ]]` asks about. Only a test that
+    starts its list tells: after `x &&` it may not have run, and a ! or a group may negate it."""
     closing = {"test": [], "[": ["]"], "[[": ["]]"]}.get(words[0] if words else None)
-    if op == "!" or closing is None or words[3:] != closing or words[1:2] not in (["-f"], ["-e"], ["-s"]):
+    if (op not in (None, ";", "&", "{") or closing is None or words[3:] != closing
+            or words[1:2] not in (["-f"], ["-e"], ["-s"])):
         return None
     return words[2] if len(words) > 2 else None
 

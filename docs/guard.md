@@ -287,7 +287,9 @@ read it: a heredoc, a file given to `cat`, and what `echo` and `printf` are give
 also inside a `( … )`, a `{ … }`, a loop, an `if` or `repeat`, and through a filter
 (`echo … | cat | sh`), into a group, a loop or an `if` (`… | (sh)`), and through `sh <(…)`,
 `source <(…)`, `sh < <(…)` and `… > >(sh)`. It does not know which commands of a loop run, so it judges
-each on its own and all of them together. Strings of `python -c`, `node -e` and
+each on its own and all of them together. A shell in the loop or group with a heredoc,
+a `<` file or a pipe of its own is judged by that alone, unless it can hold what the
+outer pipe brings (a variable, a substitution, `/dev/stdin`). Strings of `python -c`, `node -e` and
 similar code are judged with their escapes read, and so is a program with the list
 of its arguments (`execFileSync("find", [".", "-delete"])`).
 
@@ -296,7 +298,8 @@ Commands Git runs itself are judged like any other: `git rebase --exec`,
 such as `core.pager` or `core.editor` (`-c` or `git config`), variables such as
 `GIT_EDITOR`, and a program such as `git-push`. A setting or variable whose value
 the guard cannot read passes (`export EDITOR="${EDITOR:-vim}"`,
-`GIT_EDITOR="$(which vim)"`).
+`GIT_EDITOR="$(which vim)"`); in the arguments of `git` and `env` the rule for
+`${…}` above still refuses a default (`git -c core.pager="${PAGER:-less}" log`).
 
 zsh's `repeat <n> cmd`, `coproc cmd` and the short form `if [[ … ]] cmd` (also
 `while`, `until`) are read as `cmd`. An
@@ -336,7 +339,9 @@ temporary directory. `.env.test` is not free: it often holds the keys of a real
 test service. A `>`, `cp`, `install` or `tee` asks only where the file is
 already there. The temporary directories are `$TMPDIR`, the scratchpad, `/tmp`
 and `/private/var/folders`. A `cp` right after `test -f <path> ||` (or `[ -f … ]`,
-`-e`, `-s`) on the same path passes, as `cp -n` does anywhere. From a directory
+`-e`, `-s`) on the same path passes, as `cp -n` does anywhere. The test must start
+its list: after `&&` or `||` (`cd app && test -f .env || cp .env.example .env`) it may
+not have run, so that asks; use `cp -n`, or put the `cd` on a line of its own. From a directory
 that only holds the guard's files among others, such as `~/.claude`, `find` is
 refused only where its `-name` or `-path` tests could select one of them.
 
