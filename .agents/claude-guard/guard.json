@@ -330,6 +330,16 @@
             "timeout": 10
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/jarvis-session-notes.py\"; [ -r \"$f\" ] || exit 0; py=/usr/bin/python3; [ -x \"$py\" ] || py=python3; exec \"$py\" -I \"$f\" --idle",
+            "asyncRewake": true,
+            "timeout": 1900
+          }
+        ]
       }
     ],
     "SessionStart": [

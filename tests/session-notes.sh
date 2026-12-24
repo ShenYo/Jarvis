@@ -1287,4 +1287,144 @@ check "hint: save the notes without asking" ctx_has "without asking"
 check "hint: suggest /compact only if auto-compact is off" ctx_has "only if auto-compact is off, suggest /compact"
 rm -f "$CLAUDE_USAGE_CACHE_FILE"
 
+# --- The idle save (#250): the second Stop hook, --idle. It waits, shortened here by an
+# argument, then wakes the agent with exit 2 and the request on stderr.
+unset DISABLE_AUTO_COMPACT CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS
+export CLAUDE_CONFIG_DIR="$root/config"; mkdir -p "$CLAUDE_CONFIG_DIR"
+now_iso() { python3 -c 'import datetime,sys; print((datetime.datetime.now(datetime.timezone.utc)+datetime.timedelta(seconds=float(sys.argv[1]))).isoformat().replace("+00:00","Z"))' "$1"; }
+req() { # tokens, seconds from now
+  usage "$1" | jq -c --arg t "$(now_iso "$2")" '.timestamp=$t'; }
+asked_at() { jq -nc --arg t "$(now_iso "$1")" '{type:"user",timestamp:$t,message:{content:"do it"}}'; }
+result_at() { jq -nc --arg t "$(now_iso "$1")" '{type:"user",timestamp:$t,message:{content:[{type:"tool_result",content:"ok"}]}}'; }
+boundary_at() { compact 300000 | jq -c --arg t "$(now_iso "$1")" '.timestamp=$t'; }
+big() { transcript < <({ asked_at -100; req "${1:-300000}" -90; }); }
+idle_json() { # session, stop_hook_active, agent id, cwd; uses $tpath
+  jq -nc --arg s "$1" --argjson a "${2:-false}" --arg g "${3:-}" --arg c "${4:-$proj}" --arg t "$tpath" \
+    '{hook_event_name:"Stop",session_id:$s,cwd:$c,transcript_path:$t,stop_hook_active:$a}
+     + (if $g == "" then {} else {agent_id:$g} end)'
+}
+err=""
+idle() { # JSON, then wait,late,poll; sets rc, out and err
+  out=$(printf '%s' "$1" | python3 -I "$hook" --idle "--idle-test=${2:-1,60,0.2}" 2>"$root/idle.err"); rc=$?
+  err=$(cat "$root/idle.err")
+}
+woke() { test "$rc" = 2 && test -z "$out" && [[ $err == *"session-notes Skill"* ]]; }
+quiet() { test "$rc" = 0 && test -z "$out$err"; }
+record() { # session: the record of what is held
+  cat "$TMPDIR"/jarvis-usage-hint-*/"$(python3 -c 'import hashlib,sys; print(hashlib.sha256((sys.argv[1]+"\0").encode()).hexdigest()[:32])' "$1")".compact.json 2>/dev/null
+}
+
+big; idle "$(idle_json i1)"
+check "idle: no notes, 300k: wakes, exit 2" woke
+check "idle: ...naming the notes file" test "${err/session-notes\/i1.md/}" != "$err"
+check "idle: ...and records the hold" jq -e '.held_tokens == 300000 and (has("blocks") | not)' <<<"$(record i1)"
+notes_file i1 >/dev/null; later 3600 "$(pre i1)"
+check "idle: notes saved after the wake pass the idle compaction" passed
+transcript < <(req 330000 0); later 3600 "$(pre i1)"
+check "idle: ...not after 30k of work" held_rc
+big; idle "$(idle_json i2)"; later 3600 "$(pre i2)"
+check "idle: a wake that saved nothing: the compaction is held" held_rc
+big; run "$(pre i3)"; run "$(pre i3)"; idle "$(idle_json i3)"
+check "idle: an existing record keeps its count" jq -e '.blocks == 2' <<<"$(record i3)"
+big; began=$(date +%s); idle "$(idle_json i4)" 3,60,0.2
+check "idle: it waits the whole time first" test $(($(date +%s) - began)) -ge 2
+
+# Leaving at once.
+big; idle "$(idle_json i10 true)"
+check "idle: a turn a Stop hook caused: no wake" quiet
+idle "$(idle_json i11 false sub)"
+check "idle: a subagent: no wake" quiet
+idle "$(idle_json i12 false "" "$open")"
+check "idle: notes Git would not ignore: no wake" quiet
+for setting in autoCompactEnabled idleCompaction; do
+  echo "{\"$setting\": false}" >"$CLAUDE_CONFIG_DIR/settings.json"; idle "$(idle_json "i13$setting")"
+  check "idle: $setting off: no wake" quiet
+done
+echo '{"autoCompactEnabled": true}' >"$CLAUDE_CONFIG_DIR/settings.json"; idle "$(idle_json i14)"
+check "idle: auto-compact on in settings: wakes" woke
+echo 'not json' >"$CLAUDE_CONFIG_DIR/settings.json"; idle "$(idle_json i15)"
+check "idle: unreadable settings: no wake" quiet
+rm "$CLAUDE_CONFIG_DIR/settings.json"
+DISABLE_AUTO_COMPACT=1 idle "$(idle_json i16)"
+check "idle: DISABLE_AUTO_COMPACT: no wake" quiet
+big 199999; idle "$(idle_json i17)"
+check "idle: under 200k: no wake" quiet
+big 200000; idle "$(idle_json i18)"
+check "idle: at 200k: wakes" woke
+big 150000; CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS=150000 idle "$(idle_json i19)"
+check "idle: a lower threshold from the environment: wakes" woke
+big 99999; CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS=5000 idle "$(idle_json i20)"
+check "idle: ...but not under 100k" quiet
+
+# Out of date while it waits. waiting: start one in the background; waited: collect it.
+waiting() { # session
+  idle_json "$1" | python3 -I "$hook" --idle --idle-test=4,60,0.2 >"$root/w.out" 2>"$root/w.err" &
+  wpid=$!; sleep 1.5
+}
+waited() { wait "$wpid"; rc=$?; out=$(cat "$root/w.out"); err=$(cat "$root/w.err"); }
+for event in UserPromptSubmit PostToolBatch PreCompact SessionStart; do
+  big; waiting "i30$event"
+  run "$(jq -nc --arg e "$event" --arg s "i30$event" --arg c "$proj" '{hook_event_name:$e,session_id:$s,cwd:$c,trigger:"manual",source:"compact"}')"
+  waited
+  check "idle: a $event meanwhile: leaves quietly" quiet
+done
+big; waiting i31; run "$(batch i31 sub)"; waited
+check "idle: a subagent's tool batch changes nothing: wakes" woke
+big; waiting i32; idle "$(idle_json i32 true)"; waited
+check "idle: a newer Stop, from a Stop hook's turn: the old one leaves" quiet
+big; waiting i33; idle "$(idle_json i33)" 4,60,0.2; newer=$rc; waited
+check "idle: a newer Stop: the old one leaves" quiet
+check "idle: ...and the newer one wakes" test "$newer" = 2
+big; waiting i34; req 301000 60 >>"$tpath"; waited
+check "idle: a newer request in the transcript: leaves" quiet
+big; waiting i35; boundary_at 60 >>"$tpath"; waited
+check "idle: a compaction in the transcript: leaves" quiet
+big; waiting i36; { echo '{"type":"last-prompt"}'; asked_at 60; } >>"$tpath"; waited
+check "idle: records that are no request: still wakes" woke
+big; waiting i37; kill -TERM "$wpid"; waited
+check "idle: SIGTERM: ends without waking" test "$rc:$out$err" = 143:
+big; idle_json i38 >"$root/i38.json"
+bash -c 'python3 -I "$1" --idle --idle-test=3,60,0.2 <"$2" >"$3" 2>&1 & sleep 1' _ "$hook" "$root/i38.json" "$root/orphan.out"
+sleep 4
+orphaned() { test ! -s "$root/orphan.out" && test -z "$(record i38)"; }
+check "idle: its parent gone: leaves quietly" orphaned
+
+# When the time has come.
+big; idle "$(idle_json i40)" 1,0.5,0.2
+check "idle: too late, the computer slept: no wake" quiet
+printf '{"five_hour":{"utilization":95,"resets_at":%d}}' $(($(date +%s) + 3600)) >"$CLAUDE_USAGE_CACHE_FILE"
+idle "$(idle_json i41)"
+check "idle: 5-hour usage at 95%: no wake" quiet
+printf '{"five_hour":{"utilization":94,"resets_at":%d}}' $(($(date +%s) + 3600)) >"$CLAUDE_USAGE_CACHE_FILE"
+idle "$(idle_json i42)"
+check "idle: ...at 94%: wakes" woke
+rm -f "$CLAUDE_USAGE_CACHE_FILE"
+
+# Notes already saved during the last turn.
+transcript < <({ asked_at -200; req 290000 -150; result_at -100; req 301000 -30; })
+old_notes i50 120; idle "$(idle_json i50)"
+check "idle: saved during the last turn: no wake" quiet
+later 3600 "$(pre i50)"
+check "idle: ...and those notes pass the idle compaction" passed
+old_notes i51 400; idle "$(idle_json i51)"
+check "idle: saved before the last turn: wakes" woke
+transcript < <({ asked_at -200; req 270000 -150; result_at -100; req 300000 -30; })
+old_notes i52 120; idle "$(idle_json i52)"
+check "idle: saved in the last turn, then 30k of work: wakes" woke
+transcript < <({ asked_at -200; req 300000 -150; boundary_at -100; req 300000 -30; })
+old_notes i53 120; idle "$(idle_json i53)"
+check "idle: saved before a compaction: wakes" woke
+
+# Any error: no wake, no output.
+idle 'not json'
+check "idle: stdin not JSON: exit 0, silent" quiet
+tpath="$root/missing.jsonl"; idle "$(idle_json i60)"
+check "idle: missing transcript: exit 0, silent" quiet
+transcript < <(usage 300000); idle "$(idle_json i61)"
+check "idle: a transcript without times: exit 0, silent" quiet
+big; run "$(pre i62)"; for f in "$TMPDIR"/jarvis-usage-hint-*/*.compact.json; do echo garbage >"$f"; done
+idle "$(idle_json i62)"
+check "idle: an unreadable record: exit 0, silent" quiet
+unset CLAUDE_CONFIG_DIR
+
 if [ "$fails" = 0 ]; then echo "all passed"; else echo "$fails failure(s)"; exit 1; fi

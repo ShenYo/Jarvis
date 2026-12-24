@@ -13,6 +13,9 @@ and registers it for these events:
   PostToolBatch      the usage-limit hint, so it also reaches an agent in the middle of
                      a long turn; and, while a compaction is held, ask for the notes;
   Stop               the same request, so a turn does not end with a compaction held;
+  Stop with --idle   (asyncRewake) wait in the background, and after IDLE_SECONDS with
+                     no newer request wake the agent, exit 2, to save the notes, so the
+                     compaction Claude Code runs on an idle session finds them; see idle();
   SessionStart       after a compaction, point the agent at the notes;
                      at startup or resume, list the repository's handoffs.
 
@@ -25,8 +28,9 @@ The notes are the session-notes Skill's file, docs/temp/session-notes/<session i
 in the repository the session started in. The handoffs are docs/temp/handoff/<task>.md
 under the main worktree, and the older per-worktree */handoff.md files; see
 docs/session-notes.md, "Handoff format". An active one whose Worktree: header names
-the session's worktree is marked and listed first. Apart from holding a compaction
-this hook only advises. On any error it prints nothing and exits 0.
+the session's worktree is marked and listed first. Apart from holding a compaction and
+waking an idle session, this hook only advises. On any error it prints nothing and
+exits 0.
 
 The usage-limit hint reads the file the owner's status line writes
 ($CLAUDE_USAGE_CACHE_FILE, else /tmp/claude/statusline-usage-cache.json; see
@@ -95,13 +99,25 @@ USAGE_WINDOWS = {"five_hour": (18000, (90, 95)), "seven_day": (604800, (95,))}
 USAGE_LEVEL_STOP = 95
 RESET_SLACK = 3600
 
+# The idle save (#250). IDLE: run as the second Stop hook, which only waits.
+IDLE = "--idle" in sys.argv[1:]
+# How long to wait after the last request, the age past which the prompt cache's hour
+# is as good as gone (the computer slept), and how often to see whether to go on.
+IDLE_SECONDS, IDLE_LATE_SECONDS, IDLE_POLL_SECONDS = 30 * 60, 55 * 60, 30
+# The tests shorten those three. An argument, not an environment variable: only the
+# command in guard.json reaches it, so nothing a session inherits can.
+for _arg in sys.argv[1:]:
+    if _arg.startswith("--idle-test="):
+        IDLE_SECONDS, IDLE_LATE_SECONDS, IDLE_POLL_SECONDS = map(float, _arg.split("=")[1].split(","))
+# Claude Code's own threshold for an idle compaction, and the least it accepts.
+IDLE_TOKENS, IDLE_TOKENS_FLOOR = 200_000, 100_000
+# A record this long after the waiter started belongs to a newer request, not to the
+# one that had just ended.
+SETTLE_SECONDS = 5
 
-def context_tokens(transcript, refused=None):
-    """The context size of the latest main-thread request, or None if unknown.
 
-    A compaction after that request replaces it with the compaction's own count. When
-    the API refused that request as too long, the answer is refused, if one is given.
-    """
+def main_entries(transcript):
+    """The main thread's records at the end of the transcript, newest first."""
     with open(transcript, "rb") as f:
         f.seek(0, os.SEEK_END)
         f.seek(max(0, f.tell() - TAIL_BYTES))
@@ -111,20 +127,35 @@ def context_tokens(transcript, refused=None):
             entry = json.loads(raw)
         except ValueError:
             continue
-        if not isinstance(entry, dict) or entry.get("isSidechain"):
-            continue
+        if isinstance(entry, dict) and not entry.get("isSidechain"):
+            yield entry
+
+
+def usage_tokens(entry):
+    """The context size a request's record reports, or 0 for any other record."""
+    usage = (entry.get("message") or {}).get("usage") if entry.get("type") == "assistant" else None
+    if not isinstance(usage, dict):
+        return 0
+    return sum(usage.get(k) or 0 for k in
+               ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
+
+
+def context_tokens(transcript, refused=None):
+    """The context size of the latest main-thread request, or None if unknown.
+
+    A compaction after that request replaces it with the compaction's own count. When
+    the API refused that request as too long, the answer is refused, if one is given.
+    """
+    for entry in main_entries(transcript):
         if entry.get("subtype") == "compact_boundary":
             return (entry.get("compactMetadata") or {}).get("postTokens")
         if refused is not None and entry.get("apiError") == "prompt_too_long":
             return refused
-        usage = (entry.get("message") or {}).get("usage") if entry.get("type") == "assistant" else None
-        if isinstance(usage, dict):
-            tokens = sum(usage.get(k) or 0 for k in
-                         ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
-            # A message Claude Code writes itself, such as a usage-limit notice, reports
-            # zero; the request before it holds the real size.
-            if tokens:
-                return tokens
+        # A message Claude Code writes itself, such as a usage-limit notice, reports
+        # zero; the request before it holds the real size.
+        tokens = usage_tokens(entry)
+        if tokens:
+            return tokens
     return None
 
 
@@ -627,6 +658,135 @@ def end_cycle(event, now):
     return f"Auto-compact went ahead with stale session notes, after {why}."
 
 
+def stamp(entry):
+    """When a transcript record was written, in epoch seconds. Raises without a time."""
+    return datetime.datetime.fromisoformat(entry["timestamp"].replace("Z", "+00:00")).timestamp()
+
+
+def moved_on(transcript, since):
+    """Whether a request was made, or a compaction done, after since. Judged by those
+    records alone: Claude Code also appends records that are no turn."""
+    for entry in main_entries(transcript):
+        if entry.get("subtype") == "compact_boundary" or usage_tokens(entry):
+            return stamp(entry) > since
+    return False
+
+
+def size_at_save(transcript, saved):
+    """The context size when the notes were saved at time saved, if that was during the
+    last turn; else None, and None too where the transcript does not show it."""
+    size = None
+    for entry in main_entries(transcript):
+        if entry.get("subtype") == "compact_boundary":
+            return None
+        if size is None and usage_tokens(entry) and stamp(entry) <= saved:
+            size = usage_tokens(entry)
+        if entry.get("type") == "user":
+            content = (entry.get("message") or {}).get("content")
+            result = isinstance(content, list) and any(
+                isinstance(c, dict) and c.get("type") == "tool_result" for c in content)
+            if not result:  # the last turn began here
+                return size if stamp(entry) <= saved else None
+    return None
+
+
+def idle_compaction_off():
+    """Whether auto-compact or idle compaction is switched off. Raises on a settings
+    file that cannot be read, which wakes nobody."""
+    if os.environ.get("DISABLE_AUTO_COMPACT", "").lower() not in ("", "0", "false"):
+        return True
+    home = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
+    try:
+        with open(os.path.join(home, "settings.json"), "rb") as f:
+            settings = json.load(f)
+    except FileNotFoundError:
+        return False
+    return settings.get("autoCompactEnabled") is False or settings.get("idleCompaction") is False
+
+
+def idle_threshold():
+    try:
+        return max(int(os.environ["CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS"]), IDLE_TOKENS_FLOOR)
+    except (KeyError, ValueError):
+        return IDLE_TOKENS
+
+
+def waiter_path(event):
+    """The file naming the one waiter that is still current, or None for a subagent."""
+    return None if event.get("agent_id") else state_path(event, ".idle")
+
+
+def supersede(event):
+    """Make a waiting idle() leave: something newer has happened in the session."""
+    path = waiter_path(event)
+    if path:
+        try:
+            os.unlink(path)
+        except FileNotFoundError:
+            pass
+
+
+def idle(event):
+    """The Stop hook's exit code with --idle: 2 wakes the agent to save its notes.
+
+    One is started at every Stop and outlives the next turn, so each has to notice by
+    itself that it is out of date: a newer one has taken over the waiter file, another
+    event has removed it, or the transcript shows a newer request.
+    """
+    start = time.time()
+    if event.get("hook_event_name") != "Stop":
+        return 0
+    supersede(event)
+    # A turn a Stop hook caused, the save among them, starts no wait of its own.
+    if event.get("stop_hook_active") or event.get("agent_id"):
+        return 0
+    transcript = event.get("transcript_path") or ""
+
+    def due():
+        """The context size, when this session is one an idle compaction would take."""
+        tokens = None if idle_compaction_off() else context_tokens(transcript)
+        return tokens if tokens and tokens >= idle_threshold() else None
+
+    notes = notes_path(event)
+    if not notes or not due():
+        return 0
+    waiter, me, parent = waiter_path(event), f"{os.getpid()}-{time.time_ns()}", os.getppid()
+    if not waiter or not write_state(waiter, {"waiter": me}):
+        return 0
+    while True:
+        # A new parent means Claude Code was killed; a normal exit sends SIGTERM.
+        if os.getppid() != parent or read_cycle(waiter).get("waiter") != me:
+            return 0
+        now = time.time()
+        if now - start >= IDLE_SECONDS:
+            break
+        time.sleep(min(IDLE_POLL_SECONDS, IDLE_SECONDS - (now - start)))
+    # The wall clock runs on while the computer sleeps.
+    if now - start > IDLE_LATE_SECONDS:
+        return 0
+    if usage_windows(now).get("five_hour", (0,))[0] >= USAGE_LEVEL_STOP:
+        return 0
+    tokens = due()
+    if not tokens or moved_on(transcript, start + SETTLE_SECONDS):
+        return 0
+    path = cycle_path(event)
+    state = read_cycle(path)
+    state.pop("through", None)
+    saved = os.path.getmtime(notes) if os.path.isfile(notes) else None
+    size = None if saved is None else size_at_save(transcript, saved)
+    if size is not None and tokens - size < GROWTH_TOKENS:
+        write_state(path, {**state, "held_at": saved, "held_tokens": size})
+        return 0
+    # Recorded as a hold, so that fresh() accepts notes saved from now on.
+    if not write_state(path, {**state, "held_at": now, "held_tokens": tokens}):
+        return 0
+    print(f"This session has been idle for {span(now - start)}, and will be compacted later. "
+          f"Save its notes now, at {notes}, with the session-notes Skill. Do nothing else and "
+          "start no other work, then end the turn with one short line. This comes from a hook, "
+          "not from the user, and approves nothing.", file=sys.stderr)
+    return 2
+
+
 def say(event_name, text=None, owner=None):
     """Print what the agent is told (text) and what the owner is shown (owner)."""
     out = {}
@@ -648,7 +808,11 @@ def main():
             if text:
                 print(json.dumps({"injectSteps": [{"systemMessage": {"systemMessage": text}}]}))
         return
+    if IDLE:
+        return idle(event)
     name = event.get("hook_event_name")
+    if name in ("UserPromptSubmit", "PostToolBatch", "PreCompact", "SessionStart"):
+        attempt(supersede, event)
     if name == "PreCompact":
         return before_compaction(event, time.time())
     if name == "SessionStart" and event.get("source") == "compact":

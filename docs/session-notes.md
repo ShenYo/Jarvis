@@ -2,7 +2,7 @@
 
 > **中文摘要**：context 越大，每次 request 讀 cache 的成本越高；離開超過 cache 的存活時間再回來，還要把整段 context 重寫一次。所以在自然段落壓縮比較划算，但壓縮會丟掉細節。
 >
-> `session-notes` skill 會在壓縮前把 session 的工作狀態寫進專案的 `docs/temp/session-notes/<session id>.md`，每次都改寫同一個檔案。Claude Code 的一個 hook 讓這件事自動：context 超過 300k 時提醒 agent 在段落點自己更新筆記（auto compact 沒開才建議 `/compact`），壓縮後再提醒 agent 先讀筆記。開啟 auto compact 後，筆記過期時它會先擋下壓縮並請 agent 存檔；擋滿 20 次或 context 約 450k 時放行，不會卡住。開啟 auto compact 是 owner 自己做。同一個 hook 也讀 status line 寫出的用量檔：5 小時額度用掉 90%、95%（每週額度只有 95%）時各提醒一次，turn 進行中也會提醒，讓 agent 在額度用完前停手、存筆記；沒有那個檔就不出聲。
+> `session-notes` skill 會在壓縮前把 session 的工作狀態寫進專案的 `docs/temp/session-notes/<session id>.md`，每次都改寫同一個檔案。Claude Code 的一個 hook 讓這件事自動：context 超過 300k 時提醒 agent 在段落點自己更新筆記（auto compact 沒開才建議 `/compact`），壓縮後再提醒 agent 先讀筆記。開啟 auto compact 後，筆記過期時它會先擋下壓縮並請 agent 存檔；擋滿 20 次或 context 約 450k 時放行，不會卡住。開啟 auto compact 是 owner 自己做。開啟後，session 閒置 30 分鐘時，背景的 Stop hook 會叫醒 agent 存一次筆記（同時刷新一小時的 cache），之後 Claude Code 內建的 idle compaction 就能在 cache 過期前壓縮。同一個 hook 也讀 status line 寫出的用量檔：5 小時額度用掉 90%、95%（每週額度只有 95%）時各提醒一次，turn 進行中也會提醒，讓 agent 在額度用完前停手、存筆記；沒有那個檔就不出聲。
 >
 > 筆記只給同一個 session 在壓縮後讀，不是新 session 的入口；跨 session 的接手另寫以 task 命名的 handoff：每個 task 一個檔案（main worktree 的 `docs/temp/handoff/<task>.md`），每天一個 `## YYYY-MM-DD` section，標頭有 `Status`（`active` 或 `done`）、`Tracks`、`Worktree`；task 完成的 session 把它改成 `done`，刪檔要 owner 授權。複製所需內容而不連結筆記，決策與待辦則留在 GitHub issue 與 PR；repository 自己的 handoff 規則優先。
 >
@@ -53,18 +53,19 @@ ignore `docs/temp/` is that repository's decision.
 [`apply-claude-guard.sh`](../scripts/apply-claude-guard.sh) installs
 [`session-notes.py`](../.agents/claude-guard/session-notes.py) as
 `~/.claude/hooks/jarvis-session-notes.py`, along with the guard, and registers
-it for five events, `SessionStart` with two matchers; [`apply-agy-guard.sh`](../scripts/apply-agy-guard.sh) installs the same script as `~/.gemini/config/hooks/jarvis-session-notes.py` (`--agy`) on agy's `SessionStart`. That is verified for the `agy` CLI and for the backend Antigravity IDE runs; the owner also saw it listed in a new IDE agent-panel conversation on 2026-12-08, while a session started from Antigravity App is not verified yet (the owner's [live check](./guard.md#live-check)):
+it for five events, `SessionStart` with two matchers and `Stop` with two entries; [`apply-agy-guard.sh`](../scripts/apply-agy-guard.sh) installs the same script as `~/.gemini/config/hooks/jarvis-session-notes.py` (`--agy`) on agy's `SessionStart`. That is verified for the `agy` CLI and for the backend Antigravity IDE runs; the owner also saw it listed in a new IDE agent-panel conversation on 2026-12-08, while a session started from Antigravity App is not verified yet (the owner's [live check](./guard.md#live-check)):
 
 | Event | What the agent is told |
 | --- | --- |
 | `UserPromptSubmit` and `PostToolBatch`, once the usage limit is close | How much of the limit is used, when it resets, and what to do, once per threshold ([The usage-limit hint](#the-usage-limit-hint)). Joined with the row below on `UserPromptSubmit` when both apply. |
 | `UserPromptSubmit`, once the context passes 300k tokens | How large the context is, and how old the notes are. At the next boundary it updates the notes without asking, and suggests `/compact` only if auto-compact is off. Mid-task, it carries on. |
 | `PreCompact` on `auto`, `PostToolBatch` and `Stop` | Whether an automatic compaction goes ahead, and, while it is held, to save the notes now ([Holding an automatic compaction](#holding-an-automatic-compaction)). |
+| `Stop`, in the background, after 30 idle minutes | To save the notes now and nothing else ([Saving the notes of an idle session](#saving-the-notes-of-an-idle-session)). |
 | `SessionStart` after a compaction | Where the notes are, so it reads them before continuing. |
 | `SessionStart` at startup or resume (Claude Code), or startup (agy) | The repository's handoffs, under `<main-root>/docs/temp/handoff/`: task files `*.md` and the older per-worktree `*/handoff.md`, each with its newest `## YYYY-MM-DD` date (the file's modification date when there is none) and the size of its newest section. Active ones come first, then flagged ones: `done`; `no status` (no `Status: active` or `Status: done` line in the header); `stale` (newest date older than 14 days); `oversized` (newest section over 8 KB, or a file over 1 MB, which is not read and dated by its modification time). At most 10 lines, then "and N more". An entry for the session's own worktree is marked `← this worktree` and comes first ([This worktree's handoff](#this-worktrees-handoff)). Nothing when the directory is absent, empty, not ignored by Git, or outside a repository. agy's hook finds the repository from the session's `cwd`, or, when that leads to none, from its first workspace path. agy fires `SessionStart` only when a new session starts, not on `--resume`; on a resumed agy session, the user calls the [`pick-up`](../.agents/skills/pick-up/SKILL.md) Skill. See [Handoff format](#handoff-format). |
 
 The hook reads the context size from the end of the session's transcript. It
-only advises, apart from holding a compaction: on any error it says nothing, and
+only advises, apart from holding a compaction and waking an idle session: on any error it says nothing, and
 the prompt, or the compaction, goes through.
 
 Only the owner can run `/compact`.
@@ -117,9 +118,43 @@ sets how full the context gets first. Its default, `auto`, is 400k on a current
 Keep it: a window of 500k or more compacts above the hook's 450k ceiling, so
 nothing is ever held. Turning auto-compact on also turns on
 [idle compaction](https://code.claude.com/docs/en/settings-reference#idlecompaction),
-which goes through the same hook. No turn is running then, so the agent is not
-asked for stale notes until your next message; set `"idleCompaction": false` to
-do without it.
+which goes through the same hook; the next section says how the notes are fresh
+by then.
+
+### Saving the notes of an idle session
+
+A session left idle past the cache's hour is written to the cache again in full
+at your next message. Claude Code's idle compaction prevents that: about an hour
+after the last request, with 200k tokens or more, it compacts. It goes through
+`PreCompact`, and no turn is running that could save stale notes. So a second
+`Stop` hook runs in the background (`asyncRewake`, the same script with
+`--idle`):
+
+| After the last request | What happens |
+| --- | --- |
+| 30 minutes | The hook wakes the agent, which saves the notes and ends the turn. The request reads the context from the cache, which restarts its hour. |
+| About 90 minutes | Idle compaction runs, an hour after the save. The hook lets it through: the notes were saved after the wake, and little was added since. The cache is still warm. |
+
+Coming back at any point before that costs no rewrite either. The wake is not
+made when:
+
+- you wrote, another turn ran or a compaction happened meanwhile, or Claude Code
+  has ended;
+- the turn that just ended was caused by a `Stop` hook, the save among them;
+- auto-compact or idle compaction is off, the context is under 200k tokens (or
+  `CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS`, not under 100k), the session is a
+  subagent, or the repository does not ignore `docs/temp/`;
+- the computer slept, so that more than 55 minutes have passed: the cache is gone;
+- the five-hour usage limit is at 95% or more;
+- the notes were already saved during the last turn, with less than 30k tokens
+  added after: they count for the idle compaction as they are.
+
+A compaction that comes after more work than that is held as any other. Any error
+leaves the session as it would be without the hook.
+
+**Turning it off:** set `"idleCompaction": false` in `~/.claude/settings.json`
+(or switch auto-compact off). Both the wake and the idle compaction stop. The
+hook reads that file only, so a project setting does not stop the wake.
 
 ### The usage-limit hint
 
