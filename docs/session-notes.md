@@ -53,7 +53,7 @@ ignore `docs/temp/` is that repository's decision.
 [`apply-claude-guard.sh`](../scripts/apply-claude-guard.sh) installs
 [`session-notes.py`](../.agents/claude-guard/session-notes.py) as
 `~/.claude/hooks/jarvis-session-notes.py`, along with the guard, and registers
-it for five events, `SessionStart` with two matchers and `Stop` with two entries; [`apply-agy-guard.sh`](../scripts/apply-agy-guard.sh) installs the same script as `~/.gemini/config/hooks/jarvis-session-notes.py` (`--agy`) on agy's `SessionStart`. That is verified for the `agy` CLI and for the backend Antigravity IDE runs; the owner also saw it listed in a new IDE agent-panel conversation on 2026-12-08, while a session started from Antigravity App is not verified yet (the owner's [live check](./guard.md#live-check)):
+it for six events, `SessionStart` with two matchers and `Stop` with two entries; [`apply-agy-guard.sh`](../scripts/apply-agy-guard.sh) installs the same script as `~/.gemini/config/hooks/jarvis-session-notes.py` (`--agy`) on agy's `SessionStart`. That is verified for the `agy` CLI and for the backend Antigravity IDE runs; the owner also saw it listed in a new IDE agent-panel conversation on 2026-12-08, while a session started from Antigravity App is not verified yet (the owner's [live check](./guard.md#live-check)):
 
 | Event | What the agent is told |
 | --- | --- |
@@ -61,6 +61,7 @@ it for five events, `SessionStart` with two matchers and `Stop` with two entries
 | `UserPromptSubmit`, once the context passes 300k tokens | How large the context is, and how old the notes are. At the next boundary it updates the notes without asking, and suggests `/compact` only if auto-compact is off. Mid-task, it carries on. |
 | `PreCompact` on `auto`, `PostToolBatch` and `Stop` | Whether an automatic compaction goes ahead, and, while it is held, to save the notes now ([Holding an automatic compaction](#holding-an-automatic-compaction)). |
 | `Stop`, in the background, after 30 idle minutes | To save the notes now and nothing else ([Saving the notes of an idle session](#saving-the-notes-of-an-idle-session)). |
+| `SessionEnd` | Nothing: it ends a waiting idle save, so that one left over from before `/clear` does not wake the new session. |
 | `SessionStart` after a compaction | Where the notes are, so it reads them before continuing. |
 | `SessionStart` at startup or resume (Claude Code), or startup (agy) | The repository's handoffs, under `<main-root>/docs/temp/handoff/`: task files `*.md` and the older per-worktree `*/handoff.md`, each with its newest `## YYYY-MM-DD` date (the file's modification date when there is none) and the size of its newest section. Active ones come first, then flagged ones: `done`; `no status` (no `Status: active` or `Status: done` line in the header); `stale` (newest date older than 14 days); `oversized` (newest section over 8 KB, or a file over 1 MB, which is not read and dated by its modification time). At most 10 lines, then "and N more". An entry for the session's own worktree is marked `← this worktree` and comes first ([This worktree's handoff](#this-worktrees-handoff)). Nothing when the directory is absent, empty, not ignored by Git, or outside a repository. agy's hook finds the repository from the session's `cwd`, or, when that leads to none, from its first workspace path. agy fires `SessionStart` only when a new session starts, not on `--resume`; on a resumed agy session, the user calls the [`pick-up`](../.agents/skills/pick-up/SKILL.md) Skill. See [Handoff format](#handoff-format). |
 
@@ -80,7 +81,9 @@ its notes:
    missing. Claude Code tries again before its next request. The notes are fresh
    when they were saved within the last 15 minutes, or since the last attempt
    was held with less than 30k tokens added to the context after it. (A rewind
-   after a held attempt hides that much new work from this measure.)
+   after a held attempt hides that much new work from this measure.) Notes saved
+   during the last turn also count, however long ago, while less than 30k tokens
+   were added after the save.
 2. At the next `PostToolBatch`, the agent is asked to save them, and again after
    every five further attempts held. At the end of a turn, `Stop` asks once. The
    words are harmless if a compaction has just happened.
@@ -138,8 +141,8 @@ after the last request, with 200k tokens or more, it compacts. It goes through
 Coming back at any point before that costs no rewrite either. The wake is not
 made when:
 
-- you wrote, another turn ran or a compaction happened meanwhile, or Claude Code
-  has ended;
+- you wrote, another turn ran or a compaction happened meanwhile, or the session
+  has ended (`/clear` included);
 - the turn that just ended was caused by a `Stop` hook, the save among them;
 - auto-compact or idle compaction is off, the context is under 200k tokens (or
   `CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS`, not under 100k), the session is a
@@ -149,12 +152,16 @@ made when:
 - the notes were already saved during the last turn, with less than 30k tokens
   added after: they count for the idle compaction as they are.
 
+The idle compaction accepts notes by that same measure: saved during the last turn,
+with less than 30k added after the save, the writing of the notes itself not counted.
+So what the save turn reads before it writes does not hold the compaction.
+
 A compaction that comes after more work than that is held as any other. Any error
 leaves the session as it would be without the hook.
 
 **Turning it off:** set `"idleCompaction": false` in `~/.claude/settings.json`
 (or switch auto-compact off). Both the wake and the idle compaction stop. The
-hook reads that file only, so a project setting does not stop the wake.
+hook reads that file only, so a project or managed setting does not stop the wake.
 
 ### The usage-limit hint
 

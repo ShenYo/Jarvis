@@ -1317,15 +1317,11 @@ record() { # session: the record of what is held
 big; idle "$(idle_json i1)"
 check "idle: no notes, 300k: wakes, exit 2" woke
 check "idle: ...naming the notes file" test "${err/session-notes\/i1.md/}" != "$err"
-check "idle: ...and records the hold" jq -e '.held_tokens == 300000 and (has("blocks") | not)' <<<"$(record i1)"
-notes_file i1 >/dev/null; later 3600 "$(pre i1)"
-check "idle: notes saved after the wake pass the idle compaction" passed
-transcript < <(req 330000 0); later 3600 "$(pre i1)"
-check "idle: ...not after 30k of work" held_rc
+check "idle: ...and records nothing" test -z "$(record i1)"
 big; idle "$(idle_json i2)"; later 3600 "$(pre i2)"
 check "idle: a wake that saved nothing: the compaction is held" held_rc
 big; run "$(pre i3)"; run "$(pre i3)"; idle "$(idle_json i3)"
-check "idle: an existing record keeps its count" jq -e '.blocks == 2' <<<"$(record i3)"
+check "idle: an existing record is left alone" jq -e '.blocks == 2' <<<"$(record i3)"
 big; began=$(date +%s); idle "$(idle_json i4)" 3,60,0.2
 check "idle: it waits the whole time first" test $(($(date +%s) - began)) -ge 2
 
@@ -1362,7 +1358,7 @@ waiting() { # session
   wpid=$!; sleep 1.5
 }
 waited() { wait "$wpid"; rc=$?; out=$(cat "$root/w.out"); err=$(cat "$root/w.err"); }
-for event in UserPromptSubmit PostToolBatch PreCompact SessionStart; do
+for event in UserPromptSubmit PostToolBatch PreCompact SessionStart SessionEnd; do
   big; waiting "i30$event"
   run "$(jq -nc --arg e "$event" --arg s "i30$event" --arg c "$proj" '{hook_event_name:$e,session_id:$s,cwd:$c,trigger:"manual",source:"compact"}')"
   waited
@@ -1415,6 +1411,26 @@ transcript < <({ asked_at -200; req 300000 -150; boundary_at -100; req 300000 -3
 old_notes i53 120; idle "$(idle_json i53)"
 check "idle: saved before a compaction: wakes" woke
 
+# The idle compaction, about an hour after the save: the save turn read the whole notes
+# file before writing it. saved: a turn whose save request is at 360k, then what follows.
+out_req() { req "$1" "$2" | jq -c --argjson n "$3" '.message.usage.output_tokens=$n'; } # tokens, when, output
+saved() { # session, then records after the save, on stdin
+  transcript < <({ asked_at -4000; req 300000 -3990; result_at -3900; out_req 360000 -3700 "${2:-0}"; result_at -3599; cat; })
+  old_notes "$1" 3600
+}
+saved i70 < <(req 362000 -3590); run "$(pre i70)"
+check "idle compaction: saved after 60k, 2k since: let through" passed
+saved i71 < <(req 400000 -3590); run "$(pre i71)"
+check "idle compaction: 40k added after the save: held" held_rc
+saved i72 < <(req 362000 -3590; asked_at -1800; req 363000 -1790); run "$(pre i72)"
+check "idle compaction: a later turn: held" held_rc
+saved i73 25000 < <(req 413000 -3590); run "$(pre i73)"
+check "idle compaction: the save's own output is not work added after it" passed
+saved i74 25000 < <(req 415000 -3590); run "$(pre i74)"
+check "idle compaction: ...30k past that output is: held" held_rc
+saved i75 < <(req 362000 -3590; asked_at -100); run "$(pre i75)"
+check "idle compaction: a local command since, which made no request: let through" passed
+
 # Any error: no wake, no output.
 idle 'not json'
 check "idle: stdin not JSON: exit 0, silent" quiet
@@ -1422,9 +1438,6 @@ tpath="$root/missing.jsonl"; idle "$(idle_json i60)"
 check "idle: missing transcript: exit 0, silent" quiet
 transcript < <(usage 300000); idle "$(idle_json i61)"
 check "idle: a transcript without times: exit 0, silent" quiet
-big; run "$(pre i62)"; for f in "$TMPDIR"/jarvis-usage-hint-*/*.compact.json; do echo garbage >"$f"; done
-idle "$(idle_json i62)"
-check "idle: an unreadable record: exit 0, silent" quiet
 unset CLAUDE_CONFIG_DIR
 
 if [ "$fails" = 0 ]; then echo "all passed"; else echo "$fails failure(s)"; exit 1; fi

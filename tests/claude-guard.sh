@@ -97,7 +97,7 @@ notes_groups() { # event -> "index<TAB>matcher" of each session-notes group
 }
 check "fresh: session-notes groups are UserPromptSubmit, SessionStart compact and startup|resume" test \
   "$( { notes_groups UserPromptSubmit; notes_groups SessionStart; } | cut -f2 | tr '\n' ,)" = ",compact,startup|resume,"
-for ev in UserPromptSubmit PostToolBatch SessionStart PreCompact Stop; do
+for ev in UserPromptSubmit PostToolBatch SessionStart PreCompact Stop SessionEnd; do
   while IFS=$'\t' read -r i m; do
     cmd=$(jq -r --arg ev "$ev" --argjson i "$i" '.hooks[$ev][$i].hooks[0].command' "$s")
     out=$(echo '{}' | CLAUDE_CONFIG_DIR="$root/no-such-dir" bash -c "$cmd" 2>&1); rc=$?
@@ -178,9 +178,12 @@ out=$(echo '{}' | HOME="$dir/nohome" CLAUDE_CONFIG_DIR="$dir" bash -c "$cmd" 2>/
 check "installed doctor command runs the hook, which reports a missing checkout" jq -e '.hookSpecificOutput.additionalContext | contains("scripts/doctor.sh is missing")' <<<"$out"
 check "fresh: record lists the guard's deny rules as its own" q_file "(.owned[\"permissions.deny\"] | sort) == ($(jq -c '.permissions.deny | sort' "$guard"))" "$r"
 
+installed SessionEnd '{"reason":"clear"}'
+check "installed SessionEnd command is silent: exit 0" test "$rc:$out" = "0:"
+
 # An upgrade: settings and record as the guard before the idle save left them.
 sandbox
-old=$(alt_guard 'del(.hooks.Stop[1])')
+old=$(alt_guard 'del(.hooks.Stop[1], .hooks.SessionEnd)')
 run_with "$old"
 check "upgrade: the old guard installs one Stop group" q '.hooks.Stop | length == 1'
 run --check; rc=$?
@@ -189,6 +192,10 @@ run
 check "upgrade: the idle save is added after the Stop hook, once" q '[.hooks.Stop[] | .hooks[0].command | contains("--idle")] == [false, true]'
 run --check; rc=$?
 check "upgrade: then --check exit 0" test "$rc" = 0
+check "upgrade: the SessionEnd entry is added" q '.hooks.SessionEnd | length == 1'
+# A later revision without the two entries takes them out again.
+run_with "$old"
+check "removal: the idle save and its SessionEnd entry leave the settings" q '(.hooks.Stop | length == 1) and ((.hooks.SessionEnd // []) == [])'
 
 # 2. Existing settings: everything the person wrote survives.
 sandbox

@@ -16,6 +16,7 @@ and registers it for these events:
   Stop with --idle   (asyncRewake) wait in the background, and after IDLE_SECONDS with
                      no newer request wake the agent, exit 2, to save the notes, so the
                      compaction Claude Code runs on an idle session finds them; see idle();
+  SessionEnd         end that wait: after /clear the waiter would wake the new session;
   SessionStart       after a compaction, point the agent at the notes;
                      at startup or resume, list the repository's handoffs.
 
@@ -591,8 +592,11 @@ def before_compaction(event, now):
     if not notes:
         return 0
     state = read_cycle(path)
-    tokens = context_tokens(event.get("transcript_path") or "", refused=math.inf)
-    if tokens is None or fresh(notes, state, now, tokens):
+    transcript = event.get("transcript_path") or ""
+    tokens = context_tokens(transcript, refused=math.inf)
+    # The idle save is an hour old by the time Claude Code compacts an idle session.
+    if (tokens is None or fresh(notes, state, now, tokens)
+            or saved_in_last_turn(transcript, notes, tokens)):
         return 0
     blocks = state.get("blocks", 0)
     if type(blocks) is not int or blocks < 0:
@@ -673,21 +677,39 @@ def moved_on(transcript, since):
 
 
 def size_at_save(transcript, saved):
-    """The context size when the notes were saved at time saved, if that was during the
-    last turn; else None, and None too where the transcript does not show it."""
-    size = None
+    """The context size once the notes were saved at time saved, if that was during the
+    last turn; else None, and None too where the transcript does not show it.
+
+    The size includes the saving request's own output: a rewrite of the notes is part of
+    that, and can be most of GROWTH_TOKENS by itself.
+    """
+    size, answered = None, False
     for entry in main_entries(transcript):
         if entry.get("subtype") == "compact_boundary":
             return None
-        if size is None and usage_tokens(entry) and stamp(entry) <= saved:
-            size = usage_tokens(entry)
+        tokens = usage_tokens(entry)
+        if tokens:
+            answered = True
+            if size is None and stamp(entry) <= saved:
+                size = tokens + (entry["message"]["usage"].get("output_tokens") or 0)
         if entry.get("type") == "user":
             content = (entry.get("message") or {}).get("content")
             result = isinstance(content, list) and any(
                 isinstance(c, dict) and c.get("type") == "tool_result" for c in content)
-            if not result:  # the last turn began here
-                return size if stamp(entry) <= saved else None
+            # The last turn began here. A record no request followed, such as a local
+            # command's, began none.
+            if not result and answered:
+                return size
     return None
+
+
+def saved_in_last_turn(transcript, notes, tokens):
+    """Whether the notes were saved during the last turn, with little added to the
+    context, now tokens, since. No where that cannot be told."""
+    if not os.path.isfile(notes):
+        return False
+    size = attempt(size_at_save, transcript, os.path.getmtime(notes))
+    return size is not None and tokens - size < GROWTH_TOKENS
 
 
 def idle_compaction_off():
@@ -769,16 +791,8 @@ def idle(event):
     tokens = due()
     if not tokens or moved_on(transcript, start + SETTLE_SECONDS):
         return 0
-    path = cycle_path(event)
-    state = read_cycle(path)
-    state.pop("through", None)
-    saved = os.path.getmtime(notes) if os.path.isfile(notes) else None
-    size = None if saved is None else size_at_save(transcript, saved)
-    if size is not None and tokens - size < GROWTH_TOKENS:
-        write_state(path, {**state, "held_at": saved, "held_tokens": size})
-        return 0
-    # Recorded as a hold, so that fresh() accepts notes saved from now on.
-    if not write_state(path, {**state, "held_at": now, "held_tokens": tokens}):
+    # before_compaction() accepts these notes by the same rule, so nothing is recorded.
+    if saved_in_last_turn(transcript, notes, tokens):
         return 0
     print(f"This session has been idle for {span(now - start)}, and will be compacted later. "
           f"Save its notes now, at {notes}, with the session-notes Skill. Do nothing else and "
@@ -811,7 +825,7 @@ def main():
     if IDLE:
         return idle(event)
     name = event.get("hook_event_name")
-    if name in ("UserPromptSubmit", "PostToolBatch", "PreCompact", "SessionStart"):
+    if name in ("UserPromptSubmit", "PostToolBatch", "PreCompact", "SessionStart", "SessionEnd"):
         attempt(supersede, event)
     if name == "PreCompact":
         return before_compaction(event, time.time())
