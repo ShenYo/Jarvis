@@ -124,7 +124,7 @@ runner 或別人的筆電上沒有這個 repository 的副本。因此專案所�
 ## 目前盤點
 
 這個 checkout 有 37 個 canonical `SKILL.md` 檔案、37 個 Claude bridge links、37 個
-Codex bridge links，以及 32 筆 lock entries。除了在這裡撰寫的 `session-notes`、`ship-pr`、`pick-up`、`compact-session-notes` 與 `close-session`，每個
+Codex bridge links，以及 32 筆 lock entries。除了在這裡撰寫的 `session-notes`、`ship-pr`、`pick-up`、`compact-session-notes` 與 `wrap-up-session`，每個
 canonical Skill 都是 CLI-managed，而且全部可由 Claude Code 與 Codex 經由 bridge、由
 agy 原生讀取。下面最後一個指令只會印出這五個。
 

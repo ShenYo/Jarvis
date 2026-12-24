@@ -29,7 +29,7 @@ upstream repository, recorded in
 [`.agents/.skill-lock.json`](./.agents/.skill-lock.json) with the upstream tree
 hash. As of 2026-10-24 every one of them is byte-identical to the tree recorded
 at install time; keep it that way. The exceptions, `session-notes`, `ship-pr`,
-`pick-up`, `compact-session-notes` and `close-session`, are
+`pick-up`, `compact-session-notes` and `wrap-up-session`, are
 written here, have no lock entry, and are named in
 [`scripts/check-skill-lock.sh`](./scripts/check-skill-lock.sh).
 

@@ -136,7 +136,7 @@ Every Skill here is CLI-managed except
 [`ship-pr`](../.agents/skills/ship-pr/SKILL.md),
 [`pick-up`](../.agents/skills/pick-up/SKILL.md),
 [`compact-session-notes`](../.agents/skills/compact-session-notes/SKILL.md) and
-[`close-session`](../.agents/skills/close-session/SKILL.md), which are written
+[`wrap-up-session`](../.agents/skills/wrap-up-session/SKILL.md), which are written
 here and have no lock entry;
 [`check-skill-lock.sh`](../scripts/check-skill-lock.sh) names them. What else is
 locally maintained is the bridge script, the personal instructions, the Claude Code guard, the Git hooks and
