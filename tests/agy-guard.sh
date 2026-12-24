@@ -15,6 +15,7 @@ repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 apply="${APPLY_AGY_GUARD:-$repo/scripts/apply-agy-guard.sh}"
 src="$repo/.agents/claude-guard/bash-guard.py"
 notes_src="$repo/.agents/claude-guard/session-notes.py"
+idle_src="$repo/.agents/claude-guard/agy-idle.py"
 # Remove the sandbox on exit unless JARVIS_TEST_KEEP=1: the guard checks the
 # commands an agent runs, not what a test script does inside itself, so the
 # cleanup trap does not step around it (#165, #167). Setting the traps before
@@ -74,6 +75,10 @@ check "fresh: jarvis-guard group has PreToolUse matcher run_command" q '."jarvis
 check "fresh: one command handler, timeout 10, runs /bin/sh -c with -I and --agy" q '."jarvis-guard".PreToolUse[0].hooks | length == 1 and .[0].type == "command" and .[0].timeout == 10 and (.[0].command | startswith("/bin/sh -c \u0027") and contains("-I") and contains("hooks/jarvis-guard.py") and endswith("--agy\u0027"))'
 check "fresh: jarvis-guard SessionStart flat list with --agy" q '."jarvis-guard".SessionStart | length == 1 and .[0].type == "command" and .[0].timeout == 10 and (.[0].command | startswith("/bin/sh -c \u0027") and contains("[ -f \"$f\" ] || exit 0") and contains("-I") and contains("hooks/jarvis-session-notes.py") and endswith("--agy\u0027"))'
 
+check "fresh: idle hook is the repository's, copied" test -f "$cfg/hooks/jarvis-agy-idle.py" -a ! -L "$cfg/hooks/jarvis-agy-idle.py"
+check "fresh: idle hook matches" cmp -s "$idle_src" "$cfg/hooks/jarvis-agy-idle.py"
+check "fresh: jarvis-guard Stop flat list, timeout 10, without arguments" q '."jarvis-guard".Stop | length == 1 and .[0].type == "command" and .[0].timeout == 10 and (.[0].command | contains("[ -f \"$f\" ] || exit 0") and contains("-I") and contains("hooks/jarvis-agy-idle.py") and endswith("\"$f\"\u0027"))'
+
 # 2. Idempotent re-run
 snapshot >"$dir/snap.before"
 run; rc=$?
@@ -112,7 +117,7 @@ run
 check "session-notes drift: re-run restores hook" cmp -s "$notes_src" "$cfg/hooks/jarvis-session-notes.py"
 
 # A destination that is a link, even to an identical file, is not a copy.
-for pair in "jarvis-guard.py:$src" "jarvis-session-notes.py:$notes_src"; do
+for pair in "jarvis-guard.py:$src" "jarvis-session-notes.py:$notes_src" "jarvis-agy-idle.py:$idle_src"; do
   hook_file=${pair%%:*}; target=${pair#*:}
   sandbox
   run
@@ -134,13 +139,13 @@ done
 for kind in link directory; do
   sandbox
   mkdir -p "$cfg/hooks" "$dir/somedir"
-  last="$cfg/hooks/jarvis-session-notes.py"
+  last="$cfg/hooks/jarvis-agy-idle.py"
   if [ "$kind" = link ]; then ln -s "$dir/somedir" "$last"; else mkdir "$last"; fi
   run; rc=$?
   refused() {
     test "$rc" != 0 && grep -qF "$last is a directory, or a link to one" "$dir/out" &&
       grep -qF 'Nothing was written' "$dir/out" && test -z "$(ls -A "$dir/somedir")" &&
-      test "$(ls -A "$cfg/hooks")" = jarvis-session-notes.py && test ! -e "$h"
+      test "$(ls -A "$cfg/hooks")" = jarvis-agy-idle.py && test ! -e "$h"
   }
   link_kept() { [ "$kind" != link ] || test "$(readlink "$last")" = "$dir/somedir"; }
   both() { refused && link_kept; }
@@ -149,7 +154,7 @@ for kind in link directory; do
   [ "$kind" != directory ] || check "hook destination is a directory: apply prints no cmp error" quiet
   run --check; rc=$?
   named() {
-    test "$rc" = 1 && grep -qF "$last is a directory, or a link to one, not a copy of $notes_src" "$dir/out" &&
+    test "$rc" = 1 && grep -qF "$last is a directory, or a link to one, not a copy of $idle_src" "$dir/out" &&
       ! grep -qF "$last differs from" "$dir/out"
   }
   check "hook destination is a directory ($kind): --check says so" named
@@ -164,7 +169,7 @@ tree_of() { (cd "$1" && find . ! -name out | sort | while IFS= read -r f; do
 fake_checkout() {
   co="$root/co-$n"; fake="$co/scripts/apply-agy-guard.sh"
   mkdir -p "$co/scripts" "$co/.agents/claude-guard" "$co/inside"
-  cp "$apply" "$fake"; cp "$src" "$notes_src" "$co/.agents/claude-guard/"
+  cp "$apply" "$fake"; cp "$src" "$notes_src" "$idle_src" "$co/.agents/claude-guard/"
 }
 run_in() { HOME="$dir" bash "$fake" "$@" >"$dir/out" 2>&1; }
 says_inside() { grep -qF "$cfg/hooks/jarvis-guard.py resolves inside this checkout (" "$dir/out"; }
@@ -396,6 +401,7 @@ uninstalled_both() {
     test ! -e "$cfg/hooks/jarvis-guard.py" -a ! -e "$cfg/hooks/jarvis-session-notes.py"
 }
 check "uninstall: installed session-notes before removal and removed both hooks cleanly" uninstalled_both
+check "uninstall: removed the idle hook too" test ! -e "$cfg/hooks/jarvis-agy-idle.py"
 
 echo
 if [ "$fails" -gt 0 ]; then echo "$fails of $total failed"; exit 1; fi

@@ -436,7 +436,8 @@ mrun --dry-run
   jq -e '."jarvis-guard" != null' "$H/.gemini/config/hooks.json" >/dev/null &&
   logg "^would edit  $H/.gemini/config/hooks\.json" &&
   logg "^would remove  $H/.gemini/config/hooks/jarvis-guard\.py" &&
-  logg "^would remove  $H/.gemini/config/hooks/jarvis-session-notes\.py"; } &&
+  logg "^would remove  $H/.gemini/config/hooks/jarvis-session-notes\.py" &&
+  logg "^would remove  $H/.gemini/config/hooks/jarvis-agy-idle\.py"; } &&
   ok "agy guard dry-run: reports would edit hooks.json and would remove both agy hooks without changing them" || bad "agy guard dry-run" "$log"
 mrun --remove
 jq -S 'del(."jarvis-guard")' "$H/.gemini/config/hooks.json" >"$root/agy-others.after"
@@ -447,6 +448,7 @@ jq -S 'del(."jarvis-guard")' "$H/.gemini/config/hooks.json" >"$root/agy-others.a
   logg "^edited   $H/.gemini/config/hooks\.json" &&
   logg "^removed  $H/.gemini/config/hooks/jarvis-guard\.py" &&
   logg "^removed  $H/.gemini/config/hooks/jarvis-session-notes\.py" &&
+  logg "^removed  $H/.gemini/config/hooks/jarvis-agy-idle\.py" &&
   logg "^left     $H/.gemini/config/hooks\.json\.guard-backup" &&
   logg "^left     $H/.gemini/config/hooks\.json\.uninstall-backup"; } &&
   ok "agy guard remove: takes out jarvis-guard and both agy hooks, keeps herdr/orca-status byte-for-byte and backups" || bad "agy guard remove" "$log"

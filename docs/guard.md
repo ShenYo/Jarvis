@@ -599,7 +599,7 @@ bash ~/.Jarvis/tests/codex-guard.sh
 
 ## agy
 
-[`apply-agy-guard.sh`](../scripts/apply-agy-guard.sh) gives agy sessions (`agy` CLI, last fully live-checked on 1.5.22 with partial reruns on 1.5.26 and 1.5.30, and Antigravity IDE 2.36.0) the same protection through a user-level `PreToolUse` hook and lists repository [handoffs](./session-notes.md#handoff-format) at session start: it copies `bash-guard.py` to `~/.gemini/config/hooks/jarvis-guard.py` (`PreToolUse`, `matcher: "run_command"`, `--agy`) and `session-notes.py` to `~/.gemini/config/hooks/jarvis-session-notes.py` (flat `SessionStart`, `--agy`), merging both into the top-level `"jarvis-guard"` group in `~/.gemini/config/hooks.json` while leaving every other group (`herdr`, `orca-status`) untouched. The listing is verified in the `agy` CLI, in the backend Antigravity IDE runs, and by the owner in a new IDE agent-panel conversation (2026-12-08); a session started from Antigravity App is not verified yet (the last row of the [live check](#live-check)). Like Codex, the guard answers `deny` for permanently prohibited operations, human-review checkpoints and [recoverable deletions](#recoverable-deletions-ask), telling the agent to state the exact command and let the user run it, or do it in a runtime that can ask.
+[`apply-agy-guard.sh`](../scripts/apply-agy-guard.sh) gives agy sessions (`agy` CLI, last fully live-checked on 1.5.22 with partial reruns on 1.5.26 and 1.5.30, and Antigravity IDE 2.36.0) the same protection through a user-level `PreToolUse` hook and lists repository [handoffs](./session-notes.md#handoff-format) at session start: it copies `bash-guard.py` to `~/.gemini/config/hooks/jarvis-guard.py` (`PreToolUse`, `matcher: "run_command"`, `--agy`) and `session-notes.py` to `~/.gemini/config/hooks/jarvis-session-notes.py` (flat `SessionStart`, `--agy`), and [`agy-idle.py`](../.agents/claude-guard/agy-idle.py) to `~/.gemini/config/hooks/jarvis-agy-idle.py` (flat `Stop`; it [saves and compacts an idle session](./session-notes.md#agy-an-idle-session-on-the-shared-server) on agy's shared server), merging all three into the top-level `"jarvis-guard"` group in `~/.gemini/config/hooks.json` while leaving every other group (`herdr`, `orca-status`) untouched. The listing is verified in the `agy` CLI, in the backend Antigravity IDE runs, and by the owner in a new IDE agent-panel conversation (2026-12-08); a session started from Antigravity App is not verified yet (the last row of the [live check](#live-check)). Like Codex, the guard answers `deny` for permanently prohibited operations, human-review checkpoints and [recoverable deletions](#recoverable-deletions-ask), telling the agent to state the exact command and let the user run it, or do it in a runtime that can ask.
 
 ```sh
 bash ~/.Jarvis/scripts/apply-agy-guard.sh          # copy the hooks, merge hooks.json, keep a .guard-backup
@@ -627,6 +627,7 @@ The tests run in a sandbox `HOME` and never touch the real `~/.gemini`:
 
 ```sh
 bash ~/.Jarvis/tests/agy-guard.sh
+bash ~/.Jarvis/tests/agy-idle.sh
 ```
 
 ### Live check
@@ -722,7 +723,7 @@ Run this checklist on your real `HOME` after applying the guard to confirm live 
    f=$(realpath ~/.gemini/config/hooks.json) &&
      tmp=$(mktemp "$f.XXXXXX") &&
      if cp -p "$f" "$tmp" && jq 'del(."jarvis-guard")' "$f" >"$tmp" && mv "$tmp" "$f"; then
-       for h in jarvis-guard.py jarvis-session-notes.py; do
+       for h in jarvis-guard.py jarvis-session-notes.py jarvis-agy-idle.py; do
          if jq -e --arg n "hooks/$h" '[.. | strings | select(contains($n))] | length == 0' "$f" >/dev/null; then
            rm -f ~/.gemini/config/hooks/"$h"
          else
