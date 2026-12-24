@@ -81,7 +81,7 @@ front_matter_error() {
 
 # Every Skill written here is named in the list; the per-Skill cases below read
 # that list, so one missing from it would otherwise drop out of them silently.
-for name in session-notes ship-pr pick-up; do
+for name in session-notes ship-pr pick-up trim-notes close-session; do
   case " $maintained " in
     *" $name "*) ok "$name: is in the maintained list" ;;
     *) bad "$name: is in the maintained list" ;;

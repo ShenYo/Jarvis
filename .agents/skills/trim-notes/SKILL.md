@@ -1,0 +1,34 @@
+---
+name: trim-notes
+description: Settle a milestone, then save and trim this session's notes, ready for /compact.
+disable-model-invocation: true
+---
+
+# Trim notes
+
+The owner calls this when a piece of work is done but the session goes on. The
+plain save is the [`session-notes`](../session-notes/SKILL.md) Skill; this one
+first moves out what the finished work no longer needs.
+
+## 1. Settle the milestone
+
+For each item in the notes that the finished work covers:
+
+- a decision recorded "only here" that others need: write it to its issue or
+  pull request;
+- a lesson: propose its home, as "Promoting lessons" in
+  `~/.Jarvis/docs/session-notes.md` says. It stays in the notes until it is there;
+- an open item that is done: check the source (`gh`, `git`), then move it to Done.
+
+Done when no item about the finished work is left in State or Open.
+
+## 2. Save and trim
+
+Run the [`session-notes`](../session-notes/SKILL.md) Skill. Its trim rules and
+its soft limit are the only ones.
+
+## 3. Report
+
+Say the size before and after, what was dropped or moved and where to, and the
+proposals waiting for the owner. Name anything still running or half-done: a
+compaction costs more there. Then suggest `/compact`, which only the owner can run.
