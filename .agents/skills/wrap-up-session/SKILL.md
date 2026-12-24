@@ -15,7 +15,7 @@ say so and stop.
 
 Run the [`session-notes`](../session-notes/SKILL.md) Skill first, so the file holds
 the conversation up to now. Where it can write no file, take the same items from the
-conversation itself in steps 2 and 3, and leave out step 4.
+conversation itself in steps 2 and 3; step 4 then has no notes to clear.
 
 The files are `docs/temp/session-notes/<session id>.md` and its backups,
 `<session id>.*.bak.md`, under the root that `git rev-parse --show-toplevel`
@@ -59,10 +59,10 @@ be lost. Git does not hold the notes. Ask, and wait for a yes: calling this Skil
 is not that yes. `~/.Jarvis/docs/git-guideline/safety-boundary.md` says who runs
 each removal, worktrees and branches included.
 
-For the notes and scratch files: in Claude Code, run `trash` on the literal paths, one call, nothing else on
-the line. In Codex and agy, hand the owner that line. Where there is no `trash`
-command, hand them an `rm` line under the warning **Irreversible**: nothing brings
-these files back.
+For the notes and scratch files: in Claude Code, run `trash` on the literal paths,
+one call, nothing else on the line. In Codex and agy, hand the owner that line.
+Where there is no `trash` command, hand them an `rm` line under the warning
+**Irreversible**: nothing brings these files back.
 
 Done when each thing on the list is gone, handed to the owner as a command, or
 kept by the owner.
