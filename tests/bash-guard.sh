@@ -548,6 +548,11 @@ for sw in off on; do
   probe allow 'FOO=1 gh pr create --title x'
   probe allow 'git -c core.editor=true push origin feat/y'
   probe allow 'git -c user.name=x push origin feat/y'
+  probe allow "git -c credential.helper='!gh auth git-credential' fetch origin"
+  probe allow "git -c credential.https://github.com.helper='!gh auth git-credential' ls-remote origin"
+  probe deny "git -c credential.helper='!gh auth git-credential' push origin feat/y"
+  probe deny "GH_TOKEN=x git rebase --exec 'gh pr create --title t' main"
+  probe allow "git rebase --exec 'gh pr create --title t' main"
 done
 unset JARVIS_REQUIRE_AGENT_IDENTITY; drop_identity
 echo "== agent identity applied: an empty environment, and the GIT_CONFIG_* variables that count"
@@ -2404,6 +2409,46 @@ for c in "git config alias.st status" "git config alias.unstage 'reset HEAD --'"
          "GIT_SEQUENCE_EDITOR='sed -i s/pick/edit/' git rebase -i main" "git -c core.pager=cat log" "git-lfs status"; do
   probe allow "$c"
 done
+
+echo "== PR #248 round 1: comments, arrays, settings, loops and reasons"
+c=$'# find the sources\nfind . \\( -name \'*.ts\' -o -name \'*.js\' \\)'
+probe allow "$c"
+hook_args="--codex"; probe allow "$c"; hook_args=""
+probe allow $'# match calls\ngit grep -n foo\\(\\)'
+probe allow $'# don\'t stop\nfind . \\( -name a \\)'
+probe allow $'sh -c \'# find\nfind . \\( -name a \\)\''
+probe allow $'bash <<\'EOF\'\n# find\nfind . \\( -name a \\)\nEOF'
+probe allow $'#\\\ngit status \\\\)'
+probe allow $'files=(\n  # sources & docs, don\'t sort\n  \'a b\'\n  c\n)\necho ${files[@]}'
+probe allow $'a=(# first\n  a.ts # main; it\'s first\n  b.ts\n)\nls "${a[@]}"'
+probe deny $'a=(x \\ # <"\n'"$F"$'\n")'
+probe deny $'a=(x \\ # <"\n'"$F"$'\n" y)'
+probe deny $'a=(x# <"\n'"$F"$'\n")'
+probe deny $'cat <# \'\n'"$D"$'\n# \''
+probe deny $'cat ># \'\n'"$D"$'\n# \''
+probe deny "{ echo 'git push \\'; echo '--force origin x'; } | sh"
+probe deny 'git reset --har{c..e}'
+probe deny $'echo ${x:-$\'\\\'}\n'"$D"$'\n#\'}'
+probe deny 'x=f; git push -$x origin feat/y' "$feat"
+probe ask "git rebase --exec 'gh pr merge 3' main"
+probe ask "GIT_EDITOR='gh pr merge 3' git commit"
+for c in 'export EDITOR="${EDITOR:-vim}"' 'export PAGER=$(which less)' 'GIT_EDITOR="$(which vim)" git commit' 'git config gpg.program $(which gpg)' \
+         'docker run --rm -e EDITOR="${EDITOR:-vi}" x' 'git -c core.editor="$(which vim)" commit'; do
+  probe allow "$c"
+done
+probe deny "export EDITOR=\"sh -c '$X'\""
+probe deny "git rebase --exec '\$(which rm) -rf x' main"
+for c in 'while true; do sh; done' 'while read -r l; do if true; then ls; fi; sh; done' 'if true; then sh; fi' 'if sh; then ls; fi' 'for i in 1; do sh; done' \
+         'until false; do for i in 1; do bash -s; done; done'; do
+  probe deny "echo \"$F\" | $c"
+done
+for c in "echo \"$F\" | while read -r l; do echo \"\$l\"; done; sh -c ls" "echo \"$F\" | while read -r l; do echo; done; echo ls | sh" \
+         'cat hosts | while read -r h; do bash check.sh "$h"; done' 'git branch | while read -r b; do git log -1 "$b"; done' \
+         'ls | if true; then cat; fi | sort'; do
+  probe allow "$c"
+done
+reason_is "a push from a program's variable says so" "*the program's own variables*" "python3 -c 'import subprocess; subprocess.run([\"git\", \"push\", \"origin\", b])'"
+reason_is "a program on a heredoc's line says where to put it" '*in a file or on one line*' $'cat <<\'EOF\' | jq \'.a | {\nb: 1}\'\n{}\nEOF'
 
 echo "== PR #186 round 1: arithmetic, brace groups, continuations and the fallback"
 # A body of $((...)) holding a quote, backslash, [ ], # ; or a newline outside a nested

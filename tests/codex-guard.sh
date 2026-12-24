@@ -835,6 +835,7 @@ for c in \
   'git rebase --exec "git reset --hard" main'; do
   probe deny "$c" "$feat" 'Codex guard: *'
 done
+probe none $'# find the sources\nfind . \\( -name \'*.ts\' -o -name \'*.js\' \\)' "$feat"
 probe deny 'rm -rf build' "$feat" "$pro"
 probe deny 'bash -c "git reset --hard HEAD"' "$feat" "$pro"
 probe deny 'git worktree remove --force ../wt' "$feat" "$pro"

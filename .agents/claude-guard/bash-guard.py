@@ -67,10 +67,10 @@ GUARD = "Codex guard" if CODEX else ("agy guard" if AGY else "Claude guard")
 
 # Every git lookup shares one budget, well inside the hook's 10 s timeout (the
 # one apply-codex-guard.sh writes for Codex; guard.json's for Claude Code): a
-# hook that times out blocks the call under Claude Code, which is safe but
-# unhelpful, and under Codex runs it. The 6 s budget leaves 4 s for the
-# interpreter to start and for the analysis outside the git lookups. A lookup
-# that runs out of budget answers "unknown", which asks or refuses. Nor is another
+# hook that times out blocks the call under Claude Code, because guard.json sets
+# `onFailure: "block"` for it, which is safe but unhelpful, and under Codex runs
+# it. The 6 s budget leaves 4 s for the interpreter to start and for the
+# analysis outside the git lookups. A lookup that runs out of budget answers "unknown", which asks or refuses. Nor is another
 # reading of a command (_Readings) started once it is spent: that one refuses.
 DEADLINE = time.monotonic() + 6
 
@@ -696,7 +696,8 @@ HEREDOC_CONTINUED_LINE_REASON = (
     "its line in a backslash)")
 HEREDOC_LINE_RUNS_ON_REASON = (
     "a string or a substitution opened after a << goes on past the end of its line, so the shell "
-    "runs the next lines as part of the command, not as the body; close it on the line with the <<")
+    "runs the next lines as part of the command, not as the body; close it on the line with the "
+    "<<, or put a program of several lines in a file or on one line")
 BODY_SUB_HEREDOC_REASON = (
     "a substitution in an unquoted heredoc holds a <<, so the guard cannot tell where the "
     "substitution ends; quote the word (<<'EOF'), or run it before the heredoc and use a variable")
@@ -928,9 +929,10 @@ PID_QUOTE_REASON = (
 ARRAY_OPENER = re.compile(r"(?:^|[ \t\n;&|(])[A-Za-z_][A-Za-z0-9_]*(?:\[[^\]\n]*\])?\+?=\Z")
 ARRAY_VALUE = "\x1f__ARRAY__\x1f"
 # In an array value: what bash takes for a syntax error, after which it runs the next line, and
-# the strings and nested brackets around it.
+# the comments, strings and nested brackets around it.
 ARRAY_PART = re.compile(
-    r"""\\.|(?P<string>\$'(?:\\.|[^'\\])*'|'[^']*'|"(?:\\.|[^"\\])*")|[$<>=]?\(|[)\n]|(?P<odd>[<>;&|])""",
+    r"""\\.|(?<=[ \t\n(])\#[^\n]*|"""
+    r"""(?P<string>\$'(?:\\.|[^'\\])*'|'[^']*'|"(?:\\.|[^"\\])*")|[$<>=]?\(|[)\n]|(?P<odd>[<>;&|])""",
     re.S)
 ARRAY_REASON = (
     "an array value holds a < > ; & or | before a string that spans lines: bash gives up on the "
@@ -1409,14 +1411,14 @@ def cut_substitutions(text, subs, problems, depth=0, in_body=False):
         # After an escaped or continued blank the # may join the word before it, so that one
         # is read both as a comment and as text (READINGS). So is one after a ), which ends a
         # subshell or a glob (one that ends a substitution goes on with the word), or a < or >.
-        if (c == "#" and quote is None and (
-                (i == 0 or text[i - 1] in " \t\n;&|(")
-                and not (text[i - 2:i - 1] == "\\" and READINGS.other())
-                or text[i - 1] in ")<>" and not out[-1].startswith("__SUBST__")
-                and not READINGS.other())):
-            j = text.find("\n", i)
-            i = n if j < 0 else j
-            continue
+        if c == "#" and quote is None:
+            before, escaped = text[i - 1] if i else "\n", i > 1 and text[i - 2] == "\\"
+            if (before in " \t\n;&|(" and not (escaped and READINGS.other())
+                    or before in ")<>" and not out[-1].startswith("__SUBST__")
+                    and not READINGS.other()):
+                j = text.find("\n", i)
+                i = n if j < 0 else j
+                continue
         out.append(c)
         i += 1
     return "".join(out)
@@ -1472,6 +1474,7 @@ REDIRECTS = {">", ">>", "<", "<>", ">&", "<&", "&>", "&>>", ">|"} | set(ZSH_REDI
 # `always` follows a } in zsh ({ try } always { cleanup }); with a { joined to the next word,
 # the group is read by the brace rule below.
 KEYWORDS = {"then", "do", "else", "elif", "if", "while", "until", "time", "!", "always"}
+BLOCK_OPENERS = {"while", "until", "if", "for", "select", "case"}
 
 
 OPERATORS = sorted(SEPARATORS | REDIRECTS | {"<<<"}, key=len, reverse=True)
@@ -1797,6 +1800,7 @@ def analyze_text(text, ctx, res, depth=0, bodies=None):
     entries, start = segments(text), 0  # where the pipeline being read starts
     fed = {}  # how far a pipeline has been judged for a shell, and for an interpreter
     feeds, begins = [], {}  # what open groups are fed: (start, end); where a fed group's pipeline starts
+    blocks = []  # open loops, ifs and cases: whether a pipe feeds each
     for at, (op, seg, forked, tails) in enumerate(entries):
         if op == "(":
             outer.append(ctx)
@@ -1822,6 +1826,16 @@ def analyze_text(text, ctx, res, depth=0, bodies=None):
         if op not in ("|", "|&"):
             # What a loop, an if or a case writes comes from the commands before its last word.
             start = 0 if seg[0] in ("done", "fi", "esac") else at
+        # The commands of a loop or an if that a pipe feeds read from it as a group's do.
+        if seg[0] in ("done", "fi", "esac") and blocks and blocks.pop():
+            feeds.pop()
+        for word in seg:
+            if word in BLOCK_OPENERS:
+                blocks.append(op in ("|", "|&") and word is seg[0])
+                if blocks[-1]:
+                    feeds.append((start, at))
+            if word not in KEYWORDS:
+                break
         flow = []
         sources = feeds + [(start, at)] if op in ("|", "|&") else feeds
         if sources and any(map(reads_commands, seg)):
@@ -3275,9 +3289,10 @@ GIT_COMMAND_ENV = {"GIT_EDITOR", "GIT_SEQUENCE_EDITOR", "GIT_PAGER", "PAGER", "E
                    "GIT_SSH", "GIT_SSH_COMMAND", "GIT_EXTERNAL_DIFF", "GIT_ASKPASS"}
 
 
-def judge_run(what, text, ctx, res, depth, later=False):
-    """Judge a text Git is told to run. With `later` it only defines what a later command runs:
-    then what is prohibited is refused, and nothing asked."""
+def judge_run(what, text, ctx, res, depth, setting=False, later=False):
+    """Judge a text Git is told to run. A `setting` names a program, often through a variable or
+    a lookup (`${EDITOR:-vim}`), so one the guard cannot read passes. With `later` too, it only
+    defines what a later command runs, and nothing is asked."""
     found = Result()
     try:
         analyze_text(text, ctx.copy(), found, depth + 1)
@@ -3286,20 +3301,21 @@ def judge_run(what, text, ctx, res, depth, later=False):
     for why in found.deny:
         if why not in found.unreadable:
             res.no("%s: %s" % (what, why))
-        elif not later:
+        elif not setting:
             res.unsure("%s: %s" % (what, why))
     if not later:
         for why in found.ask:
             res.check("%s: %s" % (what, why))
         for write in found.writes:
-            res.github_write(write)
+            if write != "gh auth git-credential":  # a credential helper: a fetch asks it too
+                res.github_write(write)
 
 
 def judge_git_env(words, ctx, res, depth):
     for word in words:
         name, _, value = word.partition("=")
         if value and name in GIT_COMMAND_ENV:
-            judge_run("%s names a command" % name, value, ctx, res, depth)
+            judge_run("%s names a command" % name, value, ctx, res, depth, setting=True)
 
 
 def judge_config(o, ctx, res, depth):
@@ -3312,9 +3328,10 @@ def judge_config(o, ctx, res, depth):
     if key.lower().startswith("alias."):
         ctx.aliases[key.lower()] = value
         text = value[1:] if value.startswith("!") else "git " + value
-        judge_run("the git alias %s" % key[6:], text, ctx, res, depth, later=True)
+        judge_run("the git alias %s" % key[6:], text, ctx, res, depth, setting=True, later=True)
     elif GIT_COMMAND_KEY.match(key.lower()):
-        judge_run("git config %s names a command" % key, value.lstrip("!"), ctx, res, depth)
+        judge_run("git config %s names a command" % key, value.lstrip("!"), ctx, res, depth,
+                  setting=True)
 
 
 def run_values(args, letter, long, minlen):
@@ -3363,7 +3380,8 @@ def analyze_git(args, ctx, res, depth, alias_depth=0, overrides=None):
             key, _, value = val.partition("=")
             overrides[key.lower()] = value
             if GIT_COMMAND_KEY.match(key.lower()):
-                judge_run("git -c %s names a command" % key, value.lstrip("!"), ctx, res, depth)
+                judge_run("git -c %s names a command" % key, value.lstrip("!"), ctx, res, depth,
+                          setting=True)
             git_config_key(key, res)
             git_identity_key(key, res)
         elif name == "--config-env":
@@ -3484,7 +3502,8 @@ def push_unreadable(directory, o):
     """Why Git cannot answer about this push, or None. A word may hold an option (`$f`)."""
     if any("$" in word or "`" in word or "__SUBST__" in word
            for word in o.pos + [name for name, _ in o.long] + ["".join(o.short)]):
-        return "a remote, branch, refspec or option holds a `$` or a substitution"
+        return ("a remote, branch, refspec or option holds a `$` or a substitution, or is a value from "
+                "the program's own variables")
     if run_git(directory, "rev-parse", "--git-dir") is None:
         return ("Git gave no answer for the directory it runs in, which is unknown, comes from a "
                 "variable, cannot be read, does not exist yet or is not a repository")
@@ -4523,7 +4542,7 @@ def _every_reading(command, cwd):
     worst, count = _judge(command, cwd), 1
     while not worst.refuses() and READINGS.advance():
         # Refuse with a reason rather than overrun the hook's 10 s timeout, on which Codex
-        # runs the command (Claude Code blocks it).
+        # runs the command (Claude Code blocks it, by guard.json's `onFailure: "block"`).
         if count == MAX_READINGS or time.monotonic() > DEADLINE:
             worst.unsure(TOO_MANY_READINGS_REASON if count == MAX_READINGS else OUT_OF_TIME_REASON)
             break

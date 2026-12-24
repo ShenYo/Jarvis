@@ -341,6 +341,7 @@ for c in \
   probe_cmd deny "$c"
 done
 probe_cmd allow 'make &> build.log'
+probe_cmd allow $'# find the sources\nfind . \\( -name \'*.ts\' -o -name \'*.js\' \\)'
 probe_cmd deny "git reset --hard HEAD~1"
 probe_cmd deny "rm -rf /tmp/something"
 probe_cmd deny "git branch -d old"

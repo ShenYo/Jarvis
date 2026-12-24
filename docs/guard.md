@@ -55,9 +55,9 @@ For a push, the hook works out where it goes the way git would: the
 and configured push refspecs, and the remote's own default branch. A push to
 a repository in a scratch directory on this machine skips the checkpoint.
 When Git gives no answer, because the directory is unknown, unreadable or does
-not exist yet, or a branch or refspec comes from a variable or a substitution,
-the hook refuses the push and says how to write it
-([Asked or refused](#asked-or-refused)). Where Git answers and the destination
+not exist yet, or a remote, branch or refspec comes from a variable (one of the
+shell, or of a program that starts Git) or a substitution, the hook refuses the
+push and says how to write it ([Asked or refused](#asked-or-refused)). Where Git answers and the destination
 is still open, such as a bare push from a detached HEAD, it asks.
 
 One merge is not a checkpoint: `gh pr merge <n> --auto -R owner/repo` (or a pull request URL),
@@ -214,7 +214,7 @@ prohibited. When it cannot parse the command at all, it refuses it if it names
   after the terminator. A `<<word` in quotes or in a comment counts too, so
   `grep '<<EOF' f \` with a line after it is refused: write it on one line. Nor
   may a string or a substitution opened after the `<<` go on past that line:
-  close it there.
+  close it there, or put a program of several lines in a file or on one line.
   A heredoc in a substitution needs its closing `)` on a line after the
   terminator: `$(cat <<EOF)` on one line is refused, as is a heredoc in
   backticks, and a body line there that starts with the word and holds a `)`,
@@ -285,7 +285,7 @@ directory before it: write `f() { …; }` or `git -C`.
 What a pipeline feeds to a shell or an interpreter is judged where the guard can
 read it: a heredoc, a file given to `cat`, and what `echo` and `printf` are given,
 also inside a `( … )`, a `{ … }`, a loop, an `if` or `repeat`, and through a filter
-(`echo … | cat | sh`), into a group (`… | (sh)`), and through `sh <(…)`,
+(`echo … | cat | sh`), into a group, a loop or an `if` (`… | (sh)`), and through `sh <(…)`,
 `source <(…)`, `sh < <(…)` and `… > >(sh)`. It does not know which commands of a loop run, so it judges
 each on its own and all of them together. Strings of `python -c`, `node -e` and
 similar code are judged with their escapes read, and so is a program with the list
@@ -294,7 +294,9 @@ of its arguments (`execFileSync("find", [".", "-delete"])`).
 Commands Git runs itself are judged like any other: `git rebase --exec`,
 `git bisect run`, `git submodule foreach`, `git difftool -x`, an alias or a setting
 such as `core.pager` or `core.editor` (`-c` or `git config`), variables such as
-`GIT_EDITOR`, and a program such as `git-push`.
+`GIT_EDITOR`, and a program such as `git-push`. A setting or variable whose value
+the guard cannot read passes (`export EDITOR="${EDITOR:-vim}"`,
+`GIT_EDITOR="$(which vim)"`).
 
 zsh's `repeat <n> cmd`, `coproc cmd` and the short form `if [[ … ]] cmd` (also
 `while`, `until`) are read as `cmd`. An
@@ -309,6 +311,10 @@ What still passes, besides script files and what a program builds at run time:
   code strings joined with `+` or a format;
 - what a function, a variable or a program other than `echo`, `printf` and `cat`
   writes to a shell, and the words `printf` puts together from a format;
+- a shell fed in a less direct way: a `<(…)` read by a program other than a shell or
+  behind an option, a `=(…)`, a device such as `/dev/stdin` named as the script, a
+  shell on another host or in a container, and the words `xargs` reads;
+- a program's arguments in anything but a list of plain strings;
 - the syntax only a shell older or rarer than zsh, bash 3.2 and dash has.
 
 ### Databases, `.env` files and the guard itself
@@ -371,7 +377,7 @@ and does not call it prohibited:
 
 | Refused | Send instead |
 | --- | --- |
-| A `git push` Git gave no answer about: the directory is unknown, unreadable, not there yet or not a repository, or a remote, branch, refspec or option holds a `$` or a substitution | `git -C <absolute path> push <remote> <branch>`, written out; a push in a call of its own when the worktree or branch is made in the same call |
+| A `git push` Git gave no answer about: the directory is unknown, unreadable, not there yet or not a repository, or a remote, branch, refspec or option holds a `$` or a substitution, or is a value from a program's own variables (`subprocess.run(['git','push','origin',b])`) | `git -C <absolute path> push <remote> <branch>`, written out; a push in a call of its own when the worktree or branch is made in the same call |
 | `gh pr merge --auto`/`--disable-auto` that is not the one accepted form, a text inside a script included | The exact command the refusal gives, on its own; a script that only holds the text goes in a file |
 | A `gh api` request body that cannot be read, on `graphql` or a write, or an `--input` body that is not JSON on `graphql`, `pulls/{n}` or `issues/{n}` | `--input <path>` or `-F field=@<path>`, a literal path to a file that exists before the call |
 
