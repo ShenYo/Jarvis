@@ -12,7 +12,7 @@
 # installed a Skill over it, and the check fails.
 set -uo pipefail
 
-maintained=" session-notes ship-pr pick-up "
+maintained=" session-notes-sync ship-pr pick-up session-notes session-notes-compact session-notes-wrap-up "
 
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 lock="$repo/.agents/.skill-lock.json"

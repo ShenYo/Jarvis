@@ -1,0 +1,5 @@
+interface:
+  display_name: "Show Session Notes"
+  short_description: "Show where this session stands"
+policy:
+  allow_implicit_invocation: false

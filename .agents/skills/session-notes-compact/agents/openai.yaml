@@ -1,0 +1,5 @@
+interface:
+  display_name: "Compact Session Notes"
+  short_description: "Settle a milestone and trim the session notes"
+policy:
+  allow_implicit_invocation: false

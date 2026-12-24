@@ -1,0 +1,5 @@
+interface:
+  display_name: "Wrap Up Session"
+  short_description: "Hand over open work, then clear the session notes"
+policy:
+  allow_implicit_invocation: false
