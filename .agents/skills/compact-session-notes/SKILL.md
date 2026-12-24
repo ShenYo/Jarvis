@@ -12,7 +12,8 @@ first moves out what the finished work no longer needs.
 
 ## 1. Settle the milestone
 
-For each item in the notes that the finished work covers:
+Note the size of the notes file. Then, for each item in it that the finished work
+covers:
 
 - a decision recorded "only here" that others need: write it to its issue or
   pull request;
@@ -20,7 +21,8 @@ For each item in the notes that the finished work covers:
   `~/.Jarvis/docs/session-notes.md` says. It stays in the notes until it is there;
 - an open item that is done: check the source (`gh`, `git`), then move it to Done.
 
-Done when no item about the finished work is left in State or Open.
+Done when everything finished about that work is in Done. What still waits on
+someone, such as a merge or a proposal, stays in Open.
 
 ## 2. Save and trim
 
