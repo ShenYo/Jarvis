@@ -1,10 +1,10 @@
 ---
-name: trim-notes
+name: compact-session-notes
 description: Settle a milestone, then save and trim this session's notes, ready for /compact.
 disable-model-invocation: true
 ---
 
-# Trim notes
+# Compact session notes
 
 The owner calls this when a piece of work is done but the session goes on. The
 plain save is the [`session-notes`](../session-notes/SKILL.md) Skill; this one

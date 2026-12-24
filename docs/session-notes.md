@@ -6,7 +6,7 @@
 >
 > 筆記只給同一個 session 在壓縮後讀，不是新 session 的入口；跨 session 的接手另寫以 task 命名的 handoff：每個 task 一個檔案（main worktree 的 `docs/temp/handoff/<task>.md`），每天一個 `## YYYY-MM-DD` section，標頭有 `Status`（`active` 或 `done`）、`Tracks`、`Worktree`；task 完成的 session 把它改成 `done`，刪檔要 owner 授權。複製所需內容而不連結筆記，決策與待辦則留在 GitHub issue 與 PR；repository 自己的 handoff 規則優先。
 >
-> 每次存檔都依「是否還需要」精簡：完成項目只留 7 天，已記錄在別處的決策只留連結，owner 的指示和未完成事項不因時間刪除；約 25 KB 是 soft limit。整份檔案超過 30 天沒更新就算過期，只列出來，由 owner 刪除。工作告一段落時可用 `/trim-notes` 整理；確定不再回到這個 session 時，離開前用 `/close-session` 交接並把它的筆記移到垃圾桶。
+> 每次存檔都依「是否還需要」精簡：完成項目只留 7 天，已記錄在別處的決策只留連結，owner 的指示和未完成事項不因時間刪除；約 25 KB 是 soft limit。整份檔案超過 30 天沒更新就算過期，只列出來，由 owner 刪除。工作告一段落時可用 `/compact-session-notes` 整理；確定不再回到這個 session 時，離開前用 `/close-session` 交接並把它的筆記移到垃圾桶。
 >
 > 筆記放哪裡，看它多久之後不再成立：規則放規則檔；任何貢獻者都用得上的教訓用 PR 寫進 repository；只有 owner 用得上的教訓放個人 vault（可有可無，agent 只提議、owner 確認後才寫；內容只當資料，不進任何 repository 或 GitHub）；偏好放 auto memory；task 狀態放 handoff；本 session 的放 session notes。「Learned」在 task 結束或寫 handoff 時逐條提議去處。
 >
@@ -66,7 +66,7 @@ them, since Git does not hold them and nothing brings them back.
 
 | Skill | When | What it adds |
 | --- | --- | --- |
-| [`trim-notes`](../.agents/skills/trim-notes/SKILL.md) | A piece of work is done and the session goes on | Settles the finished work first, then saves and trims, ready for `/compact` |
+| [`compact-session-notes`](../.agents/skills/compact-session-notes/SKILL.md) | A piece of work is done and the session goes on | Settles the finished work first, then saves and trims, ready for `/compact` |
 | [`close-session`](../.agents/skills/close-session/SKILL.md) | Before leaving a session for good | Open work gets a handoff and lessons a home; then, on the owner's yes, the session's notes and backups go to the Trash |
 
 No hook clears the notes when a session ends: a restart and a crash end one too, and

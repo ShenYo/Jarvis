@@ -148,7 +148,7 @@ are in [`docs/history.md`](./docs/history.md).
 
 This checkout has 37 canonical `SKILL.md` files, 37 Claude bridge links, 37
 Codex bridge links, and 32 lock entries. Every canonical Skill but
-`session-notes`, `ship-pr`, `pick-up`, `trim-notes` and `close-session`, which are written here, is
+`session-notes`, `ship-pr`, `pick-up`, `compact-session-notes` and `close-session`, which are written here, is
 CLI-managed, and all are reachable from Claude Code and Codex through the
 bridge, and from agy natively. The last command below prints those five and
 nothing else.

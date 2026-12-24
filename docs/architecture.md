@@ -135,7 +135,7 @@ Every Skill here is CLI-managed except
 [`session-notes`](../.agents/skills/session-notes/SKILL.md),
 [`ship-pr`](../.agents/skills/ship-pr/SKILL.md),
 [`pick-up`](../.agents/skills/pick-up/SKILL.md),
-[`trim-notes`](../.agents/skills/trim-notes/SKILL.md) and
+[`compact-session-notes`](../.agents/skills/compact-session-notes/SKILL.md) and
 [`close-session`](../.agents/skills/close-session/SKILL.md), which are written
 here and have no lock entry;
 [`check-skill-lock.sh`](../scripts/check-skill-lock.sh) names them. What else is
