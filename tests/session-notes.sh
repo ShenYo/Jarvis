@@ -1289,11 +1289,16 @@ rm -f "$CLAUDE_USAGE_CACHE_FILE"
 
 # --- The idle save (#250): the second Stop hook, --idle. It waits, shortened here by an
 # argument, then wakes the agent with exit 2 and the request on stderr.
-unset DISABLE_AUTO_COMPACT CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS
+unset DISABLE_AUTO_COMPACT DISABLE_COMPACT CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS
 export CLAUDE_CONFIG_DIR="$root/config"; mkdir -p "$CLAUDE_CONFIG_DIR"
 now_iso() { python3 -c 'import datetime,sys; print((datetime.datetime.now(datetime.timezone.utc)+datetime.timedelta(seconds=float(sys.argv[1]))).isoformat().replace("+00:00","Z"))' "$1"; }
 req() { # tokens, seconds from now
-  usage "$1" | jq -c --arg t "$(now_iso "$2")" '.timestamp=$t'; }
+  usage "$1" | jq -c --arg t "$(now_iso "$2")" \
+    '.timestamp=$t | .message.usage.cache_creation={ephemeral_1h_input_tokens:1000,ephemeral_5m_input_tokens:0}'; }
+# A request that wrote this much to the one-hour and the five-minute cache.
+wrote() { # 1h, 5m, seconds from now
+  req 300000 "$3" | jq -c --argjson h "$1" --argjson f "$2" \
+    '.message.usage += {cache_creation_input_tokens:($h+$f),cache_creation:{ephemeral_1h_input_tokens:$h,ephemeral_5m_input_tokens:$f}}'; }
 asked_at() { jq -nc --arg t "$(now_iso "$1")" '{type:"user",timestamp:$t,message:{content:"do it"}}'; }
 result_at() { jq -nc --arg t "$(now_iso "$1")" '{type:"user",timestamp:$t,message:{content:[{type:"tool_result",content:"ok"}]}}'; }
 boundary_at() { compact 300000 | jq -c --arg t "$(now_iso "$1")" '.timestamp=$t'; }
@@ -1343,6 +1348,8 @@ check "idle: unreadable settings: no wake" quiet
 rm "$CLAUDE_CONFIG_DIR/settings.json"
 DISABLE_AUTO_COMPACT=1 idle "$(idle_json i16)"
 check "idle: DISABLE_AUTO_COMPACT: no wake" quiet
+DISABLE_COMPACT=1 idle "$(idle_json i16b)"
+check "idle: DISABLE_COMPACT: no wake" quiet
 big 199999; idle "$(idle_json i17)"
 check "idle: under 200k: no wake" quiet
 big 200000; idle "$(idle_json i18)"
@@ -1394,7 +1401,40 @@ check "idle: 5-hour usage at 95%: no wake" quiet
 printf '{"five_hour":{"utilization":94,"resets_at":%d}}' $(($(date +%s) + 3600)) >"$CLAUDE_USAGE_CACHE_FILE"
 idle "$(idle_json i42)"
 check "idle: ...at 94%: wakes" woke
+for used in 95 94; do
+  printf '{"seven_day":{"utilization":%d,"resets_at":%d}}' "$used" $(($(date +%s) + 3600)) >"$CLAUDE_USAGE_CACHE_FILE"
+  idle "$(idle_json "i43$used")"
+  if [ "$used" = 95 ]; then check "idle: weekly usage at 95%: no wake" quiet
+  else check "idle: ...weekly at 94%: wakes" woke; fi
+done
 rm -f "$CLAUDE_USAGE_CACHE_FILE"
+
+# Only the one-hour cache is still warm at the wake.
+ttl() { # session; the transcript's requests on stdin
+  transcript < <({ asked_at -100; cat; }); idle "$(idle_json "$1")"
+}
+ttl i44 < <(wrote 0 1000 -90)
+check "idle: a five-minute cache: no wake" quiet
+ttl i45 < <(wrote 1000 500 -90)
+check "idle: a write to the one-hour cache too: wakes" woke
+ttl i46 < <(usage 300000 | jq -c --arg t "$(now_iso -90)" '.timestamp=$t')
+check "idle: a cache write of unknown lifetime: no wake" quiet
+ttl i47 < <(wrote 1000 0 -95; wrote 0 0 -90)
+check "idle: the newest request wrote nothing, the one before for an hour: wakes" woke
+ttl i48 < <(wrote 1000 0 -95; wrote 0 1000 -90)
+check "idle: ...the newest write was for five minutes: no wake" quiet
+ttl i49 < <(wrote 0 0 -90)
+check "idle: no request wrote to the cache: no wake" quiet
+
+# What the wake asks for.
+big; idle "$(idle_json i49t)"
+check "idle: asks for a save even if little changed" test "${err/even if little changed since they were saved/}" != "$err"
+check "idle: ...and lets work under way carry on" test "${err/in the middle of work, save the notes and carry on/}" != "$err"
+
+# A record written just after the waiter started is the request that had just ended.
+transcript < <({ asked_at -100; req 300000 3; })
+idle "$(idle_json i49s)"
+check "idle: a request recorded just after the start: still wakes" woke
 
 # Notes already saved during the last turn.
 transcript < <({ asked_at -200; req 290000 -150; result_at -100; req 301000 -30; })
@@ -1430,6 +1470,22 @@ saved i74 25000 < <(req 415000 -3590); run "$(pre i74)"
 check "idle compaction: ...30k past that output is: held" held_rc
 saved i75 < <(req 362000 -3590; asked_at -100); run "$(pre i75)"
 check "idle compaction: a local command since, which made no request: let through" passed
+
+# Only an idle session counts them: in the middle of work the rule is as before.
+since() { # session, age of the latest request
+  transcript < <({ asked_at -4000; out_req 300000 -2000 0; result_at -1950; req 302000 "-$2"; })
+  old_notes "$1" 1900; run "$(pre "$1")"
+}
+since i76 1860
+check "idle compaction: the last request 31 minutes old: let through" passed
+since i77 1740
+check "idle compaction: the last request 29 minutes old: held" held_rc
+transcript < <({ asked_at -4000; out_req 300000 -2000 0; result_at -1950; usage 302000; })
+old_notes i78 1900; run "$(pre i78)"
+check "idle compaction: a last request without a time: held" held_rc
+saved i79 < <(side 50000 | jq -c --arg t "$(now_iso -3650)" '.timestamp=$t'; req 362000 -3590)
+run "$(pre i79)"
+check "idle compaction: a subagent's request is not the size at the save" passed
 
 # Any error: no wake, no output.
 idle 'not json'

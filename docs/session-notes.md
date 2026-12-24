@@ -106,9 +106,10 @@ its notes:
    missing. Claude Code tries again before its next request. The notes are fresh
    when they were saved within the last 15 minutes, or since the last attempt
    was held with less than 30k tokens added to the context after it. (A rewind
-   after a held attempt hides that much new work from this measure.) Notes saved
-   during the last turn also count, however long ago, while less than 30k tokens
-   were added after the save.
+   after a held attempt hides that much new work from this measure.) In an idle
+   session, one whose last request is over 30 minutes old, notes saved during the
+   last turn also count, however long ago, while less than 30k tokens were added
+   after the save.
 2. At the next `PostToolBatch`, the agent is asked to save them, and again after
    every five further attempts held. At the end of a turn, `Stop` asks once. The
    words are harmless if a compaction has just happened.
@@ -160,7 +161,7 @@ minutes after the last request, with 200k tokens or more, it compacts. It goes t
 
 | After the last request | What happens |
 | --- | --- |
-| 30 minutes | The hook wakes the agent, which saves the notes and ends the turn. The request reads the context from the cache, which restarts its hour. |
+| 30 minutes | Where the session uses the one-hour cache, the hook wakes the agent, which saves the notes and ends the turn. The request reads the context from the cache, which restarts its hour. |
 | About 85 minutes | Idle compaction runs, about 54 minutes after the save. The hook lets it through: the notes were saved after the wake, and little was added since. The cache is still warm. |
 
 Coming back at any point before that costs no rewrite either. The wake is not
@@ -168,18 +169,28 @@ made when:
 
 - you wrote, another turn ran or a compaction happened meanwhile, or the session
   has ended (`/clear` included);
+- the turn was ended by Esc or an API error: Claude Code runs no `Stop` hook
+  then, so no wait starts;
+- the latest request that wrote to the cache did not write to the one-hour one,
+  or the transcript does not say. Claude Code gives it to a subscription within
+  its plan's usage; API keys, cloud providers and usage past the limit get
+  [five minutes](https://code.claude.com/docs/en/prompt-caching#which-ttl-each-request-gets),
+  where a wake would write the whole context again;
 - the turn that just ended was caused by a `Stop` hook, the save among them;
 - auto-compact or idle compaction is off, the context is under 200k tokens (or
   `CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS`, not under 100k), the session is a
   subagent, or the repository does not ignore `docs/temp/`;
 - the computer slept, so that more than 55 minutes have passed: the cache is gone;
-- the five-hour usage limit is at 95% or more;
+- the five-hour or the weekly usage limit is at 95% or more;
 - the notes were already saved during the last turn, with less than 30k tokens
   added after: they count for the idle compaction as they are.
 
 The idle compaction accepts notes by that same measure: saved during the last turn,
 with less than 30k added after the save, the writing of the notes itself not counted.
-So what the save turn reads before it writes does not hold the compaction.
+So what the save turn reads before it writes does not hold the compaction. The hook
+takes a session as idle when its last request is over 30 minutes old, well under
+the 54 minutes below. A compaction in the middle of work does not get this measure,
+except after a tool call or subagent that ran that long.
 
 Claude Code decides when to compact. On 2.1.358 Sonnet 5.6 tried it 54 minutes after
 its last request (2026-12-24), while Haiku 5.5 with the same context, in four tries,
@@ -191,7 +202,7 @@ A compaction that comes after more work than that is held as any other. Any erro
 leaves the session as it would be without the hook.
 
 **Turning it off:** set `"idleCompaction": false` in `~/.claude/settings.json`
-(or switch auto-compact off). Both the wake and the idle compaction stop. The
+(or switch auto-compact off; `DISABLE_AUTO_COMPACT` and `DISABLE_COMPACT` count too). Both the wake and the idle compaction stop. The
 hook reads that file only, so a project or managed setting does not stop the wake.
 
 ### The usage-limit hint

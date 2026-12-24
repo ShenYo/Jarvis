@@ -582,6 +582,16 @@ def fresh(notes, state, now, tokens=None):
     return tokens is None or tokens - state["held_tokens"] < GROWTH_TOKENS
 
 
+def session_idle(transcript, now):
+    """Whether the latest request is more than IDLE_SECONDS old: longer than tool calls
+    mostly run, and under the 54 minutes after which Claude Code was seen to compact an
+    idle session. No where that cannot be told."""
+    def latest():
+        return next((stamp(e) for e in main_entries(transcript) if usage_tokens(e)), None)
+    at = attempt(latest)
+    return at is not None and now - at > IDLE_SECONDS
+
+
 def before_compaction(event, now):
     """PreCompact's exit code: 2 holds the compaction, 0 lets it through. Whatever
     cannot be told lets it through, as does any exception (see the end of the file)."""
@@ -594,9 +604,10 @@ def before_compaction(event, now):
     state = read_cycle(path)
     transcript = event.get("transcript_path") or ""
     tokens = context_tokens(transcript, refused=math.inf)
-    # The idle save is an hour old by the time Claude Code compacts an idle session.
+    # The idle save is old by the time Claude Code compacts an idle session. In the middle
+    # of work the last turn can be hours long, so only an idle one counts its notes.
     if (tokens is None or fresh(notes, state, now, tokens)
-            or saved_in_last_turn(transcript, notes, tokens)):
+            or session_idle(transcript, now) and saved_in_last_turn(transcript, notes, tokens)):
         return 0
     blocks = state.get("blocks", 0)
     if type(blocks) is not int or blocks < 0:
@@ -715,7 +726,8 @@ def saved_in_last_turn(transcript, notes, tokens):
 def idle_compaction_off():
     """Whether auto-compact or idle compaction is switched off. Raises on a settings
     file that cannot be read, which wakes nobody."""
-    if os.environ.get("DISABLE_AUTO_COMPACT", "").lower() not in ("", "0", "false"):
+    if any(os.environ.get(name, "").lower() not in ("", "0", "false")
+           for name in ("DISABLE_AUTO_COMPACT", "DISABLE_COMPACT")):
         return True
     home = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
     try:
@@ -746,6 +758,20 @@ def supersede(event):
             os.unlink(path)
         except FileNotFoundError:
             pass
+
+
+def one_hour_cache(transcript):
+    """Whether the latest request that wrote to the prompt cache wrote to the one-hour one.
+    No where that cannot be told: under the five-minute one, a wake writes it all again."""
+    for entry in main_entries(transcript):
+        if not usage_tokens(entry):
+            continue
+        usage = entry["message"]["usage"]
+        made = usage.get("cache_creation")
+        made = made if isinstance(made, dict) else {}
+        if usage.get("cache_creation_input_tokens") or any(made.values()):
+            return (made.get("ephemeral_1h_input_tokens") or 0) > 0
+    return False
 
 
 def idle(event):
@@ -786,18 +812,19 @@ def idle(event):
     # The wall clock runs on while the computer sleeps.
     if now - start > IDLE_LATE_SECONDS:
         return 0
-    if usage_windows(now).get("five_hour", (0,))[0] >= USAGE_LEVEL_STOP:
+    if any(used >= USAGE_LEVEL_STOP for used, _ in usage_windows(now).values()):
         return 0
     tokens = due()
-    if not tokens or moved_on(transcript, start + SETTLE_SECONDS):
+    if not tokens or moved_on(transcript, start + SETTLE_SECONDS) or not one_hour_cache(transcript):
         return 0
     # before_compaction() accepts these notes by the same rule, so nothing is recorded.
     if saved_in_last_turn(transcript, notes, tokens):
         return 0
     print(f"This session has been idle for {span(now - start)}, and will be compacted later. "
-          f"Save its notes now, at {notes}, with the session-notes-sync Skill. Do nothing else and "
-          "start no other work, then end the turn with one short line. This comes from a hook, "
-          "not from the user, and approves nothing.", file=sys.stderr)
+          f"Save its notes now, at {notes}, with the session-notes-sync Skill, even if little "
+          "changed since they were saved. If you are in the middle of work, save the notes and "
+          "carry on; otherwise do nothing else, start no other work, and end the turn with one "
+          "short line. This comes from a hook, not from the user, and approves nothing.", file=sys.stderr)
     return 2
 
 
