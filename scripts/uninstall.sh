@@ -15,7 +15,7 @@
 #      "left" and the run exits 1
 #   1b agy guard ($HOME/.gemini/config): removes the "jarvis-guard" group from
 #      hooks.json (other groups such as herdr and orca-status stay), and removes
-#      hooks/jarvis-guard.py and hooks/jarvis-session-notes.py if byte-identical
+#      hooks/jarvis-guard.py, jarvis-session-notes.py and jarvis-agy-idle.py if byte-identical
 #      to this checkout's bash-guard.py and session-notes.py and no hooks.json
 #      entry still names them
 #   2  the bridge: ~/.claude/skills/<name>, ~/.claude/CLAUDE.md, under
@@ -248,8 +248,8 @@ done
 # --- 1b. agy guard ---------------------------------------------------------------
 agy_home="$HOME/.gemini/config"
 agy_hooks="$agy_home/hooks.json"
-agy_hook_names=(jarvis-guard.py jarvis-session-notes.py)
-agy_hook_srcs=(bash-guard.py session-notes.py)
+agy_hook_names=(jarvis-guard.py jarvis-session-notes.py jarvis-agy-idle.py)
+agy_hook_srcs=(bash-guard.py session-notes.py agy-idle.py)
 real_agy_hooks=$(follow "$agy_hooks")
 echo ""
 echo "== agy guard ($agy_home) =="

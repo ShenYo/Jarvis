@@ -35,6 +35,7 @@ jobs:
           - bash-guard
           - codex-guard
           - agy-guard
+          - agy-idle
           - guard-corpus
           - statusline
           - agent-identity

@@ -5,10 +5,12 @@
 # .agents/claude-guard/bash-guard.py (run with --agy) is installed as
 # ~/.gemini/config/hooks/jarvis-guard.py for PreToolUse, and
 # .agents/claude-guard/session-notes.py (run with --agy) is installed as
-# ~/.gemini/config/hooks/jarvis-session-notes.py for SessionStart; both live
-# inside the top-level named group "jarvis-guard" merged into
-# ~/.gemini/config/hooks.json. Both hooks are copied, never linked, so a session
-# keeps them on a machine where this repository is absent or broken.
+# ~/.gemini/config/hooks/jarvis-session-notes.py for SessionStart, and
+# .agents/claude-guard/agy-idle.py as ~/.gemini/config/hooks/jarvis-agy-idle.py
+# for Stop (saves and compacts an idle session on agy's shared server); all live inside the
+# top-level named group "jarvis-guard" merged into ~/.gemini/config/hooks.json.
+# The hooks are copied, never linked, so a session keeps them on a machine where
+# this repository is absent or broken.
 #
 # hooks.json belongs to the person and to other tools (herdr and orca-status
 # keep top-level groups there). Every top-level key other than "jarvis-guard"
@@ -42,8 +44,10 @@ command -v jq >/dev/null || die "jq is required"
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 agy_home="$HOME/.gemini/config"
 hooks_json="$agy_home/hooks.json"
-hook_srcs=("$here/.agents/claude-guard/bash-guard.py" "$here/.agents/claude-guard/session-notes.py")
-hook_dsts=("$agy_home/hooks/jarvis-guard.py" "$agy_home/hooks/jarvis-session-notes.py")
+hook_srcs=("$here/.agents/claude-guard/bash-guard.py" "$here/.agents/claude-guard/session-notes.py"
+           "$here/.agents/claude-guard/agy-idle.py")
+hook_dsts=("$agy_home/hooks/jarvis-guard.py" "$agy_home/hooks/jarvis-session-notes.py"
+           "$agy_home/hooks/jarvis-agy-idle.py")
 for src in "${hook_srcs[@]}"; do
   [ -f "$src" ] || die "$src is missing"
 done
@@ -86,9 +90,11 @@ fi
 # lookup from letting the command through).
 cmd='/bin/sh -c '\''py=/usr/bin/python3; [ -x "$py" ] || py=python3; exec "$py" -I "$HOME/.gemini/config/hooks/jarvis-guard.py" --agy'\'''
 notes_cmd='/bin/sh -c '\''f="$HOME/.gemini/config/hooks/jarvis-session-notes.py"; [ -f "$f" ] || exit 0; py=/usr/bin/python3; [ -x "$py" ] || py=python3; exec "$py" -I "$f" --agy'\'''
-group=$(jq -n --arg c "$cmd" --arg n "$notes_cmd" '{
+idle_cmd='/bin/sh -c '\''f="$HOME/.gemini/config/hooks/jarvis-agy-idle.py"; [ -f "$f" ] || exit 0; py=/usr/bin/python3; [ -x "$py" ] || py=python3; exec "$py" -I "$f"'\'''
+group=$(jq -n --arg c "$cmd" --arg n "$notes_cmd" --arg i "$idle_cmd" '{
   PreToolUse: [{matcher: "run_command", hooks: [{type: "command", command: $c, timeout: 10}]}],
-  SessionStart: [{type: "command", command: $n, timeout: 10}]
+  SessionStart: [{type: "command", command: $n, timeout: 10}],
+  Stop: [{type: "command", command: $i, timeout: 10}]
 }')
 
 merged=$(jq --argjson g "$group" '.["jarvis-guard"] = $g' <<<"$current")
