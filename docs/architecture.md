@@ -135,6 +135,7 @@ Every Skill here is CLI-managed except
 [`session-notes`](../.agents/skills/session-notes/SKILL.md),
 [`ship-pr`](../.agents/skills/ship-pr/SKILL.md),
 [`pick-up`](../.agents/skills/pick-up/SKILL.md),
+[`show-session-notes`](../.agents/skills/show-session-notes/SKILL.md),
 [`compact-session-notes`](../.agents/skills/compact-session-notes/SKILL.md) and
 [`wrap-up-session`](../.agents/skills/wrap-up-session/SKILL.md), which are written
 here and have no lock entry;

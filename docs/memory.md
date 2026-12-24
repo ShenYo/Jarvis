@@ -34,7 +34,7 @@ When a task ends, its lessons move up from the session notes, or are dropped
 | The current worktree's handoff marked in that list | [#161](https://github.com/ShenYo/Jarvis/pull/161) |
 | The list checked live: Claude Code, then the agy CLI and Antigravity IDE | [#184](https://github.com/ShenYo/Jarvis/pull/184), [#182](https://github.com/ShenYo/Jarvis/pull/182) |
 | `pick-up`, one Skill for continuing after an interruption or in a new session | [#193](https://github.com/ShenYo/Jarvis/pull/193) |
-| Session notes trimmed by what is still needed, with a soft limit and an expiry; `compact-session-notes` and `wrap-up-session` | [#253](https://github.com/ShenYo/Jarvis/pull/253) |
+| Session notes trimmed by what is still needed, with a soft limit and an expiry; `show-session-notes`, `compact-session-notes` and `wrap-up-session` | [#253](https://github.com/ShenYo/Jarvis/pull/253) |
 | Auto memory cleaned of repeated rules and short-lived state | [#149](https://github.com/ShenYo/Jarvis/issues/149) |
 | The epic's own lessons moved into the docs | [#222](https://github.com/ShenYo/Jarvis/pull/222), [#227](https://github.com/ShenYo/Jarvis/pull/227) |
 
