@@ -103,7 +103,8 @@ result=$(jq -n \
               ["autoMode","hard_deny"], ["autoMode","soft_deny"],
               ["hooks","PreToolUse"], ["hooks","UserPromptSubmit"],
               ["hooks","SessionStart"], ["hooks","PostToolUse"],
-              ["hooks","PostToolBatch"], ["hooks","PreCompact"], ["hooks","Stop"]];
+              ["hooks","PostToolBatch"], ["hooks","PreCompact"], ["hooks","Stop"],
+              ["hooks","SessionEnd"]];
   def has_e($a; $e): ($a | index([$e])) != null;
   def owned_before($p):
     if ($prev | has("owned")) then ($prev.owned[$p | join(".")] // [])

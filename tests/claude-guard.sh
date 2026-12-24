@@ -85,7 +85,8 @@ check "fresh: session-notes hook runs after every tool batch" q '[.hooks.PostToo
 check "fresh: session-notes hook runs after a compaction" q '[.hooks.SessionStart[] | select(.matcher == "compact" and (.hooks[0].command | contains("hooks/jarvis-session-notes.py")))] | length == 1'
 check "fresh: session-notes hook lists handoffs at startup and resume" q '[.hooks.SessionStart[] | select(.matcher == "startup|resume" and (.hooks[0].command | contains("hooks/jarvis-session-notes.py")) and .hooks[0].timeout == 10)] | length == 1'
 check "fresh: session-notes hook runs before an automatic compaction only" q '[.hooks.PreCompact[] | select(.hooks[0].command | contains("hooks/jarvis-session-notes.py")) | .matcher] == ["auto"]'
-check "fresh: session-notes hook runs when a turn ends" q '[.hooks.Stop[] | select(.hooks[0].command | contains("hooks/jarvis-session-notes.py"))] | length == 1'
+check "fresh: session-notes hook runs when a turn ends" q '[.hooks.Stop[] | select(.hooks[0].command | contains("hooks/jarvis-session-notes.py") and (contains("--idle") | not))] | length == 1'
+check "fresh: the idle save waits in the background at a turn's end" q '[.hooks.Stop[] | .hooks[0] | select(.command | endswith("\"$f\" --idle")) | [.asyncRewake, .timeout]] == [[true, 1900]]'
 # A UserPromptSubmit hook that exits 2 refuses the prompt, so a missing hook
 # file must be a silent no-op, never Python's "can't open file" exit 2.
 # Every group that runs the session-notes hook is checked, each by its matcher.
@@ -96,12 +97,12 @@ notes_groups() { # event -> "index<TAB>matcher" of each session-notes group
 }
 check "fresh: session-notes groups are UserPromptSubmit, SessionStart compact and startup|resume" test \
   "$( { notes_groups UserPromptSubmit; notes_groups SessionStart; } | cut -f2 | tr '\n' ,)" = ",compact,startup|resume,"
-for ev in UserPromptSubmit PostToolBatch SessionStart PreCompact Stop; do
+for ev in UserPromptSubmit PostToolBatch SessionStart PreCompact Stop SessionEnd; do
   while IFS=$'\t' read -r i m; do
     cmd=$(jq -r --arg ev "$ev" --argjson i "$i" '.hooks[$ev][$i].hooks[0].command' "$s")
     out=$(echo '{}' | CLAUDE_CONFIG_DIR="$root/no-such-dir" bash -c "$cmd" 2>&1); rc=$?
     check "missing session-notes hook file: $ev ${m:-(all)} command exits 0 silently" test "$rc:$out" = "0:"
-    check "fresh: session-notes $ev ${m:-(all)} keeps its 10 s timeout" q ".hooks.$ev[$i].hooks[0].timeout == 10"
+    check "fresh: session-notes $ev ${m:-(all)} keeps its timeout" q ".hooks.$ev[$i].hooks[0] | .timeout == (if .asyncRewake then 1900 else 10 end)"
   done < <(notes_groups "$ev")
 done
 # With the hook file in place, each installed command runs it: a broken path
@@ -140,7 +141,7 @@ done < <(notes_groups PostToolBatch)
 # A held compaction through the installed commands: exit 2, then Stop asks for the notes.
 installed() { # event, the rest of the hook input as JSON; sets out and rc
   local cmd
-  cmd=$(jq -r --arg ev "$1" '.hooks[$ev][] | .hooks[0].command | select(contains("hooks/jarvis-session-notes.py"))' "$s")
+  cmd=$(jq -r --arg ev "$1" '.hooks[$ev][] | .hooks[0] | select(.asyncRewake | not) | .command | select(contains("hooks/jarvis-session-notes.py"))' "$s")
   out=$(jq -nc --arg ev "$1" --arg c "$p" --argjson more "$2" '{hook_event_name:$ev,session_id:"s2",cwd:$c} + $more' |
     CLAUDE_CONFIG_DIR="$dir" CLAUDE_PROJECT_DIR="$p" TMPDIR="$dir/tmp" bash -c "$cmd" 2>/dev/null); rc=$?
 }
@@ -176,6 +177,25 @@ mkdir -p "$dir/nohome"
 out=$(echo '{}' | HOME="$dir/nohome" CLAUDE_CONFIG_DIR="$dir" bash -c "$cmd" 2>/dev/null); rc=$?
 check "installed doctor command runs the hook, which reports a missing checkout" jq -e '.hookSpecificOutput.additionalContext | contains("scripts/doctor.sh is missing")' <<<"$out"
 check "fresh: record lists the guard's deny rules as its own" q_file "(.owned[\"permissions.deny\"] | sort) == ($(jq -c '.permissions.deny | sort' "$guard"))" "$r"
+
+installed SessionEnd '{"reason":"clear"}'
+check "installed SessionEnd command is silent: exit 0" test "$rc:$out" = "0:"
+
+# An upgrade: settings and record as the guard before the idle save left them.
+sandbox
+old=$(alt_guard 'del(.hooks.Stop[1], .hooks.SessionEnd)')
+run_with "$old"
+check "upgrade: the old guard installs one Stop group" q '.hooks.Stop | length == 1'
+run --check; rc=$?
+check "upgrade: --check exit 1" test "$rc" = 1
+run
+check "upgrade: the idle save is added after the Stop hook, once" q '[.hooks.Stop[] | .hooks[0].command | contains("--idle")] == [false, true]'
+run --check; rc=$?
+check "upgrade: then --check exit 0" test "$rc" = 0
+check "upgrade: the SessionEnd entry is added" q '.hooks.SessionEnd | length == 1'
+# A later revision without the two entries takes them out again.
+run_with "$old"
+check "removal: the idle save and its SessionEnd entry leave the settings" q '(.hooks.Stop | length == 1) and ((.hooks.SessionEnd // []) == [])'
 
 # 2. Existing settings: everything the person wrote survives.
 sandbox
