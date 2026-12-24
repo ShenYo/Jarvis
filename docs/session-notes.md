@@ -367,7 +367,7 @@ owner says.
 
 ## Codex
 
-Codex has no such hooks here. Invoke the Skill by hand before compacting. It
+Codex has no such hooks here. Invoke `session-notes-sync` by hand before compacting. It
 finds the session id in `$CODEX_THREAD_ID`.
 
 Codex does not list handoffs at session start either: its `SessionStart` hook

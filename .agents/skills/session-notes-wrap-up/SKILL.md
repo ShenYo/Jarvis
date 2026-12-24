@@ -49,10 +49,21 @@ Done when each has a home that holds it, or the owner dropped it.
 
 ## 4. Clear what the session leaves behind
 
-Look for what this session made and nothing needs any more: its notes and backups,
-its own scratch files under `docs/temp/`, background tasks and terminals it
-started, worktrees and local branches whose pull request merged. What another
-session or a handoff uses, or what you cannot tell, stays and is named.
+Look for what this session made and nothing needs any more:
+
+- its notes and backups, and its own scratch files under `docs/temp/`; never a
+  handoff;
+- background tasks and terminals it started that have finished. One still running
+  is shown with what it is doing, and stopped only when the owner names it;
+- worktrees whose pull request merged. Run
+  `git -C <worktree> status --short --ignored` and name each file it lists: they go
+  with the worktree. One with uncommitted work, a handoff or another session's
+  notes stays;
+- local branches whose tip is the merged pull request's head
+  (`gh pr view <n> --json headRefOid`). Any other holds commits that did not merge,
+  and stays.
+
+What another session or a handoff uses, or what you cannot tell, stays and is named.
 
 Show the owner the list with sizes, where each thing of value went, and what would
 be lost. Git does not hold the notes. Ask, and wait for a yes: calling this Skill

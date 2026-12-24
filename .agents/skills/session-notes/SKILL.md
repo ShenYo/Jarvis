@@ -13,7 +13,8 @@ carry on, there is [`pick-up`](../pick-up/SKILL.md); to save, there is
 
 ## 1. Read
 
-The file is `docs/temp/session-notes/<session id>.md`, under the root that
+The file is `docs/temp/session-notes/<session id>.md`, its backups are
+`<session id>.*.bak.md` beside it, and handoffs are in `docs/temp/handoff/`, under the root that
 `git rev-parse --show-toplevel` prints in the directory the session started in.
 The session id is `${CLAUDE_SESSION_ID}`. Where that still reads as a placeholder,
 as in Codex, it is the shell's `$CODEX_THREAD_ID`. With no such file, use the
