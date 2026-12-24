@@ -99,7 +99,7 @@ check "fresh: exit 0" test "$rc" = 0
 check "fresh: hook copied, not linked" test -f "$dir/hooks/jarvis-guard.py" -a ! -L "$dir/hooks/jarvis-guard.py"
 check "fresh: hook is the repository's" cmp -s "$src" "$dir/hooks/jarvis-guard.py"
 check "fresh: one PreToolUse group" q "$own_count == 1 and (.hooks.PreToolUse | length) == 1"
-check "fresh: matcher is ^Bash\$" q '.hooks.PreToolUse[0].matcher == "^Bash$"'
+check "fresh: matcher takes Bash and apply_patch" q '.hooks.PreToolUse[0].matcher == "^(Bash|apply_patch)$"'
 check "fresh: one command handler, 10 s, with a status message" q '.hooks.PreToolUse[0].hooks | length == 1 and .[0].type == "command" and .[0].timeout == 10 and (.[0].statusMessage | length > 0)'
 check "fresh: command runs the copy with -I and --codex" q '.hooks.PreToolUse[0].hooks[0].command | contains("-I") and contains("hooks/jarvis-guard.py") and endswith("--codex")'
 check "fresh: says to trust it in /hooks" grep -q 'trusted in /hooks' "$dir/out"
@@ -295,7 +295,7 @@ run; rc=$?
 others "$h" >"$dir/others.after"
 check "merge: exit 0" test "$rc" = 0
 check "merge: every other entry unchanged" cmp -s "$dir/others.before" "$dir/others.after"
-check "merge: other PreToolUse groups keep their order, the guard is last" q '(.hooks.PreToolUse | length) == 3 and (.hooks.PreToolUse[0].hooks[0].command | startswith(": orca-agent-hook-form=1")) and .hooks.PreToolUse[1].matcher == "^apply_patch$" and .hooks.PreToolUse[2].matcher == "^Bash$"'
+check "merge: other PreToolUse groups keep their order, the guard is last" q '(.hooks.PreToolUse | length) == 3 and (.hooks.PreToolUse[0].hooks[0].command | startswith(": orca-agent-hook-form=1")) and .hooks.PreToolUse[1].matcher == "^apply_patch$" and .hooks.PreToolUse[2].matcher == "^(Bash|apply_patch)$"'
 check "merge: exactly one guard group" q "$own_count == 1"
 check "merge: backup is the previous file" cmp -s "$dir/before" "$h.guard-backup"
 trust_hook
@@ -308,8 +308,8 @@ check "merge: --check exit 0 after" test "$rc" = 0
 sandbox
 cat >"$h" <<'EOF'
 {"hooks": {"PreToolUse": [
-  {"matcher": "^Bash$", "hooks": [{"type": "command", "command": "python3 ~/.codex/hooks/jarvis-guard.py", "timeout": 3}]},
-  {"matcher": "^Bash$", "hooks": [{"type": "command", "command": "mine", "timeout": 5}]},
+  {"matcher": "^(Bash|apply_patch)$", "hooks": [{"type": "command", "command": "python3 ~/.codex/hooks/jarvis-guard.py", "timeout": 3}]},
+  {"matcher": "^(Bash|apply_patch)$", "hooks": [{"type": "command", "command": "mine", "timeout": 5}]},
   {"matcher": "Bash", "hooks": [{"type": "command", "command": "python3 /x/hooks/jarvis-guard.py --old"}]}
 ]}}
 EOF
@@ -345,7 +345,7 @@ check "usage: nothing written" test -z "$(ls -A "$dir" | grep -v '^out$')"
 sandbox
 cat >"$h" <<'EOF'
 {"hooks": {"PreToolUse": [
-  {"matcher": "^Bash$", "hooks": [
+  {"matcher": "^(Bash|apply_patch)$", "hooks": [
     {"type": "command", "command": "mine-first", "timeout": 5},
     {"type": "command", "command": "python3 ~/.codex/hooks/jarvis-guard.py", "timeout": 3},
     {"type": "command", "command": "mine-last"}]},
@@ -370,7 +370,7 @@ check "shared group: re-apply changes nothing" cmp -s "$dir/before" "$h"
 
 # 5c2. The guard's first group has another matcher and holds a person's
 #      handler beside a stale guard handler: the person's handler stays in its
-#      group, and the guard gets a group of its own, ^Bash$, right after it.
+#      group, and the guard gets a group of its own right after it.
 sandbox
 cat >"$h" <<'EOF'
 {"hooks": {"PreToolUse": [
@@ -381,10 +381,18 @@ cat >"$h" <<'EOF'
 EOF
 run
 check "other matcher: the person's group keeps its handler" q '.hooks.PreToolUse[0] == {"matcher": "Bash|apply_patch", "hooks": [{"type": "command", "command": "mine-other-matcher", "timeout": 7}]}'
-check "other matcher: the guard has a ^Bash\$ group of its own after it" q '(.hooks.PreToolUse | length) == 2 and .hooks.PreToolUse[1].matcher == "^Bash$" and (.hooks.PreToolUse[1].hooks | length) == 1 and '"$own_count"' == 1'
+check "other matcher: the guard has a group of its own after it" q '(.hooks.PreToolUse | length) == 2 and .hooks.PreToolUse[1].matcher == "^(Bash|apply_patch)$" and (.hooks.PreToolUse[1].hooks | length) == 1 and '"$own_count"' == 1'
 cp "$h" "$dir/before"
 run
 check "other matcher: re-apply changes nothing" cmp -s "$dir/before" "$h"
+
+# 5c3. The group an earlier release installed, for Bash only, is widened to apply_patch.
+sandbox
+printf '{"hooks": {"PreToolUse": [{"matcher": "^Bash$", "hooks": [{"type": "command", "command": "python3 ~/.codex/hooks/jarvis-guard.py --codex", "timeout": 10}]}]}}\n' >"$h"
+run --check; rc=$?
+check "upgrade: --check sees the old matcher" test "$rc" = 1
+run
+check "upgrade: one guard group, with the new matcher" q '(.hooks.PreToolUse | length) == 1 and .hooks.PreToolUse[0].matcher == "^(Bash|apply_patch)$" and '"$own_count"' == 1'
 
 # 5d. hooks.json keeps its file mode; a new one gets the umask's default.
 sandbox
@@ -550,7 +558,7 @@ sandbox
 cat >"$h" <<'EOF'
 {"hooks": {"PreToolUse": [
   {"hooks": [{"type": "command", "command": "other-a"}, {"type": "command", "command": "other-b"}]},
-  {"matcher": "^Bash$", "hooks": [{"type": "command", "command": "mine"}, {"type": "command", "command": "python3 ~/.codex/hooks/jarvis-guard.py", "timeout": 3}]}
+  {"matcher": "^(Bash|apply_patch)$", "hooks": [{"type": "command", "command": "mine"}, {"type": "command", "command": "python3 ~/.codex/hooks/jarvis-guard.py", "timeout": 3}]}
 ]}}
 EOF
 run

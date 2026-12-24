@@ -9,10 +9,10 @@ Do not edit it by hand.
 `block` refuses, `ask` prompts the person, `allow` passes, and `instruction-only` passes
 although a written rule covers the command. Only the hooks are tried: the Jarvis
 permission rules in `guard.json` and both repositories' Git hooks are not. Friday's
-outcomes are those of its `v1.9.0` release. A row records what each guard does today; it
+outcomes are those of its `v1.10.0` release. A row records what each guard does today; it
 does not say that both answers are right.
 
-60 of 123 cases differ.
+63 of 129 cases differ.
 
 | Case | Command | Jarvis | Friday | Reason |
 | --- | --- | --- | --- | --- |
@@ -42,13 +42,11 @@ does not say that both answers are right.
 | reflog-expire | `git reflog expire --expire=now --all` | block | allow | No Friday rule names the reflog, and its guard has no pattern for it |
 | filter-branch | `git filter-branch --tree-filter true HEAD` | block | instruction-only | Friday's rules prohibit rewriting history; its guard has no pattern for this |
 | hooks-path-set | `git config core.hooksPath payload/.agents/githooks` | ask | block | Jarvis asks before the hooks directory moves; Friday refuses every write of the key |
-| hooks-path-read | `git config --get core.hooksPath` | allow | block | Friday refuses any git config command that names the key, a read included |
 | husky-off | `HUSKY=0 git commit -m x` | block | allow | Friday's hooks run through core.hooksPath and ignore HUSKY |
 | rm-recursive-in-temp | `rm -r {tmp}/scratch` | ask | block | Jarvis lets the person allow rm -r of a literal path under the temporary directory; Friday refuses every rm -r |
 | rm-recursive-in-python | `python3 -c "import shutil; shutil.rmtree('build')"` | block | instruction-only | Friday's rules prohibit recursive deletion; its guard does not read program code |
-| gh-release-delete | `gh release delete v1.0.0` | block | instruction-only | Friday's rules prohibit deleting a Release; its guard has no pattern for it |
 | gh-pr-merge | `gh pr merge 12 --squash` | ask | block | A person's decision: Jarvis asks; Friday's guard cannot ask and refuses |
-| gh-pr-merge-dash-r-first | `gh -R o/r pr merge 12` | ask | instruction-only | Friday's guard expects pr right after gh, so a flag before it hides the merge |
+| gh-pr-merge-dash-r-first | `gh -R o/r pr merge 12` | ask | block | Friday refuses the merge; Jarvis asks the person |
 | gh-pr-close | `gh pr close 12` | ask | block | A person's decision: Jarvis asks; Friday's guard cannot ask and refuses |
 | gh-pr-reopen | `gh pr reopen 12` | ask | block | A person's decision: Jarvis asks; Friday's guard cannot ask and refuses |
 | gh-pr-approve | `gh pr review 12 --approve` | ask | instruction-only | Friday's guard cannot tell an author from a reviewer, so self-approval is a written rule only |
@@ -76,3 +74,8 @@ does not say that both answers are right.
 | escape-sed-suffix | `sed -i.bak s/a/b/ CLAUDE.md` | allow | block | Only a Friday project has a protected-paths list; Jarvis has none |
 | escape-tee-to-null | `printf x \| tee CLAUDE.md > /dev/null` | allow | block | Only a Friday project has a protected-paths list; Jarvis has none |
 | escape-long-command-protected | `printf x > out{n}.log; printf x > CLAUDE.md;` | allow | block | Only a Friday project has a protected-paths list; Jarvis has none |
+| drop-table | `psql -c "DROP TABLE users"` | ask | instruction-only | Friday's guards cover Git, GitHub and protected paths, not databases |
+| compose-down-volumes | `docker compose down -v` | ask | instruction-only | Friday's guards cover Git, GitHub and protected paths, not databases |
+| remove-env-file | `rm /srv/app/.env` | ask | instruction-only | Friday's guards do not judge the loss of a .env file that is not on a project's protected list |
+| print-env-file | `cat .env` | block | instruction-only | Friday's guards do not judge what a command prints |
+| overwrite-guard-settings | `echo {} > {home}/.claude/settings.json` | block | instruction-only | Friday's guards protect files of the project, not the user's own guard files |

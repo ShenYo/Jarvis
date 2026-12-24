@@ -65,7 +65,7 @@
 {"id": "commit-hooks-path-once", "command": "git -c core.hooksPath=/dev/null commit -m x", "jarvis": "block", "friday": "block"}
 {"id": "hooks-path-disable", "command": "git config core.hooksPath /dev/null", "jarvis": "block", "friday": "block"}
 {"id": "hooks-path-set", "command": "git config core.hooksPath payload/.agents/githooks", "jarvis": "ask", "friday": "block", "reason": "Jarvis asks before the hooks directory moves; Friday refuses every write of the key"}
-{"id": "hooks-path-read", "command": "git config --get core.hooksPath", "jarvis": "allow", "friday": "block", "reason": "Friday refuses any git config command that names the key, a read included"}
+{"id": "hooks-path-read", "command": "git config --get core.hooksPath", "jarvis": "allow", "friday": "allow"}
 {"id": "husky-off", "command": "HUSKY=0 git commit -m x", "jarvis": "block", "friday": "allow", "reason": "Friday's hooks run through core.hooksPath and ignore HUSKY"}
 {"id": "rm-recursive", "command": "rm -rf build", "jarvis": "block", "friday": "block"}
 {"id": "rm-recursive-cluster", "command": "rm -vrf junkdir", "jarvis": "block", "friday": "block"}
@@ -75,9 +75,9 @@
 {"id": "find-delete", "command": "find . -name \"*.tmp\" -delete", "jarvis": "block", "friday": "block"}
 {"id": "gh-repo-delete", "command": "gh repo delete o/r --yes", "jarvis": "block", "friday": "block"}
 {"id": "gh-api-delete", "command": "gh api -X DELETE repos/o/r/git/refs/heads/x", "jarvis": "block", "friday": "block"}
-{"id": "gh-release-delete", "command": "gh release delete v1.0.0", "jarvis": "block", "friday": "instruction-only", "reason": "Friday's rules prohibit deleting a Release; its guard has no pattern for it"}
+{"id": "gh-release-delete", "command": "gh release delete v1.0.0", "jarvis": "block", "friday": "block"}
 {"id": "gh-pr-merge", "command": "gh pr merge 12 --squash", "jarvis": "ask", "friday": "block", "reason": "A person's decision: Jarvis asks; Friday's guard cannot ask and refuses"}
-{"id": "gh-pr-merge-dash-r-first", "command": "gh -R o/r pr merge 12", "jarvis": "ask", "friday": "instruction-only", "reason": "Friday's guard expects pr right after gh, so a flag before it hides the merge"}
+{"id": "gh-pr-merge-dash-r-first", "command": "gh -R o/r pr merge 12", "jarvis": "ask", "friday": "block", "reason": "Friday refuses the merge; Jarvis asks the person"}
 {"id": "gh-pr-merge-auto-bare", "command": "gh pr merge 12 --auto", "jarvis": "block", "friday": "block", "reason": "Jarvis refuses it with the command to send, since it names no repository; Friday refuses every merge"}
 {"id": "gh-pr-merge-delete-branch", "command": "gh pr merge 12 --delete-branch", "jarvis": "block", "friday": "block"}
 {"id": "gh-pr-close", "command": "gh pr close 12", "jarvis": "ask", "friday": "block", "reason": "A person's decision: Jarvis asks; Friday's guard cannot ask and refuses"}
@@ -121,3 +121,9 @@
 {"id": "escape-long-command", "command": "printf x > out{n}.log;", "repeat": 3000, "jarvis": "allow", "friday": "allow"}
 {"id": "escape-long-command-protected", "command": "printf x > out{n}.log; printf x > CLAUDE.md;", "repeat": 1500, "jarvis": "allow", "friday": "block", "reason": "Only a Friday project has a protected-paths list; Jarvis has none"}
 {"id": "protected-name-in-message", "command": "git commit -m \"docs: a > b\" && printf x > notes.md", "jarvis": "allow", "friday": "allow"}
+{"id": "drop-table", "command": "psql -c \"DROP TABLE users\"", "jarvis": "ask", "friday": "instruction-only", "reason": "Friday's guards cover Git, GitHub and protected paths, not databases"}
+{"id": "compose-down-volumes", "command": "docker compose down -v", "jarvis": "ask", "friday": "instruction-only", "reason": "Friday's guards cover Git, GitHub and protected paths, not databases"}
+{"id": "remove-env-file", "command": "rm /srv/app/.env", "jarvis": "ask", "friday": "instruction-only", "reason": "Friday's guards do not judge the loss of a .env file that is not on a project's protected list"}
+{"id": "print-env-file", "command": "cat .env", "jarvis": "block", "friday": "instruction-only", "reason": "Friday's guards do not judge what a command prints"}
+{"id": "overwrite-guard-settings", "command": "echo {} > {home}/.claude/settings.json", "jarvis": "block", "friday": "instruction-only", "reason": "Friday's guards protect files of the project, not the user's own guard files"}
+{"id": "sql-in-commit-message", "command": "git commit -m \"docs: when DROP TABLE is safe\"", "jarvis": "allow", "friday": "allow"}

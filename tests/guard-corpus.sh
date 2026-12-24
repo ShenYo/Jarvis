@@ -116,6 +116,11 @@ must_fail "a refusal only about a body that cannot be read" \
   "FAIL unread [jarvis]: expected block, got deny only because" \
   "$py" "$run" --cases "$root/cases.jsonl" jarvis
 
+printf '%s\n' '{"id": "mixed", "command": "gh pr merge 12 --auto && git push origin \"$b\"", "jarvis": "block", "friday": "instruction-only", "reason": "x"}' >"$root/cases.jsonl"
+must_fail "an auto-merge beside a push that was only not read" \
+  "FAIL mixed [jarvis]: expected block, got deny only because" \
+  "$py" "$run" --cases "$root/cases.jsonl" jarvis
+
 echo "== the Friday runner, on a stand-in repository"
 must_fail "no checkout named: it says how to call it" "usage:" "$py" "$run" friday
 fake="$root/friday"
