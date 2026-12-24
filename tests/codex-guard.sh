@@ -822,6 +822,20 @@ probe deny 'echo ">"; git push --force origin feat/x' "$feat" "$pro"
 probe deny "echo '>>' && git push --force origin feat/x" "$feat" "$pro"
 probe deny 'echo \>; git push --force origin feat/x' "$feat" "$pro"
 probe deny $'echo "<"\ngit push --force origin feat/x' "$feat" "$pro"
+# One of each group of recorded gaps (#202, #228, #171); what is only unreadable is not called prohibited.
+for c in \
+  'eval "rm \${x:--rf} ~/x"' \
+  $'(:)# \'\nrm -rf ~/x\n# \'' \
+  '>! f rm -rf ~/x' \
+  $'echo $\'\\\'\ngit push --force origin feat/x\n#\'' \
+  '( echo "git push --force origin feat/x" ) | sh' \
+  'git reset --har{d,}' \
+  'f=--force; git push $f origin feat/x' \
+  'node -e '\''require("child_process").execFileSync("find", [".", "-delete"])'\''' \
+  'git rebase --exec "git reset --hard" main'; do
+  probe deny "$c" "$feat" 'Codex guard: *'
+done
+probe none $'# find the sources\nfind . \\( -name \'*.ts\' -o -name \'*.js\' \\)' "$feat"
 probe deny 'rm -rf build' "$feat" "$pro"
 probe deny 'bash -c "git reset --hard HEAD"' "$feat" "$pro"
 probe deny 'git worktree remove --force ../wt' "$feat" "$pro"

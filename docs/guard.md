@@ -55,9 +55,9 @@ For a push, the hook works out where it goes the way git would: the
 and configured push refspecs, and the remote's own default branch. A push to
 a repository in a scratch directory on this machine skips the checkpoint.
 When Git gives no answer, because the directory is unknown, unreadable or does
-not exist yet, or a branch or refspec comes from a variable or a substitution,
-the hook refuses the push and says how to write it
-([Asked or refused](#asked-or-refused)). Where Git answers and the destination
+not exist yet, or a remote, branch or refspec comes from a variable (one of the
+shell, or of a program that starts Git) or a substitution, the hook refuses the
+push and says how to write it ([Asked or refused](#asked-or-refused)). Where Git answers and the destination
 is still open, such as a bare push from a detached HEAD, it asks.
 
 One merge is not a checkpoint: `gh pr merge <n> --auto -R owner/repo` (or a pull request URL),
@@ -205,15 +205,16 @@ prohibited. When it cannot parse the command at all, it refuses it if it names
   a digit is taken for a shift on the string's last line, and the string is
   judged again with that `<<` and its word taken out. Before the last line it is
   refused, so a script that writes `1 << 20` into several lines of source, and
-  can start a process, goes in a file. Lines are those of the source: an escaped
-  `\n` does not count as one, so a heredoc spelled with it can still pass
-  ([#202](https://github.com/ShenYo/Jarvis/issues/202)). In a `$(…)`, the lines
+  can start a process, goes in a file. An escaped `\n` counts as a line too. In a
+  `$(…)`, the lines
   around the substitution count too, for `((…))` and for a string.
   The line that opens a heredoc must not end in a backslash
   (`cat <<EOF > f && \`): the shell runs the next line as part of the command, not
   as the body. Write the whole command on that line, or put the next command
   after the terminator. A `<<word` in quotes or in a comment counts too, so
-  `grep '<<EOF' f \` with a line after it is refused: write it on one line.
+  `grep '<<EOF' f \` with a line after it is refused: write it on one line. Nor
+  may a string or a substitution opened after the `<<` go on past that line:
+  close it there, or put a program of several lines in a file or on one line.
   A heredoc in a substitution needs its closing `)` on a line after the
   terminator: `$(cat <<EOF)` on one line is refused, as is a heredoc in
   backticks, and a body line there that starts with the word and holds a `)`,
@@ -229,6 +230,11 @@ prohibited. When it cannot parse the command at all, it refuses it if it names
   A command name holding a brace expansion (`rm{,} -rf x`, `r{m,} x`) is
   refused: write the command out. In an array value (`files=(src/{a,b}.ts)`)
   braces are ordinary.
+  In the arguments of a command the guard judges, a brace expansion is read as the
+  words it makes (`git reset --har{d,}` is refused); one of more than 256 words is
+  refused, so write them out. Quoted braces are text.
+  An array value with a `<`, `>`, `;`, `&` or `|` before a string that spans lines
+  (`a=(x <"…`) is refused, since bash gives up there and runs the next line.
   A `$`, `<`, `>` or `=` followed by a backslash-newline and then `(` is
   refused too, as is a `$` followed so by `{` or a quote (`$\<newline>(echo rm)`
   is `$(echo rm)` once zsh joins the lines): write it on one line. Also
@@ -247,7 +253,7 @@ prohibited. When it cannot parse the command at all, it refuses it if it names
     `find … -exec {} \;` (name the command: `xargs -I{} echo {}`);
 - an unclosed `${…}` anywhere, or a live (unquoted or double-quoted) `${…}` parameter expansion outside the safe read-only allowlist — plain `${x}` or `${1}`, length `${#x}`, strip `${x#…}`/`${x##…}`/`${x%…}`/`${x%%…}`, and numeric substring (`${x:1}`, `${x:1:2}`, `${x: -1}`, `${x:0:-1}`) — in command-name position, a wrapper's arguments (`env`, `sudo`, `command`, `builtin`, `nocorrect`, `timeout`, etc.), a guard-sensitive variable assignment (`HUSKY`, `GIT_CONFIG_PARAMETERS`, `GIT_CONFIG_KEY_*`, or non-assignment `export`/`declare`/`typeset`/`local`/`readonly` words), or any word of an inspected command (`git`, `gh`, `rm`, `find`, shells, interpreters, `eval`, `trap`, `unset`). Blocked forms include defaults/alternatives/assigns/errors (`:-`, `-`, `:=`, `=`, `::=`, `:+`, `+`, `:?`, `?`), pattern substitutions (`${x/#/-rf}`, `${x:/#/-rf}`, `${x/-/_}`), zsh `(…)` flags (`${(l:1::-:)}`, `${(s:,:)…}`), `${!x…}` indirection/prefix names, `^`/`=`/`~` modifiers, subscripts, and history modifiers (`${f:t}`):
   - **Refused as unreadable (not prohibited)**: `rm -f "${TMPDIR:-/tmp}/x.json"`, `find "${TMPDIR:-/tmp}" -name x`, `gh pr view ${PR:-170}`, `git log --oneline -${n:-5}`, `git -C "${repo:-.}" status`, `python3 -c "print('${x:-hi}')"` and `python3 script.py --out "${TMPDIR:-/tmp}/o"`, `env FOO=${x:-bar} ls` (zsh splitting flags such as `env FOO="${(s:,:)x:-a,rm,-rf,~/x}" ls` split an `env` assignment into extra command words even inside double quotes), `echo $(( ${n:-x} + 1 ))` (`$((…))` accepts only the `${…}` forms listed above), and substitution/modifier/subscript forms on inspected commands such as `git status -- "${x/-/_}"` or `rm -f "${f:t}"`. Write the expanded value out beforehand (e.g. `d=${TMPDIR:-/tmp}; rm -f "$d/x.json"`, `n=${n:-0}; echo $(( n + 1 ))`, or pass a literal value).
-  - **Still allowed**: uninspected commands (`ls ${HOME:-/tmp}`, `echo ${x:-default}`, `mkdir -p "${d:=out}"`, `time ls ${HOME:-/tmp}`), `cd "${TMPDIR:-/tmp}"` (which marks the directory unknown so a following `git push` is refused), non-sensitive shell assignments (`d="${TMPDIR:-/tmp}"`, `export FOO="${BAR:-default}"`), allowlisted `${…}` forms (`${x}`, `${1}`, `${#x}`, `${x#…}`, `${x%…}`, `${x:1:2}`), single-quoted forms, and `\$`-escaped forms in direct commands (do not rely on `\$` under `eval`, `sh -c`, heredocs, or backticks, which re-read or de-escape the text).
+  - **Still allowed**: uninspected commands (`ls ${HOME:-/tmp}`, `echo ${x:-default}`, `mkdir -p "${d:=out}"`, `time ls ${HOME:-/tmp}`), `cd "${TMPDIR:-/tmp}"` (which marks the directory unknown so a following `git push` is refused), non-sensitive shell assignments (`d="${TMPDIR:-/tmp}"`, `export FOO="${BAR:-default}"`), allowlisted `${…}` forms (`${x}`, `${1}`, `${#x}`, `${x#…}`, `${x%…}`, `${x:1:2}`), single-quoted forms, and `\$`-escaped forms in direct commands (under `eval`, `sh -c`, `trap` and an unquoted heredoc fed to a shell, `\$` and `` \` `` are read as the second shell reads them, as live).
 - on any command, inspected or not, a `$(…)` or backtick substitution that holds a `/` inside a `${…}` that may use a `/` operator, such as `echo "${x/a/`date +%Y/%m`}"`: zsh splits `${x/pat/repl}` at a `/` even inside a substitution, so the guard cannot tell how the backticks pair. Refused as unreadable; `${x:-`dirname /a/b`}` is not affected.
 
 A quoted or escaped `<` or `>` (`echo ">"`, `grep '<' f`, `\>`) is an
@@ -257,7 +263,12 @@ never a `;`, `|`, `&&` or parenthesis that ends the command. Where the quotes
 could change the answer, the guard also reads the command with them dropped and
 takes the stricter of the two, so a quoted `;`, `|`, `&&` or `(` that is a word
 of its own still splits the command there (`echo ";" rm -rf x` is refused).
-A command holding one of the Unicode noncharacters U+FDD0 to U+FDD6, which the
+Where the shells disagree on a redirection, each reading is judged: in `>! f cmd`,
+`>>| f cmd`, `>&| f cmd` and their kin zsh takes `f` for the file and runs `cmd`,
+and dash reads `cmd &> f words` as two commands. Put the redirection last
+(`make &> build.log`). A `$'…'` holding `\'` is also read as dash does, where the
+`\'` ends the string: use double quotes if that is refused.
+A command holding one of the Unicode noncharacters U+FDD0 to U+FDD9, which the
 guard uses to mark those characters, is refused as unreadable.
 
 A shell reads `!`, `{` and `}` as reserved words only where a command can start;
@@ -271,12 +282,43 @@ is refused: split the command up. A `cd` right after such a `{` is not followed
 in that reading, so `function f { cd <worktree> && git push; }` is judged in the
 directory before it: write `f() { …; }` or `git -C`.
 
+What a pipeline feeds to a shell or an interpreter is judged where the guard can
+read it: a heredoc, a file given to `cat`, and what `echo` and `printf` are given,
+also inside a `( … )`, a `{ … }`, a loop, an `if` or `repeat`, and through a filter
+(`echo … | cat | sh`), into a group, a loop or an `if` (`… | (sh)`), and through `sh <(…)`,
+`source <(…)`, `sh < <(…)` and `… > >(sh)`. It does not know which commands of a loop run, so it judges
+each on its own and all of them together. A shell in the loop or group with a heredoc,
+a `<` file or a pipe of its own is judged by that alone, unless it can hold what the
+outer pipe brings (a variable, a substitution, `/dev/stdin`). Strings of `python -c`, `node -e` and
+similar code are judged with their escapes read, and so is a program with the list
+of its arguments (`execFileSync("find", [".", "-delete"])`).
+
+Commands Git runs itself are judged like any other: `git rebase --exec`,
+`git bisect run`, `git submodule foreach`, `git difftool -x`, an alias or a setting
+such as `core.pager` or `core.editor` (`-c` or `git config`), variables such as
+`GIT_EDITOR`, and a program such as `git-push`. A setting or variable whose value
+the guard cannot read passes (`export EDITOR="${EDITOR:-vim}"`,
+`GIT_EDITOR="$(which vim)"`); in the arguments of `git` and `env` the rule for
+`${…}` above still refuses a default (`git -c core.pager="${PAGER:-less}" log`).
+
 zsh's `repeat <n> cmd`, `coproc cmd` and the short form `if [[ … ]] cmd` (also
 `while`, `until`) are read as `cmd`. An
 `rm -r` the hook asks for is resolved when the hook runs, not when the
 approved command runs: another process (a background job from an earlier
 call, say), or another user on a shared host, that swaps a path component for
 a link in between can still redirect it.
+
+What still passes, besides script files and what a program builds at run time:
+
+- a value from a variable, other than in a push (`git reset $f`, `eval "$x"`), and
+  code strings joined with `+` or a format;
+- what a function, a variable or a program other than `echo`, `printf` and `cat`
+  writes to a shell, and the words `printf` puts together from a format;
+- a shell fed in a less direct way: a `<(…)` read by a program other than a shell or
+  behind an option, a `=(…)`, a device such as `/dev/stdin` named as the script, a
+  shell on another host or in a container, and the words `xargs` reads;
+- a program's arguments in anything but a list of plain strings;
+- the syntax only a shell older or rarer than zsh, bash 3.2 and dash has.
 
 ### Databases, `.env` files and the guard itself
 
@@ -297,7 +339,9 @@ temporary directory. `.env.test` is not free: it often holds the keys of a real
 test service. A `>`, `cp`, `install` or `tee` asks only where the file is
 already there. The temporary directories are `$TMPDIR`, the scratchpad, `/tmp`
 and `/private/var/folders`. A `cp` right after `test -f <path> ||` (or `[ -f … ]`,
-`-e`, `-s`) on the same path passes, as `cp -n` does anywhere. From a directory
+`-e`, `-s`) on the same path passes, as `cp -n` does anywhere. The test must start
+its list: after `&&` or `||` (`cd app && test -f .env || cp .env.example .env`) it may
+not have run, so that asks; use `cp -n`, or put the `cd` on a line of its own. From a directory
 that only holds the guard's files among others, such as `~/.claude`, `find` is
 refused only where its `-name` or `-path` tests could select one of them.
 
@@ -338,7 +382,7 @@ and does not call it prohibited:
 
 | Refused | Send instead |
 | --- | --- |
-| A `git push` Git gave no answer about: the directory is unknown, unreadable, not there yet or not a repository, or a branch or refspec holds a `$` or a substitution | `git -C <absolute path> push <remote> <branch>`, written out; a push in a call of its own when the worktree or branch is made in the same call |
+| A `git push` Git gave no answer about: the directory is unknown, unreadable, not there yet or not a repository, or a remote, branch, refspec or option holds a `$` or a substitution, or is a value from a program's own variables (`subprocess.run(['git','push','origin',b])`) | `git -C <absolute path> push <remote> <branch>`, written out; a push in a call of its own when the worktree or branch is made in the same call |
 | `gh pr merge --auto`/`--disable-auto` that is not the one accepted form, a text inside a script included | The exact command the refusal gives, on its own; a script that only holds the text goes in a file |
 | A `gh api` request body that cannot be read, on `graphql` or a write, or an `--input` body that is not JSON on `graphql`, `pulls/{n}` or `issues/{n}` | `--input <path>` or `-F field=@<path>`, a literal path to a file that exists before the call |
 

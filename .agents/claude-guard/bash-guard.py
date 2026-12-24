@@ -67,10 +67,10 @@ GUARD = "Codex guard" if CODEX else ("agy guard" if AGY else "Claude guard")
 
 # Every git lookup shares one budget, well inside the hook's 10 s timeout (the
 # one apply-codex-guard.sh writes for Codex; guard.json's for Claude Code): a
-# hook that times out blocks the call under Claude Code, which is safe but
-# unhelpful, and under Codex runs it. The 6 s budget leaves 4 s for the
-# interpreter to start and for the analysis outside the git lookups. A lookup
-# that runs out of budget answers "unknown", which asks or refuses. Nor is another
+# hook that times out blocks the call under Claude Code, because guard.json sets
+# `onFailure: "block"` for it, which is safe but unhelpful, and under Codex runs
+# it. The 6 s budget leaves 4 s for the interpreter to start and for the
+# analysis outside the git lookups. A lookup that runs out of budget answers "unknown", which asks or refuses. Nor is another
 # reading of a command (_Readings) started once it is spent: that one refuses.
 DEADLINE = time.monotonic() + 6
 
@@ -427,15 +427,17 @@ class Ctx:
     """The shell's working directory as far as the analysis can follow it.
     None means unknown: a push from an unknown place is refused."""
 
-    def __init__(self, cwd, prev=None, stack=None, home=None):
+    def __init__(self, cwd, prev=None, stack=None, home=None, aliases=None):
         self.home = home  # what the command set HOME to; None while it is the hook's own
+        # Git aliases the command sets with `git config`; shared, since a file holds them.
+        self.aliases = {} if aliases is None else aliases
         self.tested = None  # the file whose test this command follows with ||
         self.cwd = cwd
         self.prev = prev
         self.stack = list(stack or [])
 
     def copy(self):
-        return Ctx(self.cwd, self.prev, self.stack, self.home)
+        return Ctx(self.cwd, self.prev, self.stack, self.home, self.aliases)
 
     def resolve(self, target):
         if target in ("$OLDPWD", "${OLDPWD}"):
@@ -692,6 +694,10 @@ HEREDOC_CONTINUED_LINE_REASON = (
     "of the command, not as the body; write the whole command on the line with the <<, or put the "
     "next command after the terminator (a <<word in quotes or a comment counts too: do not end "
     "its line in a backslash)")
+HEREDOC_LINE_RUNS_ON_REASON = (
+    "a string or a substitution opened after a << goes on past the end of its line, so the shell "
+    "runs the next lines as part of the command, not as the body; close it on the line with the "
+    "<<, or put a program of several lines in a file or on one line")
 BODY_SUB_HEREDOC_REASON = (
     "a substitution in an unquoted heredoc holds a <<, so the guard cannot tell where the "
     "substitution ends; quote the word (<<'EOF'), or run it before the heredoc and use a variable")
@@ -748,6 +754,52 @@ def _body_backtick_quote(body):
 BODY_STOP = re.compile(r"[$`\\]")
 
 
+# What the shell takes out of an unquoted body before a program reads it.
+BODY_ESCAPE = re.compile(r"\\(?:\n|([$`\\]))")
+
+
+def _runs_on(rest):
+    """Whether the rest of a line, read from outside quotes, ends inside a string or a
+    substitution it opened: the shell then reads a heredoc's body only after that has closed.
+    An open ( of a subshell does not count: the body starts on the next line."""
+    opened, i, last = [], 0, " "
+    while i < len(rest):
+        c, two, top = rest[i], rest[i:i + 2], opened[-1] if opened else ""
+        step = 1
+        if top == "'":
+            if c == "'":
+                opened.pop()
+        elif c == "\\":
+            step = 2
+        elif top == "$'":
+            if c == "'":
+                opened.pop()
+        elif c == '"' or c == "`":
+            if top == c:
+                opened.pop()
+            else:
+                opened.append(c)
+        elif two in ("$(", "${"):
+            opened.append(two)
+            step = 2
+        elif top == "${" and c == "}":
+            opened.pop()
+        elif top == '"':
+            pass
+        elif two in ("<(", ">(", "=(", "((", "$'"):
+            opened.append(two)
+            step = 2
+        elif c in "'(":
+            opened.append(c)
+        elif c == ")" and top.endswith("("):
+            opened.pop()
+        elif c == "#" and last in " \t;&|()<>":
+            break
+        last = c
+        i += step
+    return any(o != "(" for o in opened)
+
+
 def cut_heredocs(text, expanded, problems):
     """Replace each heredoc with a placeholder word; return text and bodies. The bodies of
     unquoted words, in which the shell runs substitutions, are also appended to `expanded`, and
@@ -763,7 +815,7 @@ def cut_heredocs(text, expanded, problems):
     i = 0
     while i < len(lines):
         line = lines[i]
-        pending, pieces, fed, kept = [], [], 0, 0
+        pending, pieces, fed, kept, sure = [], [], 0, 0, None
         # A `<<<` here-string is not a heredoc.
         for m in re.finditer(r"(?<!<)" + HEREDOC.pattern, line):
             seen.feed(line[fed:m.start()])
@@ -772,6 +824,8 @@ def cut_heredocs(text, expanded, problems):
             certain = plain and (i >= last and not plain.group(1) or seen.redirects())
             if not certain and READINGS.other():
                 continue
+            if sure is None and plain and seen.redirects():
+                sure = m.end()  # read both ways, a line that runs on hides nothing
             pending.append((m.group(1) == "-", m.group(3), bool(m.group(2)),
                             seen.doubt or "(" in seen.open))
             pieces.append(line[kept:m.start()])
@@ -782,6 +836,8 @@ def cut_heredocs(text, expanded, problems):
         i += 1
         if pending and i < len(lines) and (len(line) - len(line.rstrip("\\"))) % 2 == 1:
             problems.append(HEREDOC_CONTINUED_LINE_REASON)
+        if sure is not None and i < len(lines) and _runs_on(line[sure:]):
+            problems.append(HEREDOC_LINE_RUNS_ON_REASON)
         for strip_tabs, word, quoted, inside in pending:
             body, joined, continued = [], "", False
             while i < len(lines):
@@ -804,6 +860,7 @@ def cut_heredocs(text, expanded, problems):
             bodies.append("\n".join(body))
             if not quoted:
                 expanded.append(bodies[-1])
+                bodies[-1] = BODY_ESCAPE.sub(lambda m: m.group(1) or "", bodies[-1])
     return "\n".join(out), bodies
 
 
@@ -871,6 +928,45 @@ PID_QUOTE_REASON = (
 # A `name=(` opens an array value: its words are not commands, so braces there are ordinary.
 ARRAY_OPENER = re.compile(r"(?:^|[ \t\n;&|(])[A-Za-z_][A-Za-z0-9_]*(?:\[[^\]\n]*\])?\+?=\Z")
 ARRAY_VALUE = "\x1f__ARRAY__\x1f"
+# In an array value: what bash takes for a syntax error, after which it runs the next line, and
+# the comments, strings and nested brackets around it.
+ARRAY_PART = re.compile(
+    r"""\\.|(?<=[ \t\n(])\#[^\n]*|"""
+    r"""(?P<string>\$'(?:\\.|[^'\\])*'|'[^']*'|"(?:\\.|[^"\\])*")|[$<>=]?\(|[)\n]|(?P<odd>[<>;&|])""",
+    re.S)
+ARRAY_REASON = (
+    "an array value holds a < > ; & or | before a string that spans lines: bash gives up on the "
+    "value there and runs the next line; put the string first, or set it in a variable")
+
+
+# dash has no $'...': it reads a $ and a '...' string, which a \' ends. Where a $'...' holds \'
+# (ESCAPED_QUOTE), decide() also reads the command so (DASH_QUOTES).
+DASH_QUOTES = False
+ESCAPED_QUOTE = False
+DASH_QUOTE_REASON = (
+    "a $'...' holds \\', where dash ends the string, and what it reads after that is refused: %s. "
+    "Use double quotes, or $'...' without \\'")
+
+
+def _array_breaks(text, i):
+    """(whether a string hides lines bash runs, where the array value opening before `i` ends)"""
+    depth, odd = 1, False
+    for m in ARRAY_PART.finditer(text, i):
+        t = m.group()
+        if m.group("odd"):
+            odd = True
+        elif m.group("string"):
+            if odd and "\n" in t:
+                return True, m.end()
+        elif t == "\n":
+            odd = False
+        elif t.endswith("(") and t[0] != "\\":
+            depth += 1
+        elif t == ")":
+            depth -= 1
+            if not depth:
+                return False, m.end()
+    return False, len(text)
 
 
 def _pid_quote_hides(text, i):
@@ -1019,6 +1115,7 @@ def scan_param_expansion(text, start, outer_quote, subs, problems, slash_op=Fals
     and `#` inside ${...} is not a comment. A substitution holding a `/` is
     refused (a `problems` entry) when the ${...} may use a `/` operator:
     `slash_op` says an enclosing ${...} may. Returns (replacement, next_index)."""
+    global ESCAPED_QUOTE
     j, n = start + 2, len(text)
     inner_quote = None
     brace_depth = 1
@@ -1060,7 +1157,8 @@ def scan_param_expansion(text, start, outer_quote, subs, problems, slash_op=Fals
             parts.append("$$")
             j += 2
             continue
-        if outer_quote is None and inner_quote is None and text.startswith("$'", j):
+        if (outer_quote is None and inner_quote is None and not DASH_QUOTES
+                and text.startswith("$'", j)):
             k, raw = j + 2, []
             while k < n and text[k] != "'":
                 step = 2 if text[k] == "\\" and k + 1 < n else 1
@@ -1071,6 +1169,7 @@ def scan_param_expansion(text, start, outer_quote, subs, problems, slash_op=Fals
                 problems.append("$'...' holds the escape %s, which the guard does not read "
                                 "(it reads only \\n, \\t, \\' and \\\")"
                                 % bad[0].replace("\n", "<newline>"))
+            ESCAPED_QUOTE = ESCAPED_QUOTE or "\\'" in raw
             parts.append(shlex.quote("".join(ANSI_C_READ.get(r, r) for r in raw)))
             j = k + 1
             continue
@@ -1136,6 +1235,22 @@ def scan_param_expansion(text, start, outer_quote, subs, problems, slash_op=Fals
     return "${" + body + ("}" if brace_depth == 0 else ""), j
 
 
+# What stands before a <(...) whose output a shell runs, and the shell in a >(...).
+SHELL_READS = re.compile(
+    r"(?:^|[\s;&|({/])(?:source|\.|bash|sh|zsh|dash|ksh)(?:\s+-\S+)*\s+(?:<\s*)?\Z")
+SHELL_NAMED = re.compile(r"\b(?:bash|sh|zsh|dash|ksh)\b")
+
+
+def _as_pipe(opener, sub_text, before):
+    """`sh <(cmd)` and `cmd > >(sh)` as the pipe they are, or None: `before` is the text up to
+    the substitution, from the last >(...)."""
+    if opener == "<(" and SHELL_READS.search(before[-200:]):
+        return "(\n%s\n) | sh" % sub_text
+    if opener == ">(" and SHELL_NAMED.search(sub_text):
+        return "%s | (\n%s\n)" % (re.sub(r"[0-9&]*>\s*\Z", "", before), sub_text)
+    return None
+
+
 def _heredoc_leaves_substitution(sub_text, backticks):
     """Whether a heredoc opened in this substitution may have its body outside it: one on the
     last line, or any in backticks, which the shells close before they look for a body."""
@@ -1151,8 +1266,11 @@ def cut_substitutions(text, subs, problems, depth=0, in_body=False):
     ${...} the guard cannot read as zsh does adds a reason to `problems`.
     `in_body` reads a heredoc body, which is as if inside double quotes, and
     where only a `$`, a backtick or a backslash starts anything."""
+    global ESCAPED_QUOTE
     out = []
     i, n = 0, len(text)
+    array_end = 0 if "\n" in text else n  # an array value before this has been looked at
+    written_from = 0  # after the last <(...) or >(...)
     quote = '"' if in_body else None
     arithmetic_end = 0  # an opener before this is inside arithmetic already read
     closers = ""  # what may follow a shift in the arithmetic being read
@@ -1206,7 +1324,7 @@ def cut_substitutions(text, subs, problems, depth=0, in_body=False):
             out.append("$$")
             i += 2
             continue
-        if quote is None and text.startswith("$'", i):
+        if quote is None and not DASH_QUOTES and text.startswith("$'", i):
             j, raw = i + 2, []
             while j < n and text[j] != "'":
                 step = 2 if text[j] == "\\" and j + 1 < n else 1
@@ -1217,6 +1335,7 @@ def cut_substitutions(text, subs, problems, depth=0, in_body=False):
                 problems.append("$'...' holds the escape %s, which the guard does not read "
                                 "(it reads only \\n, \\t, \\' and \\\")"
                                 % bad[0].replace("\n", "<newline>"))
+            ESCAPED_QUOTE = ESCAPED_QUOTE or "\\'" in raw
             out.append(shlex.quote("".join(ANSI_C_READ.get(r, r) for r in raw)))
             i = j + 1
             continue
@@ -1258,10 +1377,16 @@ def cut_substitutions(text, subs, problems, depth=0, in_body=False):
         opener = text[i:i + 2]
         if opener == "$(" or (quote is None and (opener in ("<(", ">(") or (
                 opener == "=(" and (i == 0 or text[i - 1] in " \t\n;&|(<>{")))):
+            at = i
             sub_text, i = _scan_paren_sub(text, i + 2, problems)
             if _heredoc_leaves_substitution(sub_text, False):
                 problems.append(HEREDOC_IN_SUBST_REASON)
             subs.append(sub_text)
+            if opener in ("<(", ">("):
+                piped = _as_pipe(opener, sub_text, text[written_from:at])
+                if piped:
+                    subs.append(piped)
+                written_from = i
             out.append("__SUBST__" + (SPLIT if quote is None else ""))
             continue
         if c == "`":
@@ -1272,20 +1397,28 @@ def cut_substitutions(text, subs, problems, depth=0, in_body=False):
             out.append("__SUBST__" + (SPLIT if quote is None else ""))
             continue
         if c == "(" and quote is None and ARRAY_OPENER.search(text, max(0, i - 200), i):
+            if i >= array_end:
+                breaks, array_end = _array_breaks(text, i + 1)
+                if breaks:
+                    problems.append(ARRAY_REASON)
             out.append("( %s " % ARRAY_VALUE)
             i += 1
             continue
         if c == "\n" and quote is None:
-            out.append(" ; ")
+            out.append(" ;\n ")  # a blank to shlex; segments() finds the lines by it
             i += 1
             continue
         # After an escaped or continued blank the # may join the word before it, so that one
-        # is read both as a comment and as text (READINGS).
-        if (c == "#" and quote is None and (i == 0 or text[i - 1] in " \t\n;&|(")
-                and not (text[i - 2:i - 1] == "\\" and READINGS.other())):
-            j = text.find("\n", i)
-            i = n if j < 0 else j
-            continue
+        # is read both as a comment and as text (READINGS). So is one after a ), which ends a
+        # subshell or a glob (one that ends a substitution goes on with the word), or a < or >.
+        if c == "#" and quote is None:
+            before, escaped = text[i - 1] if i else "\n", i > 1 and text[i - 2] == "\\"
+            if (before in " \t\n;&|(" and not (escaped and READINGS.other())
+                    or before in ")<>" and not out[-1].startswith("__SUBST__")
+                    and not READINGS.other()):
+                j = text.find("\n", i)
+                i = n if j < 0 else j
+                continue
         out.append(c)
         i += 1
     return "".join(out)
@@ -1335,10 +1468,13 @@ ANSI_C_READ = {"\\n": "\n", "\\t": "\t", "\\'": "'", '\\"': '"'}
 
 
 SEPARATORS = {";", ";;", "&&", "||", "|", "|&", "&", "(", ")", "{", "}", "!"}
-REDIRECTS = {">", ">>", "<", "<>", ">&", "<&", "&>", "&>>", ">|"}
+# zsh's own spellings of a redirection, and the one each is read as.
+ZSH_REDIRECTS = {">>|": ">>", ">&|": "&>", "&>|": "&>", "&>>|": "&>>", ">>&": "&>>", ">>&|": "&>>"}
+REDIRECTS = {">", ">>", "<", "<>", ">&", "<&", "&>", "&>>", ">|"} | set(ZSH_REDIRECTS)
 # `always` follows a } in zsh ({ try } always { cleanup }); with a { joined to the next word,
 # the group is read by the brace rule below.
 KEYWORDS = {"then", "do", "else", "elif", "if", "while", "until", "time", "!", "always"}
+BLOCK_OPENERS = {"while", "until", "if", "for", "select", "case"}
 
 
 OPERATORS = sorted(SEPARATORS | REDIRECTS | {"<<<"}, key=len, reverse=True)
@@ -1358,7 +1494,89 @@ QUOTING = re.compile(r"""\\.|'[^']*'|"(?:\\.|[^"\\])*\"""", re.S)
 # one is refused, since it would be read back as the operator.
 MARKS = {ord(c): 0xFDD0 + i for i, c in enumerate(";&|()<>")}
 UNMARK = {mark: char for char, mark in MARKS.items()}
-STAND_IN = re.compile("[\ufdd0-\ufdd6]")
+# The same for a quoted brace or comma, which takes no part in a brace expansion.
+BRACE_MARKS = {ord(c): 0xFDD7 + i for i, c in enumerate("{},")}
+UNBRACE = {mark: char for char, mark in BRACE_MARKS.items()}
+STAND_IN = re.compile("[\ufdd0-\ufdd9]")
+DOUBLE_QUOTED_ESCAPE = re.compile(r"\\(.)", re.S)
+
+
+class Word(str):
+    """A word holding an unquoted brace expansion; `raw` is it with its quoted characters
+    still swapped for their stand-ins."""
+
+    raw = ""
+
+
+def make_word(text, raw):
+    if "{" not in raw or not BRACE_EXPANSION.search(raw):
+        return text
+    word = Word(text)
+    word.raw = raw
+    return word
+
+
+BRACE_RANGE = re.compile(r"(-?[0-9]+|[A-Za-z])\.\.(-?[0-9]+|[A-Za-z])(?:\.\.-?[0-9]+)?")
+MAX_BRACE_WORDS = 256
+BRACE_REASON = (
+    "a brace expansion in its arguments makes too many words for the guard to read; write the "
+    "words out")
+
+
+def expanded_word(word):
+    """The words bash and zsh make of a word with a brace expansion, or None when they are too
+    many. Of a range of numbers only its ends: a number makes no option."""
+    raw = getattr(word, "raw", "")
+    if not raw:
+        return [word]
+    if raw.count("{") > MAX_BRACE_WORDS:
+        return None
+    todo, out = [raw], []
+    while todo:
+        text = todo.pop()
+        made = _first_brace(text)
+        if made is None:
+            out.append(text.translate(UNMARK).translate(UNBRACE))
+        else:
+            todo.extend(reversed(made))
+        if len(out) + len(todo) > MAX_BRACE_WORDS:
+            return None
+    return out
+
+
+def _first_brace(text):
+    """The texts the first brace expansion in `text` makes, or None when it holds none."""
+    i = text.find("{")
+    while i >= 0:
+        depth, parts, last, end = 0, [], i + 1, -1
+        for m in re.compile(r"[{},]").finditer(text, i):
+            c, j = m.group(), m.start()
+            if c == "{":
+                depth += 1
+            elif c == "}":
+                depth -= 1
+                if not depth:
+                    parts.append(text[last:j])
+                    end = j
+                    break
+            elif depth == 1:
+                parts.append(text[last:j])
+                last = j + 1
+        if end >= 0 and text[i - 1:i] == "$":
+            i = text.find("{", end)
+            continue
+        if end >= 0:
+            span = BRACE_RANGE.fullmatch(parts[0]) if len(parts) == 1 else None
+            if span:
+                a, b = span.groups()
+                parts = [a, b]
+                if a.isalpha() and b.isalpha():
+                    lo, hi = sorted((ord(a), ord(b)))
+                    parts = [chr(c) for c in range(lo, hi + 1)]
+            if span or len(parts) > 1:
+                return [text[:i] + part + text[end + 1:] for part in parts]
+        i = text.find("{", i + 1)
+    return None
 
 # Quoted operators are read as words. Where that can change the answer (TWO_WAYS), decide()
 # also reads the command with its quotes dropped, and takes the stricter of the two.
@@ -1396,32 +1614,65 @@ def split_operators(tokens):
 
 
 FORKS = ("|", "|&", "&")
+CONTINUES = {"|", "|&", "||", "&&"}
+
+
+def _quoted(m):
+    """A quoted or escaped part of the text as shlex should see it: inside "..." a shell also
+    drops the backslash of \\$ and \\`, which shlex keeps."""
+    part = m.group()
+    if part[0] == '"':
+        part = DOUBLE_QUOTED_ESCAPE.sub(
+            lambda e: e.group(1) if e.group(1) in "$`" else e.group(), part)
+    return part.translate(MARKS).translate(BRACE_MARKS) if AS_WORDS else part
 
 
 def segments(text):
     """Split into simple commands. Yields (operator before it, words, forked, tails),
     where forked says it is part of a pipeline or behind &, alone or in a
     { } or ( ) group, so zsh may run it in a subshell, and tails are the ends of the
-    words that may be commands of their own (KEEP_RESERVED); a subshell's parentheses
+    words that may be commands of their own (KEEP_RESERVED), or the words as another shell
+    reads a redirection; a subshell's parentheses
     come through as their own ("(", None, False, []) and (")", None, False, []) so
-    the caller can scope a cd inside one."""
+    the caller can scope a cd inside one, and a pipe or a || after a group as
+    ("group", None, False, (start, end)), the entries of the group; one that a pipe feeds
+    stands between a "feed" and a "fed" entry."""
     global TWO_WAYS, ARGUMENT_SEEN
-    if AS_WORDS:
-        text = QUOTING.sub(lambda m: m.group().translate(MARKS), text)
+    if DASH_QUOTES:
+        # A line with an unclosed quote is a syntax error, before which dash has run the rest.
+        bare = QUOTING.sub(lambda m: "x" * len(m.group()), text)
+        stray = re.search(r"['\"]", bare)
+        if stray:
+            text = text[:bare.rfind("\n", 0, stray.start()) + 1]
+    text = QUOTING.sub(_quoted, text)
+    marked, braces = bool(STAND_IN.search(text)), AS_WORDS and "{" in text
     lex = shlex.shlex(text, posix=True, punctuation_chars=";&|()<>")
     lex.whitespace_split = True
     lex.commenters = ""
     tokens = []
-    for t in lex:
+    for raw in lex:
+        if not marked:  # most commands; the rest of the loop only undoes the marks
+            tokens += split_operators([make_word(raw, raw) if braces else raw])
+            continue
+        t = raw.translate(UNBRACE)
         plain = t.translate(UNMARK)
         if plain == t:
-            tokens += split_operators([t])
+            tokens += split_operators([make_word(t, raw)])
         else:
-            tokens.append(t)  # a word, whatever it holds
+            tokens.append(make_word(t, raw))  # a word, whatever it holds
             if not plain.strip(";&|()<>"):
                 TWO_WAYS = True
     seg, starts, op, out = [], [], None, []
     writes = []  # (redirection, target) of the simple command being read
+    files = set()  # where in seg zsh sees a file: the word after `>!`
+
+    def tails():
+        found = [seg[at:] for at in starts]
+        if files:
+            found.append([w for at, w in enumerate(seg) if at not in files])
+        return found
+
+    feeds = False  # whether a pipe feeds the group just opened or closed
     groups, closed, last = [], None, None  # open groups; the group just closed; the last separator
     k = 0
     while k < len(tokens):
@@ -1433,21 +1684,30 @@ def segments(text):
             seg.append(t)
             if len(starts) <= MAX_KEPT:  # one more than the limit is refused; each costs a copy
                 starts.append(len(seg))
+        elif t == ";" and last in CONTINUES and tokens[k - 1] in CONTINUES | {";"}:
+            pass  # a line break after a |, && or ||: the command goes on
         elif t in SEPARATORS:
             if writes:
                 out.append(["write", None, False, writes])
                 writes = []
             if seg:
-                out.append([op, seg, op in FORKS or t in FORKS, [seg[k:] for k in starts]])
+                out.append([op, seg, op in FORKS or t in FORKS, tails() if starts or files else []])
                 closed = None
             elif t in FORKS and closed:
                 for e in out[closed[0]:closed[1]]:
                     e[2] = True
-            seg, starts = [], []
+                if t != "&":
+                    out.append(["group", None, False, closed])
+            elif t == "||" and closed:
+                out.append(["group", None, False, closed])
+            seg, starts, files = [], [], set()
             if t in ("{", "("):
-                groups.append((len(out), last in FORKS))
+                feeds = last in ("|", "|&")
+                if feeds:
+                    out.append(["feed", None, False, []])
+                groups.append((len(out), last in FORKS, feeds))
             elif t in ("}", ")") and groups:
-                start, piped = groups.pop()
+                start, piped, feeds = groups.pop()
                 closed = (start, len(out))
                 words = [e for e in out[start:] if e[1]]
                 if words and words[0][1][0] == ARRAY_VALUE:
@@ -1465,6 +1725,9 @@ def segments(text):
                 op = None
             else:
                 op = t
+            if t in ("}", ")") and closed and feeds:
+                out.append(["fed", None, False, []])
+                feeds = False
         elif t.isdigit() and nxt in REDIRECTS:
             pass  # the fd number in 2>/dev/null is not a word of the command
         elif t in REDIRECTS or t == "<<<":
@@ -1473,17 +1736,25 @@ def segments(text):
             elif nxt is not None:
                 if t in STDIN_WORDS:
                     seg += [STDIN_WORDS[t], nxt.translate(UNMARK)]
-                elif AS_WORDS:  # with the quotes dropped, a quoted > would be one
-                    writes.append((t, nxt.translate(UNMARK)))
+                else:
+                    after = tokens[k + 2] if k + 2 < len(tokens) else None
+                    target = nxt.translate(UNMARK)
+                    if ">" in t and target == "!" and after is not None and after not in ENDS:
+                        files.add(len(seg))  # zsh: `>! f`; elsewhere the file is `!`
+                        target = after.translate(UNMARK)
+                    if t in ("&>", "&>>"):
+                        starts.append(len(seg))  # dash: `cmd &`, and a command of its own
+                    if AS_WORDS:  # with the quotes dropped, a quoted > would be one
+                        writes.append((ZSH_REDIRECTS.get(t, t), target))
                 k += 1  # its target
         else:
-            seg.append(t.translate(UNMARK))
+            seg.append(make_word(t.translate(UNMARK), getattr(t, "raw", "")) if marked else t)
             last = None
         k += 1
     if writes:
         out.append(["write", None, False, writes])
     if seg:
-        out.append([op, seg, op in FORKS, [seg[k:] for k in starts]])
+        out.append([op, seg, op in FORKS, tails() if starts or files else []])
     return [tuple(e) for e in out]
 
 
@@ -1495,7 +1766,7 @@ def analyze_text(text, ctx, res, depth=0, bodies=None):
     if depth:
         text = split_substs(text)
     if STAND_IN.search(text):  # refused, and read on: the rest of the line is still judged
-        res.unsure("it holds a Unicode noncharacter (U+FDD0 to U+FDD6), which the guard uses itself")
+        res.unsure("it holds a Unicode noncharacter (U+FDD0 to U+FDD9), which the guard uses itself")
     several = "\n" in text.strip()
     expanded, problems = [], []
     text, own = cut_heredocs(text, expanded, problems)
@@ -1531,7 +1802,13 @@ def analyze_text(text, ctx, res, depth=0, bodies=None):
     finally:
         MORE_LINES = outer
     outer, prev, prev_op = [], None, None
-    for op, seg, forked, tails in segments(text):
+    entries, start = segments(text), 0  # where the pipeline being read starts
+    fed = {}  # how far a pipeline has been judged for a shell, and for an interpreter
+    feeds, begins = [], {}  # what open groups are fed: (start, end); where a fed group's pipeline starts
+    numbered = NUMBERED_INPUT.search(text)
+    own_text = False  # whether the pipeline being read starts with a text of its own
+    blocks = []  # open loops, ifs and cases: whether a pipe feeds each
+    for at, (op, seg, forked, tails) in enumerate(entries):
         if op == "(":
             outer.append(ctx)
             ctx, prev = ctx.copy(), None
@@ -1543,9 +1820,47 @@ def analyze_text(text, ctx, res, depth=0, bodies=None):
             for redirect, target in tails:
                 judge_write(redirect, target, ctx, res)
             continue
+        if op == "group":
+            start, own_text, prev_op = begins.get(tails[0], tails[0]), False, "}"
+            continue
+        if op == "feed":
+            feeds.append((start, at))
+            begins[at + 1] = start
+            continue
+        if op == "fed":
+            feeds.pop()
+            continue
+        if op not in ("|", "|&"):
+            # What a loop, an if or a case writes comes from the commands before its last word.
+            start = 0 if seg[0] in ("done", "fi", "esac") else at
+            own_text = bool(feeds) and start == at and writes_own_text(seg, ctx, bodies)
+        # The commands of a loop or an if that a pipe feeds read from it as a group's do.
+        if seg[0] in ("done", "fi", "esac") and blocks and blocks.pop():
+            feeds.pop()
+        for word in seg:
+            if word in BLOCK_OPENERS:
+                blocks.append(op in ("|", "|&") and word is seg[0])
+                if blocks[-1]:
+                    feeds.append((start, at))
+            if word not in KEYWORDS:
+                break
+        flow = []
+        sources = feeds
+        if feeds and (own_text and op in ("|", "|&") or not numbered and has_own_input(seg, bodies)):
+            sources = []
+        if op in ("|", "|&"):
+            sources = sources + [(start, at)]
+        if sources and any(map(reads_commands, seg)):
+            for begin, end in sources:
+                key = (begin, any(os.path.basename(w) in SHELLS for w in seg))
+                since, fed[key] = fed.get(key, begin), end
+                for _, words, _, others in entries[since:end]:
+                    if words:
+                        for each in [words] + others:
+                            flow += written_text(each, ctx, bodies)
         piped = piped_text(prev, ctx, bodies) if op in ("|", "|&") and prev else []
         ctx.tested = tested_file(prev, prev_op) if op == "||" else None
-        analyze_argv(seg, ctx, res, depth, bodies, piped, forked)
+        analyze_argv(seg, ctx, res, depth, bodies, piped, forked, flow)
         if len(tails) > MAX_KEPT:
             res.unsure(TOO_MANY_KEPT_REASON)
             tails = []
@@ -1553,12 +1868,66 @@ def analyze_text(text, ctx, res, depth=0, bodies=None):
             if time.monotonic() > DEADLINE:  # an eval in each of them multiplies the work
                 res.unsure(KEPT_OUT_OF_TIME_REASON)
                 break
-            analyze_argv(tail, ctx.copy(), res, depth, bodies, piped, forked)
+            analyze_argv(tail, ctx.copy(), res, depth, bodies, piped, forked, flow)
         prev, prev_op = seg, op
 
 
 # Stands in piped_text and stdin_files for text that is there and cannot be read.
 UNREAD_STDIN = "\x1f__UNREAD__\x1f"
+
+
+def reads_commands(word):
+    name = os.path.basename(word)
+    return name in SHELLS or bool(INTERPRETERS.match(name))
+
+
+def written_text(seg, ctx, bodies):
+    """piped_text for a command that may stand in a loop or behind zsh's `repeat N`, with the
+    escapes of an echo also as zsh and dash write them."""
+    while seg and (seg[0] in KEYWORDS or seg[0] in ("repeat", "coproc", "[[")):
+        if seg[0] == "[[":
+            seg = seg[seg.index("]]") + 1:] if "]]" in seg else []
+        else:
+            seg = seg[2:] if seg[0] == "repeat" else seg[1:]
+    found = piped_text(seg, ctx, bodies)
+    return found + [t for t in map(unescaped, found) if t not in found]
+
+
+NUMBERED_INPUT = re.compile(r"[0-9]<")  # `3< f` leaves standard input alone
+
+
+def outside_text(text):
+    """Whether a word or a heredoc may hold what a pipe into the loop or group around it brings: a
+    variable that `read` sets, a substitution, or standard input under a name."""
+    return ("$" in text or "`" in text or "__SUBST__" in text or PARAM_UNSAFE in text
+            or text == "-" or text.startswith(("/dev/", "/proc/")))
+
+
+def has_own_input(seg, bodies):
+    """Whether a heredoc, a here-string or a `<` file takes the place of that pipe."""
+    given = heredoc_bodies(seg, bodies) + [
+        seg[k + 1] for k, a in enumerate(seg[:-1]) if a == "__STDIN_FILE__"]
+    return bool(given) and not any(map(outside_text, given))
+
+
+def writes_own_text(seg, ctx, bodies):
+    """Whether a command writes a text of its own, and nothing that pipe brings."""
+    return bool(written_text(seg, ctx, bodies)) and not any(
+        map(outside_text, seg + heredoc_bodies(seg, bodies)))
+
+
+def judge_flow(flow, known, judge):
+    """Judge what the commands before a pipe write: all of it as one text, and each part, since
+    the guard does not know which of them run. One that cannot be read is no command; the parts
+    in `known` have been judged."""
+    whole = ["\n".join(flow)] if len(flow) > 1 else []
+    for text in whole + list(dict.fromkeys(flow)):
+        if text in known:
+            continue
+        try:
+            judge(text)
+        except ValueError:
+            pass
 
 
 def piped_text(seg, ctx, bodies):
@@ -2334,9 +2703,11 @@ PATCH_PATH = re.compile(r"^\*\*\* (Add File|Update File|Delete File|Move to): (.
 
 
 def tested_file(words, op):
-    """The path `test -f X`, `[ -f X ]` or `[[ -f X ]]` asks about, unless it is negated."""
+    """The path `test -f X`, `[ -f X ]` or `[[ -f X ]]` asks about. Only a test that
+    starts its list tells: after `x &&` it may not have run, and a ! or a group may negate it."""
     closing = {"test": [], "[": ["]"], "[[": ["]]"]}.get(words[0] if words else None)
-    if op == "!" or closing is None or words[3:] != closing or words[1:2] not in (["-f"], ["-e"], ["-s"]):
+    if (op not in (None, ";", "&", "{") or closing is None or words[3:] != closing
+            or words[1:2] not in (["-f"], ["-e"], ["-s"])):
         return None
     return words[2] if len(words) > 2 else None
 
@@ -2536,7 +2907,7 @@ def unwrap(argv, res, seen=None):
 BRACE_EXPANSION = re.compile(r"\{.*(?:,|\.\.).*\}", re.S)
 
 
-def analyze_argv(argv, ctx, res, depth, bodies, piped=(), forked=False):
+def analyze_argv(argv, ctx, res, depth, bodies, piped=(), forked=False, flow=()):
     wrappers = []
     array = bool(argv) and argv[0] == ARRAY_VALUE  # read as commands all the same
     if array:
@@ -2576,6 +2947,7 @@ def analyze_argv(argv, ctx, res, depth, bodies, piped=(), forked=False):
     stdin = heredoc_bodies(argv, bodies) + stdin_files(argv, ctx) + list(piped)
     redirected = [argv[k + 1] for k, a in enumerate(argv[:-1]) if a == "__STDIN_FILE__"]
     words = plain_args(argv)
+    judge_git_env(words, ctx, res, depth)
     follow_home(words, ctx)
     argv = unwrap(words, res, wrappers)
     prefix = words[:max(len(words) - len(argv), 0)]
@@ -2605,6 +2977,11 @@ def analyze_argv(argv, ctx, res, depth, bodies, piped=(), forked=False):
                    "cannot tell what runs; write the command out")
         return
     args = argv[1:]
+    if Word in map(type, args):
+        made = [expanded_word(word) for word in args]
+        if None in made and (name in INSPECTED_CMDS or reads_commands(name)):
+            res.unsure(BRACE_REASON)
+        args = [each for word, words in zip(args, made) for each in words or [word]]
     judge_database(name, args, ctx, res, stdin, depth)
     judge_leak(name, args, redirected, res)
     judge_files(name, args, ctx, res)
@@ -2633,6 +3010,9 @@ def analyze_argv(argv, ctx, res, depth, bodies, piped=(), forked=False):
         texts = [code] if mode == "c" else (stdin if mode == "stdin" else [])
         for text in texts:
             analyze_text(text, inner_context(prefix, ctx), res, depth + 1)
+        if mode == "stdin":
+            judge_flow(flow, stdin,
+                       lambda text: analyze_text(text, inner_context(prefix, ctx), res, depth + 1))
         return
     if name == "eval":
         analyze_text(" ".join(args), ctx, res, depth + 1)
@@ -2660,7 +3040,11 @@ def analyze_argv(argv, ctx, res, depth, bodies, piped=(), forked=False):
         reads_stdin = not inline and not [a for a in args if not a.startswith("-")] or "-" in args
         for code in inline + (stdin if reads_stdin else []):
             analyze_code(code, ctx, res, depth + 1)
+        if reads_stdin:
+            judge_flow(flow, stdin, lambda text: analyze_code(text, ctx.copy(), res, depth + 1))
         return
+    if name.startswith("git-") and name[4:] in GIT_BUILTINS:
+        analyze_git([name[4:]] + args, ctx, res, depth)  # git-push, from git's own directory
     if name == "git":
         analyze_git(args, ctx, res, depth)
     elif name == "gh":
@@ -2746,10 +3130,31 @@ LIST_OF_STRINGS = re.compile(
     r"\[\s*((?:['\"][^'\"]*['\"]\s*,\s*)+['\"][^'\"]*['\"])\s*,?\s*\]")
 
 
+# A program and its arguments: execFileSync("find", [".", "-delete"]), or one list that also
+# holds something other than strings, as in ["git", "push", "--force", branch].
+PROGRAM_AND_LIST = re.compile(r"(['\"])([\w./-]+)\1\s*,\s*\[([^\[\]]*)\]")
+PROGRAM_IN_LIST = re.compile(r"\[\s*(['\"])([\w./-]*\b(?:git|gh|rm|find))\1\s*,([^\[\]]*)\]")
+LIST_ITEM = re.compile(r"'([^']*)'|\"([^\"]*)\"|[^,\s][^,]*")
+ESCAPE = re.compile(r"\\(?:x([0-9a-fA-F]{2})|u([0-9a-fA-F]{4})|([0-7]{1,3})|(.))", re.S)
+ESCAPE_READ = {"n": "\n", "t": "\t", "r": "\r", "\n": ""}
+
+
+def unescaped(text):
+    """A string of code, or what echo is given, with its escapes read."""
+    def read(m):
+        if m.group(4) is not None:
+            return ESCAPE_READ.get(m.group(4), m.group(4))
+        return chr(int(m.group(1) or m.group(2) or m.group(3), 8 if m.group(3) else 16))
+    return ESCAPE.sub(read, text) if "\\" in text else text
+
+
 SPAWNS = re.compile(
     r"subprocess|os\.system|os\.popen|os\.exec|os\.spawn|pty\.spawn|child_process|"
     r"execSync|execFile|spawnSync|\bspawn\(|\bsystem\(|Open3|IO\.popen|"
     r"Deno\.Command|Bun\.spawn|\$\.spawn|shell_exec|passthru|proc_open")
+
+
+CODE_NAMES = re.compile(r"\b(git|gh|rm|find)\b")
 
 
 def analyze_code(code, ctx, res, depth):
@@ -2765,14 +3170,31 @@ def analyze_code(code, ctx, res, depth):
         words = [w[1:-1] for w in re.findall(r"'[^']*'|\"[^\"]*\"", m.group(1))]
         if words:
             analyze_argv(words, ctx, res, depth, [])
-    for m in STRING.finditer(code):
-        s = m.group(1) if m.group(1) is not None else m.group(2)
-        if re.search(r"\b(git|gh|rm|find)\b", s):
+    for pattern in (PROGRAM_AND_LIST, PROGRAM_IN_LIST):
+        for m in pattern.finditer(code):
+            # An item that is no string is a value the guard does not know, as $x is in a shell.
+            words = [w.group(1) if w.group(1) is not None else w.group(2) if w.group(2) is not None
+                     else "$_" for w in LIST_ITEM.finditer(m.group(3))]
+            analyze_argv([m.group(2)] + words, ctx.copy(), res, depth, [])
+    began = ctx.copy()
+    strings = [m.group(1) if m.group(1) is not None else m.group(2) for m in STRING.finditer(code)]
+    for s in strings:
+        read = unescaped(s)
+        if CODE_NAMES.search(s) or CODE_NAMES.search(read):
             outer, CODE_STRING = CODE_STRING, True
-            # The added reading gets its own ctx, or a cd in the string would count twice.
-            readings = {CODE_SHIFT.sub(" ", s): ctx.copy(), s: ctx}
+            # An added reading gets its own ctx, or a cd in the string would count twice.
+            readings = [(CODE_SHIFT.sub(" ", s), ctx.copy())]
+            if read != s:
+                readings.append((read, ctx.copy()))
+            if ctx.cwd != began.cwd:  # each call starts where the code does, after a cd too
+                readings.append((read, began.copy()))
+            if s != readings[0][0]:
+                readings.append((s, ctx))
+            else:
+                readings[0] = (s, ctx)
+                readings.reverse()  # the others first: ctx follows a cd in the string
             try:
-                for reading, where in readings.items():
+                for reading, where in readings:
                     try:
                         analyze_text(reading, where, res, depth + 1)
                     except ValueError:
@@ -2893,6 +3315,91 @@ def git_lines(directory, *args):
     return [line for line in (out or "").split("\n") if line]
 
 
+# Settings and variables whose value Git runs as a command.
+GIT_COMMAND_KEY = re.compile(
+    r"^(?:core\.(?:pager|editor|sshcommand|askpass|fsmonitor|gitproxy)|pager\..+|sequence\.editor|"
+    r"diff\.external|interactive\.difffilter|credential\.(?:.+\.)?helper|gpg\.(?:.+\.)?program|"
+    r"(?:diff|difftool|mergetool|merge|filter|browser|man|trailer)\..+\."
+    r"(?:cmd|command|textconv|driver|clean|smudge|process))$")
+GIT_COMMAND_ENV = {"GIT_EDITOR", "GIT_SEQUENCE_EDITOR", "GIT_PAGER", "PAGER", "EDITOR", "VISUAL",
+                   "GIT_SSH", "GIT_SSH_COMMAND", "GIT_EXTERNAL_DIFF", "GIT_ASKPASS"}
+
+
+def judge_run(what, text, ctx, res, depth, setting=False, later=False):
+    """Judge a text Git is told to run. A `setting` names a program, often through a variable or
+    a lookup (`${EDITOR:-vim}`), so one the guard cannot read passes. With `later` too, it only
+    defines what a later command runs, and nothing is asked."""
+    found = Result()
+    try:
+        analyze_text(text, ctx.copy(), found, depth + 1)
+    except ValueError as exc:
+        found.unsure("the guard could not parse it (%s)" % exc)
+    for why in found.deny:
+        if why not in found.unreadable:
+            res.no("%s: %s" % (what, why))
+        elif not setting:
+            res.unsure("%s: %s" % (what, why))
+    if not later:
+        for why in found.ask:
+            res.check("%s: %s" % (what, why))
+        for write in found.writes:
+            if write != "gh auth git-credential":  # a credential helper: a fetch asks it too
+                res.github_write(write)
+
+
+def judge_git_env(words, ctx, res, depth):
+    for word in words:
+        name, _, value = word.partition("=")
+        if value and name in GIT_COMMAND_ENV:
+            judge_run("%s names a command" % name, value, ctx, res, depth, setting=True)
+
+
+def judge_config(o, ctx, res, depth):
+    """`git config <key> <value>` where the value is a command: an alias, a pager, an editor."""
+    words = o.pos[1:] if o.pos[:1] == ["set"] else o.pos
+    if (len(words) < 2 or words[0] in ("get", "unset", "list")
+            or any(n.startswith(("--get", "--unset")) for n, _ in o.long)):
+        return
+    key, value = words[0], words[1]
+    if key.lower().startswith("alias."):
+        ctx.aliases[key.lower()] = value
+        text = value[1:] if value.startswith("!") else "git " + value
+        judge_run("the git alias %s" % key[6:], text, ctx, res, depth, setting=True, later=True)
+    elif GIT_COMMAND_KEY.match(key.lower()):
+        judge_run("git config %s names a command" % key, value.lstrip("!"), ctx, res, depth,
+                  setting=True)
+
+
+def run_values(args, letter, long, minlen):
+    """The values of an option given as -xV, -x V, -ix V, --exec=V, --exec V or a prefix of it."""
+    out = []
+    for k, a in enumerate(args):
+        following = args[k + 1] if k + 1 < len(args) else ""
+        if a.startswith("--"):
+            name, eq, value = a.partition("=")
+            if len(name) >= minlen and long.startswith(name):
+                out.append(value if eq else following)
+        elif a.startswith("-") and letter in a[1:]:
+            out.append(a[a.index(letter, 1) + 1:] or following)
+    return out
+
+
+def judge_git_runs(sub, rest, ctx, res, depth):
+    """The commands `rebase --exec`, `bisect run`, `submodule foreach` and `difftool -x` run."""
+    texts = []
+    if sub == "rebase":
+        texts = run_values(rest, "x", "--exec", 4)
+    elif sub == "difftool":
+        texts = run_values(rest, "x", "--extcmd", 5)
+    elif (sub == "bisect" and rest[:1] == ["run"]) or (sub == "submodule" and "foreach" in rest):
+        words = rest[rest.index("foreach" if sub == "submodule" else "run") + 1:]
+        while words and words[0].startswith("-"):
+            words = words[1:]
+        texts = words if len(words) == 1 else [" ".join(map(shlex.quote, words))]
+    for text in texts:
+        judge_run("git %s runs a command" % sub, text, ctx, res, depth)
+
+
 def analyze_git(args, ctx, res, depth, alias_depth=0, overrides=None):
     directory = ctx.cwd
     overrides = dict(overrides or {})  # -c settings, which aliases can come from
@@ -2908,6 +3415,9 @@ def analyze_git(args, ctx, res, depth, alias_depth=0, overrides=None):
         elif name == "-c":
             key, _, value = val.partition("=")
             overrides[key.lower()] = value
+            if GIT_COMMAND_KEY.match(key.lower()):
+                judge_run("git -c %s names a command" % key, value.lstrip("!"), ctx, res, depth,
+                          setting=True)
             git_config_key(key, res)
             git_identity_key(key, res)
         elif name == "--config-env":
@@ -2920,7 +3430,9 @@ def analyze_git(args, ctx, res, depth, alias_depth=0, overrides=None):
 
     if sub not in GIT_BUILTINS:
         key = "alias." + sub.lower()
-        alias = overrides[key] if key in overrides else run_git(directory, "config", "--get", key)
+        alias = overrides.get(key, ctx.aliases.get(key))
+        if alias is None:
+            alias = run_git(directory, "config", "--get", key)
         if not alias:
             return
         if alias_depth >= MAX_ALIAS_DEPTH:
@@ -2929,15 +3441,20 @@ def analyze_git(args, ctx, res, depth, alias_depth=0, overrides=None):
             return
         if alias.startswith("!"):
             analyze_text(alias[1:] + " " + " ".join(shlex.quote(r) for r in rest),
-                         Ctx(directory), res, depth + 1)
+                         Ctx(directory, aliases=ctx.aliases), res, depth + 1)
         else:
-            analyze_git(shlex.split(alias) + rest, Ctx(directory), res, depth,
+            analyze_git(shlex.split(alias) + rest, Ctx(directory, aliases=ctx.aliases), res, depth,
                         alias_depth + 1, overrides)
         return
 
     o = parse(rest, *GIT_VALUES.get(sub, ("", ())))
     if has_long(o, "--no-verify", len("--no-veri")):
         res.no("git %s --no-verify skips Git hooks" % sub)
+
+    inside = Ctx(directory, aliases=ctx.aliases)
+    judge_git_runs(sub, rest, inside, res, depth)
+    if sub == "config":
+        judge_config(o, inside, res, depth)
 
     rule = GIT_RULES.get(sub)
     if rule:
@@ -2989,7 +3506,7 @@ def push_rule(o, directory, res):
     if sandbox_remote(directory, remote):
         return  # the checkpoint guards a shared remote, not a scratch repo
     res.github_write("git push")
-    unread = push_unreadable(directory, refspecs)
+    unread = push_unreadable(directory, o)
     if unread:  # the checks below still run: a push with a reason of its own keeps it
         res.unsure("the guard cannot look up this git push: %s. Write the path and the branch "
                    "out, as `git -C <absolute path> push <remote> <branch>`, and when the worktree "
@@ -3017,10 +3534,12 @@ def push_rule(o, directory, res):
                       "the pull request" % (dest or "every matching branch"))
 
 
-def push_unreadable(directory, refspecs):
-    """Why Git cannot answer about this push, or None."""
-    if any("$" in spec or "`" in spec or "__SUBST__" in spec for spec in refspecs):
-        return "a branch or refspec holds a `$` or a substitution"
+def push_unreadable(directory, o):
+    """Why Git cannot answer about this push, or None. A word may hold an option (`$f`)."""
+    if any("$" in word or "`" in word or "__SUBST__" in word
+           for word in o.pos + [name for name, _ in o.long] + ["".join(o.short)]):
+        return ("a remote, branch, refspec or option holds a `$` or a substitution, or is a value from "
+                "the program's own variables")
     if run_git(directory, "rev-parse", "--git-dir") is None:
         return ("Git gave no answer for the directory it runs in, which is unknown, comes from a "
                 "variable, cannot be read, does not exist yet or is not a repository")
@@ -4022,8 +4541,9 @@ def decide(command, cwd):
     """The answer with quoted operators read as words and { } ! as ending a command wherever they
     stand. Where another reading can differ, the stricter answer: with the quotes dropped, or
     with a { } ! argument kept as a word."""
-    global AS_WORDS, TWO_WAYS, KEEP_RESERVED, ARGUMENT_SEEN
+    global AS_WORDS, TWO_WAYS, KEEP_RESERVED, ARGUMENT_SEEN, DASH_QUOTES, ESCAPED_QUOTE
     AS_WORDS, TWO_WAYS, KEEP_RESERVED, ARGUMENT_SEEN = True, False, False, False
+    DASH_QUOTES = ESCAPED_QUOTE = False
     worst = _every_reading(command, cwd)
     others = [(False, False)] * TWO_WAYS + [(True, True)] * ARGUMENT_SEEN
     for AS_WORDS, KEEP_RESERVED in others:
@@ -4032,7 +4552,22 @@ def decide(command, cwd):
         res = _every_reading(command, cwd)
         if res.refuses() or (res.ask and not worst.ask):
             worst = res
+    if ESCAPED_QUOTE and not worst.refuses():
+        AS_WORDS, KEEP_RESERVED, DASH_QUOTES = True, False, True
+        res = _every_reading(command, cwd)
+        if res.refuses() or (res.ask and not worst.ask):
+            tell_apart(res, DASH_QUOTE_REASON)
+            worst = res
     return worst
+
+
+def tell_apart(res, reason):
+    """Put a reading's denials under `reason`, which says what makes the guard read it so. What
+    the guard only failed to read is not called prohibited; a prohibited operation still is."""
+    if res.deny:
+        tell = res.unsure if all(w in res.unreadable for w in res.deny) else res.no
+        why, res.deny, res.unreadable = "; ".join(res.deny), [], []
+        tell(reason % why)
 
 
 def _every_reading(command, cwd):
@@ -4043,17 +4578,13 @@ def _every_reading(command, cwd):
     worst, count = _judge(command, cwd), 1
     while not worst.refuses() and READINGS.advance():
         # Refuse with a reason rather than overrun the hook's 10 s timeout, on which Codex
-        # runs the command (Claude Code blocks it).
+        # runs the command (Claude Code blocks it, by guard.json's `onFailure: "block"`).
         if count == MAX_READINGS or time.monotonic() > DEADLINE:
             worst.unsure(TOO_MANY_READINGS_REASON if count == MAX_READINGS else OUT_OF_TIME_REASON)
             break
         res, count = _judge(command, cwd), count + 1
         if res.deny:
-            # Say what to change if it is a heredoc. What the guard only failed to read is not
-            # called prohibited; a prohibited operation still is.
-            tell = res.unsure if all(w in res.unreadable for w in res.deny) else res.no
-            why, res.deny, res.unreadable = "; ".join(res.deny), [], []
-            tell(DOUBT_REASON % why)
+            tell_apart(res, DOUBT_REASON)  # say what to change if it is a heredoc
         if res.refuses() or (res.ask and not worst.ask):
             worst = res
     return worst
