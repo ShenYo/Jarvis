@@ -73,6 +73,10 @@ if world.get("on_send") == "owner-on-close":
 show("\x1b[c")
 if b"?62c" in os.read(0, 100):
     log("answered")
+if world.get("on_load") == "deaf":
+    signal.signal(signal.SIGHUP, signal.SIG_IGN)
+    time.sleep(60)
+    sys.exit()
 if world.get("on_load") == "turn":
     user("my own words"); response(world["tokens"])
 if world.get("on_load") == "quit":
@@ -92,6 +96,9 @@ while True:
     if b"\r" not in line:
         if world.get("on_type") == "turn":
             user("my own words"); response(world["tokens"])
+        if world.get("on_type") == "taken":
+            world["holders"] = [world.get("server_pid", 4242), 999]
+            json.dump(world, open(w + "/world.json", "w"))
         continue
     text = line.split(b"\r")[0].decode(); line = b""
     log("submit " + text)
@@ -100,6 +107,8 @@ while True:
         continue
     user(text)
     if text == "/compact":
+        time.sleep(world.get("compaction", 0))
+        log("compacted")
         add({"type": "CHECKPOINT", "created_at": now()})
         continue
     response(world["tokens"] + 1000)
@@ -113,10 +122,12 @@ while True:
         continue
     if how == "stuck":
         continue
+    if how == "restart":
+        world["server_pid"] = 5555
+        json.dump(world, open(w + "/world.json", "w"))
     # The turn ends: the client's own Stop hook.
-    env = dict(os.environ, ANTIGRAVITY_LS_ADDRESS="127.0.0.1:4567")
     out = subprocess.run([sys.executable, "-I", os.environ["HOOK"], world["test"]],
-                         input=world["event"], capture_output=True, text=True, env=env).stdout
+                         input=world["event"], capture_output=True, text=True).stdout
     log("stop-hook " + out.strip())
     if how == "owner-after-stop":
         user("my own words"); response(world["tokens"])
@@ -127,6 +138,12 @@ cat >"$root/bin/lsof" <<'PY'
 import json, os
 w = os.environ["WORLD"]
 world = json.load(open(w + "/world.json"))
+# A message of the owner's that lands while the last look at the lock is taken.
+seen = open(w + "/log").read().split("\n")
+if world.get("on_look") == "turn" and "typed" in seen and not os.path.exists(w + "/looked"):
+    open(w + "/looked", "w").close()
+    with open(w + "/transcript.jsonl", "a") as f:
+        f.write(json.dumps({"type": "USER_INPUT", "created_at": "2030-01-01T00:00:00Z", "content": "my own words"}) + "\n")
 client = open(w + "/client_pid").read() if os.path.exists(w + "/client_pid") else None
 def running(pid):
     try:
@@ -171,14 +188,21 @@ world() { # a jq filter over the default world; sets WORLD, notes and event
 }
 set_world() { jq "$1" "$WORLD/world.json" >"$WORLD/w.new" && mv "$WORLD/w.new" "$WORLD/world.json"; }
 state_file() { python3 -c 'import hashlib,json,os,sys; d=os.environ["TMPDIR"]+"/jarvis-agy-idle-%d" % os.getuid(); os.makedirs(d, 0o700, exist_ok=True); print(d+"/"+hashlib.sha256(json.loads(sys.argv[1])["conversationId"].encode()).hexdigest()[:32])' "$event"; }
-address=127.0.0.1:4567
+parent=4242 # the process the Stop hook ran from; the stand-in server is 4242
+script=$HOOK
+# What stop() adds to the event: the parent and the request whose turn stopped.
+stopped() { jq -c --argjson p "$parent" --argjson t "$(jq -sc 'map(select(.type=="USER_INPUT"))|last|[.step_index,.created_at]' "$WORLD/transcript.jsonl")" \
+  '.hookParent=$p|.turn=$t' <<<"$event"; }
 start_waiter() { # runs the waiter in the background; wpid
   printf 'me' >"$(state_file)"
-  printf '%s' "$event" | ANTIGRAVITY_LS_ADDRESS=$address HC_TERMINAL_ID=t1 \
-    python3 -I "$HOOK" --wait me "$flags" >"$WORLD/out" 2>&1 & wpid=$!
+  stopped | HC_TERMINAL_ID=t1 ANTIGRAVITY_CONVERSATION_ID=x \
+    python3 -I "$script" --wait me "$flags" >"$WORLD/out" 2>&1 & wpid=$!
 }
+seconds() { python3 -c 'import time; print(time.time())'; }
+under() { python3 -c 'import sys,time; sys.exit(time.time()-float(sys.argv[1]) >= float(sys.argv[2]))' "$1" "$2"; }
 waiter() { start_waiter; wait "$wpid"; }
 log() { cat "$WORLD/log"; }
+client_gone() { ! kill -0 "$(cat "$WORLD/client_pid")" 2>/dev/null; }
 clients() { grep -c '^client ' "$WORLD/log"; }
 submitted() { grep -c '^submit ' "$WORLD/log"; }
 untouched() { test ! -s "$WORLD/log"; }
@@ -217,12 +241,10 @@ for state in inactive unreachable; do
   world ".server=\"$state\""; waiter
   check "server $state: nothing" untouched
 done
-world; address=127.0.0.1:9999; waiter
-check "a standalone session (its own language server): nothing" untouched
-address=
+parent=999
 world; waiter
-check "no language server address: nothing" untouched
-address=127.0.0.1:4567
+check "a standalone session (the hook ran from its own agy): nothing" untouched
+parent=4242
 world '.holders=[999]'; waiter
 check "the conversation held by another process: nothing" untouched
 world '.holders=[4242,999]'; waiter
@@ -233,7 +255,20 @@ check "the conversation not open: nothing" untouched
 # A newer turn, at each step.
 world; flags="--test=3,60,0.2,200000,6,4,0.3"; start_waiter; sleep 1.5; input 0 >>"$WORLD/transcript.jsonl"; wait "$wpid"
 check "a turn while idle: nothing" untouched
+world; flags="--test=4,60,2,200000,6,4,0.3"; start_waiter; sleep 0.8; input 0 >>"$WORLD/transcript.jsonl"; wait "$wpid"
+check "the owner writes before the first poll: nothing" untouched
+world; flags="--test=3,60,2,200000,6,4,0.3"; start_waiter; sleep 0.5; answer 300500 0 >>"$WORLD/transcript.jsonl"; wait "$wpid"
+check "a late last response of the stopped turn: goes on" compacted
 flags=$quick
+world; flags="--test=3,60,0.2,200000,6,4,0.3"; start_waiter; sleep 1.5; answer 300500 0 >>"$WORLD/transcript.jsonl"; wait "$wpid"
+check "the stopped turn still going after a while: nothing" untouched
+flags=$quick
+world; { input -100 /compact; jq -nc --arg t "$(iso -50)" '{type:"CHECKPOINT",created_at:$t}'; } >>"$WORLD/transcript.jsonl"; waiter
+check "the Stop after /compact: nothing" untouched
+world '.on_look="turn"'; waiter
+check "a message during the last look before Enter: not submitted" test "$(clients):$(submitted)" = 1:0
+world '.on_type="taken"'; waiter
+check "the conversation taken while typing: not submitted" test "$(clients):$(submitted)" = 1:0
 world '.on_load="turn"'; waiter
 check "a turn while the client loads: nothing typed" nothing_typed
 world '.on_type="turn"'; waiter
@@ -252,6 +287,12 @@ world '.on_send="grow"'; waiter
 check "50k of work after the save: no /compact" only_asked
 world '.on_send="stuck"'; waiter
 check "the save turn never ending: no /compact" only_asked
+world '.on_send="stuck"'; printf '1' >"$(state_file).ended"; waiter
+check "an earlier round's end mark is not this turn's end" only_asked
+world '.on_send="restart"|.holders=[4242]'; waiter
+check "the server restarted mid-round: no /compact" only_asked
+world '.compaction=3'; waiter
+check "a slow compaction is waited for" grep -qx compacted "$WORLD/log"
 world '.on_send="lost"'; waiter
 check "the message never taken up: no /compact" only_asked
 
@@ -260,9 +301,10 @@ world '.shows="Loading..."'; waiter
 check "the client never ready: nothing typed" nothing_typed
 world '.shows="> another conversation\r\n  Something else entirely."'; waiter
 check "another conversation on the screen: nothing typed" nothing_typed
+world '.on_load="deaf"'; waiter
+check "a client that ignores SIGHUP is killed" client_gone
 world '.on_load="quit"'; waiter
 check "the client gone: nothing typed" nothing_typed
-client_gone() { ! kill -0 "$(cat "$WORLD/client_pid")" 2>/dev/null; }
 check "the client is not left running" client_gone
 
 # The session.
@@ -281,17 +323,30 @@ world; start_waiter; sleep 0.5; printf 'newer' >"$(state_file)"; wait "$wpid"
 check "a newer Stop: the old waiter leaves" untouched
 world; flags="--test=3,1.5,3,200000,6,4,0.3"; waiter
 check "the computer slept: nothing" untouched
+flags="--test=30,60,0.2,200000,6,4,0.3"
+world; began=$(seconds); start_waiter; sleep 1; jq '.holders=[]' "$WORLD/world.json" >"$WORLD/w" && mv "$WORLD/w" "$WORLD/world.json"; wait "$wpid"
+check "the session ended: the waiter leaves at once" under "$began" 8
+check "the session ended: nothing sent" untouched
+world; script="$WORLD/installed.py"; cp "$HOOK" "$script"; began=$(seconds); start_waiter; sleep 1; rm -f "$WORLD/installed.py"; wait "$wpid"
+check "the hook uninstalled: the waiter leaves at once" under "$began" 8
+script=$HOOK
 flags=$quick
 
-# The Stop hook itself.
+# The Stop hook itself. A stand-in server runs it, so the hook's parent is the server.
+own="$root/hook.py"; cp "$HOOK" "$own"
+from_server() { # makes this command's parent the server of the world, then runs it
+  python3 -c 'import json,os,subprocess,sys
+p=os.environ["WORLD"]+"/world.json"; d=json.load(open(p)); d["server_pid"]=int(os.environ.get("SERVER_PID") or os.getpid()); json.dump(d,open(p,"w"))
+sys.exit(subprocess.run(sys.argv[1:]).returncode)' "$@"
+}
 stop_hook() { # sets out, took and rc; extra environment as arguments
   local began; began=$(python3 -c 'import time; print(time.time())')
-  out=$(printf '%s' "$event" | env ANTIGRAVITY_LS_ADDRESS=127.0.0.1:4567 "$@" \
-    python3 -I "$HOOK" "--test=30,60,0.2,200000,6,4,0.3" 2>&1); rc=$?
+  out=$(printf '%s' "$event" | from_server env "$@" \
+    python3 -I "$own" "--test=30,60,0.2,200000,6,4,0.3" 2>&1); rc=$?
   took=$(python3 -c 'import sys,time; print(time.time()-float(sys.argv[1]))' "$began")
 }
 allows() { test "$rc" = 0 && test "$out" = '{}'; }
-waiters() { pgrep -f -- "$HOOK --wait" | wc -l | tr -d ' '; }
+waiters() { pgrep -f -- "$own --wait" | wc -l | tr -d ' '; }
 started() { test -s "$(state_file)"; }
 world; stop_hook
 check "Stop: answers {} and exit 0" allows
@@ -306,8 +361,6 @@ check "our own turn's Stop: the waiter is kept and told" test "$rc:$out:$(cat "$
 rm -f "$(state_file)"; i=0; while [ "$(waiters)" != 0 ] && [ $i -lt 50 ]; do sleep 0.2; i=$((i + 1)); done
 check "a waiter whose name is gone leaves" test "$(waiters)" = 0
 quiet_stop() { allows && ! started; }
-world; stop_hook ANTIGRAVITY_LS_ADDRESS=
-check "Stop without a language server: nothing starts" quiet_stop
 world; event=$(jq -c '.rootConversationId="other"' <<<"$event"); stop_hook
 check "a subagent: nothing starts" quiet_stop
 world; event=$(jq -c '.fullyIdle=false' <<<"$event"); stop_hook
@@ -316,5 +369,22 @@ world; touch "$HOME/.gemini/config/jarvis-agy-idle.off"; stop_hook
 check "switched off: nothing starts" quiet_stop
 world; event='not json'; stop_hook
 check "stdin not JSON: {} and exit 0" allows
+
+# The command the installer writes, run as agy runs a hook.
+world; SHELL_HOME=$HOME
+HOME="$SHELL_HOME" bash "$repo/scripts/apply-agy-guard.sh" >"$WORLD/apply.log" 2>&1
+command=$(jq -r '.["jarvis-guard"].Stop[0].command' "$HOME/.gemini/config/hooks.json")
+installed="$HOME/.gemini/config/hooks/jarvis-agy-idle.py"; cp "$HOOK" "$installed"
+installed_waiters() { pgrep -f -- "$installed --wait" | wc -l | tr -d ' '; }
+left() { local i=0; while [ "$(installed_waiters)" != 0 ] && [ $i -lt 100 ]; do sleep 0.2; i=$((i + 1)); done; test "$(installed_waiters)" = 0; }
+out=$(printf '%s' "$event" | from_server /bin/sh -c "$command" 2>&1)
+sleep 1
+check "installed command: answers {}" test "$out" = '{}'
+check "installed command, on the server: the waiter goes on" test "$(installed_waiters)" = 1
+rm -f "$(state_file)"; left
+world '.'; cp "$installed" /dev/null
+HOME="$SHELL_HOME"; out=$(printf '%s' "$event" | SERVER_PID=4242 from_server /bin/sh -c "$command" 2>&1); sleep 1
+check "installed command, standalone: the waiter leaves" test "$(installed_waiters)" = 0
+rm -f "$(state_file)"; left
 
 if [ "$fails" = 0 ]; then echo "all passed"; else echo "$fails failure(s)"; exit 1; fi

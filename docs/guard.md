@@ -723,7 +723,7 @@ Run this checklist on your real `HOME` after applying the guard to confirm live 
    f=$(realpath ~/.gemini/config/hooks.json) &&
      tmp=$(mktemp "$f.XXXXXX") &&
      if cp -p "$f" "$tmp" && jq 'del(."jarvis-guard")' "$f" >"$tmp" && mv "$tmp" "$f"; then
-       for h in jarvis-guard.py jarvis-session-notes.py; do
+       for h in jarvis-guard.py jarvis-session-notes.py jarvis-agy-idle.py; do
          if jq -e --arg n "hooks/$h" '[.. | strings | select(contains($n))] | length == 0' "$f" >/dev/null; then
            rm -f ~/.gemini/config/hooks/"$h"
          else

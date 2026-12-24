@@ -59,6 +59,8 @@ jobs:
         run: bash tests/codex-guard.sh
       - name: The agy guard installs beside other hooks and refuses at the checkpoints
         run: bash tests/agy-guard.sh
+      - name: An idle agy session on the shared server saves its notes and is compacted
+        run: bash tests/agy-idle.sh
       - name: The guard cases shared with Friday get their expected answers
         run: bash tests/guard-corpus.sh
       - name: Statusline scripts and installer

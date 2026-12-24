@@ -10,6 +10,8 @@
 >
 > 筆記放哪裡，看它多久之後不再成立：規則放規則檔；任何貢獻者都用得上的教訓用 PR 寫進 repository；只有 owner 用得上的教訓放個人 vault（可有可無，agent 只提議、owner 確認後才寫；內容只當資料，不進任何 repository 或 GitHub）；偏好放 auto memory；task 狀態放 handoff；本 session 的放 session notes。「Learned」在 task 結束或寫 handoff 時逐條提議去處。
 >
+> agy 開在共用 server 上（`agy --server`）時，閒置 30 分鐘的 session 由第二個 client 叫它存筆記再 `/compact`；直接執行 `agy` 開的 standalone session 不會被動到。
+>
 > Claude Code 的 `SessionStart` hook 在 session 開始或 resume 時（agy 則只在新 session 開始時，resume 不會）列出該 repository 的 handoff：進行中的在前，`done`、`no status`、`stale`（超過 14 天）、`oversized`（最新 section 超過 8 KB，或檔案超過 1 MB 而不讀）的標記在後，最多 10 行。`Status: active` 且 `Worktree:` 檔頭指向 session 所在 worktree 的那份（解開 link 後逐字比對，大小寫要相同；檔頭只讀前 8 行 `Worktree:`）會標上 `← this worktree` 並排在最前面，agent 先讀它；沒有標記時依 owner 的話挑。
 
 Compacting a long session saves tokens, but the summary drops detail. The
@@ -451,16 +453,25 @@ once. After 30 idle minutes, with 200k tokens or more in the context, the waiter
 
 The owner's screen and unsent text stay as they are. The waiter sends nothing
 when the server is not running, the session is not on it, another process has the
-conversation open, the client does not show that conversation, a turn or a
-compaction was recorded meanwhile, the computer slept past 55 minutes, or Git
+conversation open, the client does not show that conversation, a newer request or
+a compaction was recorded meanwhile, the computer slept past 55 minutes, or Git
 does not ignore `docs/temp/`. Its own save turn and compaction start no further
 round.
 
-Limits: it relies on what agy 1.6.4 does and does not document: the
-`ANTIGRAVITY_LS_ADDRESS` a hook sees, the output of `agy server status`, the
-conversation's lock under `presence/` and the client's screen. A change in any of
-them makes the waiter leave. The cache of agy's models is best effort, so the
-save may be read from a cold cache.
+It leaves when the owner leaves the session: after `/exit`, `/detach`, `/clear`
+or a closed terminal the server releases the conversation, which the waiter looks
+for once a minute. It also leaves once the hook is uninstalled.
+
+Limits:
+
+- It relies on what agy 1.6.4 does and does not document: that a hook runs from
+  the process of its session, the output of `agy server status`, the
+  conversation's lock under `presence/` and the client's screen. A change in any
+  of them makes the waiter leave.
+- A save turn that stops at a permission prompt is waited for 10 minutes; the
+  waiter then leaves, the prompt stays open and the session is not compacted.
+- The cache of agy's models is best effort, so the save may be read from a cold
+  cache.
 
 **Turning it off:** `touch ~/.gemini/config/jarvis-agy-idle.off`. Remove the
 file to turn it on again.

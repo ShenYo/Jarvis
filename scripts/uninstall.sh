@@ -16,7 +16,7 @@
 #   1b agy guard ($HOME/.gemini/config): removes the "jarvis-guard" group from
 #      hooks.json (other groups such as herdr and orca-status stay), and removes
 #      hooks/jarvis-guard.py, jarvis-session-notes.py and jarvis-agy-idle.py if byte-identical
-#      to this checkout's bash-guard.py and session-notes.py and no hooks.json
+#      to this checkout's bash-guard.py, session-notes.py and agy-idle.py and no hooks.json
 #      entry still names them
 #   2  the bridge: ~/.claude/skills/<name>, ~/.claude/CLAUDE.md, under
 #      $CODEX_HOME (default ~/.codex) skills/<name> and AGENTS.md,

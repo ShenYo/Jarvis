@@ -127,6 +127,12 @@ def context_tokens(transcript):
     return None
 
 
+def turn_of(transcript):
+    """Which request the latest turn answers: a JSON value that changes with a new one."""
+    entry = last_input(transcript)
+    return None if entry is None else [entry.get("step_index"), entry.get("created_at")]
+
+
 def latest(transcript):
     """What identifies the newest turn record: it changes with any turn or compaction."""
     for entry in records(transcript):
@@ -228,10 +234,6 @@ def holders(conversation):
     return {int(p) for p in found.stdout.split()}
 
 
-def same_address(value, address):
-    return bool(value) and value.split("://")[-1].rstrip("/").replace("localhost:", "127.0.0.1:") == address
-
-
 class Client:
     """A second interactive agy on the conversation, on a pseudo-terminal."""
 
@@ -315,13 +317,18 @@ class Session:
         self.me, self.shared = me, shared
 
     def current(self):
-        return read_text(self.path) == self.me and not switched_off()
+        # The script is gone once the hook is uninstalled.
+        return read_text(self.path) == self.me and not switched_off() and os.path.isfile(__file__)
+
+    def open_on_server(self, client=None):
+        """Whether the server alone has the conversation open, not counting our own client.
+        It releases the conversation when the owner leaves it."""
+        own = {client.pid} if client else set()
+        return holders(self.conversation) - own == {self.shared[0]}
 
     def reachable(self, client=None):
-        """Whether the same server still runs, and it alone has the conversation open, not
-        counting our own client."""
-        own = {client.pid} if client else set()
-        return self.current() and server() == self.shared and holders(self.conversation) - own == {self.shared[0]}
+        """Whether the same server still runs, and it alone has the conversation open."""
+        return self.current() and server() == self.shared and self.open_on_server(client)
 
     def send(self, text, seen):
         """Type text into a client of its own and submit it, provided no turn or compaction
@@ -333,7 +340,7 @@ class Session:
         client = Client(self.conversation, model, self.workspace)
         try:
             if (client.ready(pieces) and latest(self.transcript) == seen and client.type(text)
-                    and latest(self.transcript) == seen and self.reachable(client)):
+                    and self.reachable(client) and latest(self.transcript) == seen):
                 client.type("\r")
                 end = time.time() + READY_SECONDS
                 while time.time() < end:
@@ -371,9 +378,7 @@ def ask_for_notes(session, notes, seen):
             ended = read_text(session.path + ".ended")
             if ended and float(ended) >= sent:
                 tokens = context_tokens(session.transcript)
-                saved = (tokens is not None and os.path.isfile(notes)
-                         and os.path.getmtime(notes) >= sent - 1
-                         and saved_in_last_turn(session.transcript, notes, tokens))
+                saved = tokens is not None and saved_in_last_turn(session.transcript, notes, tokens)
                 return newest if saved else None
         return None
     finally:
@@ -394,17 +399,23 @@ def compact(session, seen):
 
 
 def wait(event, me):
-    start = time.time()
+    start = checked = time.time()
     shared = server()
-    # The hook's own language server is the shared one only for a session on it.
-    if not shared or not same_address(os.environ.get("ANTIGRAVITY_LS_ADDRESS"), shared[1]):
+    # agy runs a hook from the process that runs the session: the shared server for a
+    # session on it, the session's own agy for a standalone one.
+    if not shared or event.get("hookParent") != shared[0]:
         return
     session = Session(event, me, shared)
     seen = None
     while True:
-        if not session.current():
+        # A newer request than the one whose turn stopped ends this round.
+        if not session.current() or turn_of(session.transcript) != event.get("turn"):
             return
         now = time.time()
+        if now - checked >= 4 * POLL_SECONDS:
+            checked = now
+            if not session.open_on_server():
+                return
         if now - start >= IDLE_SECONDS:
             break
         time.sleep(min(POLL_SECONDS, IDLE_SECONDS - (now - start)))
@@ -431,8 +442,7 @@ def stop(event):
     """agy's Stop hook: start the waiter for this turn, and replace any older one."""
     conversation = event.get("conversationId")
     if (switched_off() or not conversation or "/" in conversation
-            or conversation != event.get("rootConversationId") or event.get("fullyIdle") is False
-            or not os.environ.get("ANTIGRAVITY_LS_ADDRESS")):
+            or conversation != event.get("rootConversationId") or event.get("fullyIdle") is False):
         return
     path = state_file(conversation)
     if not path:
@@ -444,6 +454,8 @@ def stop(event):
         with open(path + ".ended", "w") as f:
             f.write(str(time.time()))
         return
+    event["hookParent"] = os.getppid()
+    event["turn"] = turn_of(transcript)
     me = f"{os.getpid()}-{time.time_ns()}"
     with open(path, "w") as f:
         f.write(me)
