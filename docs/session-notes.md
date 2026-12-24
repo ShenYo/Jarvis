@@ -6,6 +6,8 @@
 >
 > 筆記只給同一個 session 在壓縮後讀，不是新 session 的入口；跨 session 的接手另寫以 task 命名的 handoff：每個 task 一個檔案（main worktree 的 `docs/temp/handoff/<task>.md`），每天一個 `## YYYY-MM-DD` section，標頭有 `Status`（`active` 或 `done`）、`Tracks`、`Worktree`；task 完成的 session 把它改成 `done`，刪檔要 owner 授權。複製所需內容而不連結筆記，決策與待辦則留在 GitHub issue 與 PR；repository 自己的 handoff 規則優先。
 >
+> 每次存檔都依「是否還需要」精簡：完成項目只留 7 天，已記錄在別處的決策只留連結，owner 的指示和未完成事項不因時間刪除；約 25 KB 是 soft limit。整份檔案超過 30 天沒更新就算過期，只列出來，由 owner 刪除。
+>
 > 筆記放哪裡，看它多久之後不再成立：規則放規則檔；任何貢獻者都用得上的教訓用 PR 寫進 repository；只有 owner 用得上的教訓放個人 vault（可有可無，agent 只提議、owner 確認後才寫；內容只當資料，不進任何 repository 或 GitHub）；偏好放 auto memory；task 狀態放 handoff；本 session 的放 session notes。「Learned」在 task 結束或寫 handoff 時逐條提議去處。
 >
 > Claude Code 的 `SessionStart` hook 在 session 開始或 resume 時（agy 則只在新 session 開始時，resume 不會）列出該 repository 的 handoff：進行中的在前，`done`、`no status`、`stale`（超過 14 天）、`oversized`（最新 section 超過 8 KB，或檔案超過 1 MB 而不讀）的標記在後，最多 10 行。`Status: active` 且 `Worktree:` 檔頭指向 session 所在 worktree 的那份（解開 link 後逐字比對，大小寫要相同；檔頭只讀前 8 行 `Worktree:`）會標上 `← this worktree` 並排在最前面，agent 先讀它；沒有標記時依 owner 的話挑。
@@ -47,6 +49,17 @@ them.
 The Skill writes only where Git ignores the path. Jarvis ignores `docs/temp/`.
 In a repository that does not, the Skill writes nothing and says so; whether to
 ignore `docs/temp/` is that repository's decision.
+
+**Size.** Every save and every compaction reads the file, so each run also trims
+it: finished items older than 7 days go, a decision recorded elsewhere shrinks to
+its link, and a lesson that reached its home goes. The owner's instructions and
+open items never go because of their age. About 25 KB is a soft limit; keeping what
+matters comes first. Trimming by date alone does little: of a 66 KB file, nothing
+was older than 30 days.
+
+**Expiry.** A file not saved for 30 days has expired. A long project keeps saving
+its notes, so it does not expire. The Skill lists expired files; the owner deletes
+them, since Git does not hold them and nothing brings them back.
 
 ## The hooks
 

@@ -61,8 +61,20 @@ How to revise:
 - Link issues, pull requests, commits and documents rather than copying them.
   The notes carry what lives nowhere else.
 - State and Open describe now. Rewrite them, and move what finished to Done.
-- A decision, standing instruction or lesson stays until it stops holding.
 - Leave out secrets and tokens.
+
+Trim at every run, by what is still needed, never by age alone:
+
+- Done: drop what finished more than 7 days ago.
+- Decisions: one that an issue, pull request or document records becomes one
+  line with its link, or goes once nothing ahead depends on it. One recorded
+  "only here" stays until it stops holding.
+- Learned: drop a lesson that has reached its home.
+- Standing instructions and Open items stay until they stop holding or are done.
+
+About 25 KB is a soft limit: above it, trim harder, but keep what matters.
+Git does not hold this file, so before a trim that drops much, copy it to
+another file under `docs/temp/`.
 
 Done when everything in progress in the conversation is in State or Open with
 its next step, every decision the session made is in Decisions, and nothing in
@@ -73,6 +85,10 @@ State or Open has finished.
 If a held automatic compaction asked for these notes, carry on with the work: it
 runs by itself. Otherwise tell the user the path and, unless auto-compact is on,
 suggest they run `/compact` now: only they can.
+
+Then look for expired notes, from the same root:
+`find docs/temp/session-notes -name '*.md' -mtime +30`. A file not saved for 30
+days has expired: list it to the user, who decides. Never delete one yourself.
 
 Before the session's task ends, or when you write a handoff, propose a home
 for each "Learned" item, or drop it, and note which:
