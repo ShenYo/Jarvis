@@ -54,7 +54,7 @@ Updated <date and time>, session `<session id>`.
 | State | Branches and worktrees, open pull requests, running agents and background tasks, what is mid-flight, and the exact next step. |
 | Open | Pending work and questions waiting on the user, each with its owner. |
 | Learned | What would be expensive to find again: gotchas, approaches that failed and why, facts verified, with the command that verified them. Promoted in step 4. |
-| Done | One line per finished item, with its link. |
+| Done | One line per finished item, with its date and link. |
 
 How to revise:
 
@@ -63,22 +63,24 @@ How to revise:
 - State and Open describe now. Rewrite them, and move what finished to Done.
 - Leave out secrets and tokens.
 
-Trim at every run, by what is still needed, never by age alone:
+Trim at every run, by what is still needed; only Done goes by age:
 
 - Done: drop what finished more than 7 days ago.
 - Decisions: one that an issue, pull request or document records becomes one
   line with its link, or goes once nothing ahead depends on it. One recorded
   "only here" stays until it stops holding.
-- Learned: drop a lesson that has reached its home.
+- Learned: drop a lesson once it is written in its home (merged, or confirmed
+  and saved), or proved wrong. One only proposed stays.
 - Standing instructions and Open items stay until they stop holding or are done.
 
 About 25 KB is a soft limit: above it, trim harder, but keep what matters.
 Git does not hold this file, so before a trim that drops much, copy it to
-another file under `docs/temp/`.
+`docs/temp/session-notes/<session id>.<date and time>.bak.md`, after the same
+`git check-ignore -q` on that path.
 
 Done when everything in progress in the conversation is in State or Open with
-its next step, every decision the session made is in Decisions, and nothing in
-State or Open has finished.
+its next step, every decision still needed or recorded only here is in
+Decisions, the trim has run, and nothing in State or Open has finished.
 
 ## 4. Hand over
 
@@ -87,7 +89,7 @@ runs by itself. Otherwise tell the user the path and, unless auto-compact is on,
 suggest they run `/compact` now: only they can.
 
 Then look for expired notes, from the same root:
-`find docs/temp/session-notes -name '*.md' -mtime +30`. A file not saved for 30
+`find docs/temp/session-notes -name '*.md' -mtime +29`. A file not saved for 30
 days has expired: list it to the user, who decides. Never delete one yourself.
 
 Before the session's task ends, or when you write a handoff, propose a home

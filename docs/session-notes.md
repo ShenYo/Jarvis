@@ -52,8 +52,9 @@ ignore `docs/temp/` is that repository's decision.
 
 **Size.** Every save and every compaction reads the file, so each run also trims
 it: finished items older than 7 days go, a decision recorded elsewhere shrinks to
-its link, and a lesson that reached its home goes. The owner's instructions and
-open items never go because of their age. About 25 KB is a soft limit; keeping what
+its link, and a lesson written in its home goes. The owner's instructions, open
+items and decisions recorded only here never go because of their age. A trim that
+drops much copies the file first. About 25 KB is a soft limit; keeping what
 matters comes first. Trimming by date alone does little: of a 66 KB file, nothing
 was older than 30 days.
 
