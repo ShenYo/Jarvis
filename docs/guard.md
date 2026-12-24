@@ -296,7 +296,10 @@ These are free: `.env.example`, `.sample`, `.template`, `.dist`, `.defaults`,
 temporary directory. `.env.test` is not free: it often holds the keys of a real
 test service. A `>`, `cp`, `install` or `tee` asks only where the file is
 already there. The temporary directories are `$TMPDIR`, the scratchpad, `/tmp`
-and `/private/var/folders`.
+and `/private/var/folders`. A `cp` right after `test -f <path> ||` (or `[ -f … ]`,
+`-e`, `-s`) on the same path passes, as `cp -n` does anywhere. From a directory
+that only holds the guard's files among others, such as `~/.claude`, `find` is
+refused only where its `-name` or `-path` tests could select one of them.
 
 The home directory of the last row comes from the password database, so a test
 with a `HOME` of its own is not touched; the installers are script files the
@@ -323,6 +326,8 @@ What still passes:
 - a search with a long option the hook does not know, before the file names;
 - a guard file changed by Git, by interpreter code, or by copying a whole
   directory over the one that holds it;
+- a command given to a container as its `--entrypoint`;
+- a patch for `apply_patch` that a substitution builds;
 - agy's file tools, which are not hooked.
 
 ### Asked or refused

@@ -429,6 +429,7 @@ class Ctx:
 
     def __init__(self, cwd, prev=None, stack=None, home=None):
         self.home = home  # what the command set HOME to; None while it is the hook's own
+        self.tested = None  # the file whose test this command follows with ||
         self.cwd = cwd
         self.prev = prev
         self.stack = list(stack or [])
@@ -1529,7 +1530,7 @@ def analyze_text(text, ctx, res, depth=0, bodies=None):
             analyze_text(sub, ctx.copy(), res, depth + 1, bodies)
     finally:
         MORE_LINES = outer
-    outer, prev = [], None
+    outer, prev, prev_op = [], None, None
     for op, seg, forked, tails in segments(text):
         if op == "(":
             outer.append(ctx)
@@ -1543,6 +1544,7 @@ def analyze_text(text, ctx, res, depth=0, bodies=None):
                 judge_write(redirect, target, ctx, res)
             continue
         piped = piped_text(prev, ctx, bodies) if op in ("|", "|&") and prev else []
+        ctx.tested = tested_file(prev, prev_op) if op == "||" else None
         analyze_argv(seg, ctx, res, depth, bodies, piped, forked)
         if len(tails) > MAX_KEPT:
             res.unsure(TOO_MANY_KEPT_REASON)
@@ -1552,7 +1554,7 @@ def analyze_text(text, ctx, res, depth=0, bodies=None):
                 res.unsure(KEPT_OUT_OF_TIME_REASON)
                 break
             analyze_argv(tail, ctx.copy(), res, depth, bodies, piped, forked)
-        prev = seg
+        prev, prev_op = seg, op
 
 
 # Stands in piped_text and stdin_files for text that is there and cannot be read.
@@ -1606,7 +1608,7 @@ DOCKER_VALUE = ("-H", "--host", "--context", "-c", "-f", "--file", "-p", "--proj
                 "--profile", "--env-file", "--project-directory", "-l", "--log-level",
                 "--progress", "--ansi", "--parallel", "--config")
 RUNNER_VALUE = ("-C", "--directory", "--project", "-P", "--env-file", "--with", "--with-requirements",
-                "--with-editable", "--python", "-p", "--group", "--extra", "--package", "--index-url")
+                "--with-editable", "--python", "-p", "--group", "--only-group", "--no-group", "--extra", "--package", "--index-url")
 MANAGE_VALUE = ("--database", "--settings", "--pythonpath", "--verbosity", "-v")
 
 
@@ -1890,7 +1892,7 @@ def searched_files(name, args):
                     given = given or a[j] in "ef"
                     k += j == len(a) - 1
                     break
-                if a[j] in "cqlL":
+                if a[j] in ("cql" if name == "rg" else "cqlL"):  # rg's -L follows links
                     return None
         else:
             words.append(a)
@@ -1927,7 +1929,8 @@ def printed_files(name, args):
     if name == "jq":
         return jq_files(args)
     if name == "sed":
-        if any(short_value(a, "i", "ef", "") is not None or a.startswith("--in-place") for a in args):
+        if any(short_value(a, "i", "ef", "") is not None or short_value(a, "I", "ef", "") is not None
+               or a.startswith("--in-place") for a in args):
             return None
         words = operands(args, "efl", ("--expression", "--file"))
         given = any(True for _ in option_values(args, "e", ("--expression",), "fl")) or any(
@@ -1981,7 +1984,7 @@ def sent_files(name, args):
                 out.append(value.split("@", 1)[1])
             elif option == "F":
                 found = re.match(r"[^=]*=[@<]([^;,]+)", value)
-                out += [found.group(1)] if found else []
+                out += [found.group(1).strip("\"'")] if found else []
     elif name == "wget":
         for longs in (("--post-file",), ("--body-file",)):
             out += option_values(args, None, longs, "")
@@ -2003,6 +2006,11 @@ def copied(name, args):
 
 
 def judge_leak(name, args, redirected, res):
+    if name in PRINTERS or name in ("curl", "wget", "scp", "rsync"):
+        args = path_braces(args)
+        if args is None:
+            res.unsure(TOO_MANY_BRACES)
+            return
     found = list(sent_files(name, args))
     if name in PRINTERS:
         printed = printed_files(name, args)
@@ -2103,22 +2111,33 @@ def guard_file(word, ctx, removing=False):
     return False
 
 
-BRACE_LIST = re.compile(r"\{([^{}]*,[^{}]*)\}")
+# The first class takes no comma, so a { that is never closed costs one pass.
+BRACE_LIST = re.compile(r"\{([^{},]*,[^{}]*)\}")
+# A longer word, or one with a blank or a quote, is text and not a path to expand.
+PATH_WORD = re.compile(r"[^\s\"']{0,4096}\Z")
+BRACE_LIMIT = 64
 
 
-def brace_words(words, limit=64):
-    """`words` with each {a,b} list expanded, as the shell does before the command sees them."""
-    out = []
+def path_braces(words):
+    """`words` with each {a,b} list in a path expanded, as the shell does before the command sees
+    them. None when there are more than BRACE_LIMIT further words."""
+    out, limit = [], len(words) + BRACE_LIMIT
     for word in words:
         pending = [word]
-        while pending and len(out) < limit + len(words):
-            w = pending.pop(0)
-            found = BRACE_LIST.search(w)
+        while pending:
+            w = pending.pop()
+            found = BRACE_LIST.search(w) if PATH_WORD.match(w) else None
             if found and w[found.start() - 1:found.start()] != "$":
-                pending = [w[:found.start()] + one + w[found.end():] for one in found.group(1).split(",")] + pending
+                pending += [w[:found.start()] + one + w[found.end():]
+                            for one in reversed(found.group(1).split(","))]
             else:
                 out.append(w)
+            if len(out) + len(pending) > limit:
+                return None
     return out
+
+
+TOO_MANY_BRACES = "its brace lists name more files than the guard judges; write them out or split the command"
 
 
 def temporary_data(path):
@@ -2148,7 +2167,10 @@ def refuse_guard_file(word, res):
 
 def judge_write(redirect, target, ctx, res):
     """A redirection that writes: `>` and its kin, or an appending one."""
-    if any(guard_file(t, ctx) for t in brace_words([target])):
+    targets = path_braces([target])
+    if targets is None:
+        res.unsure(TOO_MANY_BRACES)
+    elif any(guard_file(t, ctx) for t in targets):
         refuse_guard_file(target, res)
     elif redirect not in (">>", "&>>", "<>"):
         judge_loss(target, ctx, res, "the redirection overwrites", only_existing=True)
@@ -2157,6 +2179,62 @@ def judge_write(redirect, target, ctx, res):
 # What `find -exec` can run that changes a file it is given.
 CHANGERS = {"rm", "mv", "unlink", "shred", "truncate", "chmod", "chown", "chgrp", "touch", "tee",
             "dd", "sed", "perl", "sh", "bash", "zsh"}
+
+
+# The installed hooks, whatever else a hook directory holds.
+HOOK_NAMES = ("claude-guard.py", "jarvis-guard.py")
+# In the text a shell runs on what find gives it: a command that changes a file, an in-place edit,
+# or a redirection onto the file.
+TEXT_CHANGES = re.compile(
+    r"(?:^|[;&|(\s])(?:rm|mv|unlink|shred|truncate|chmod|chown|chgrp|touch|tee|dd)(?=\s|$)"
+    r"|\b(?:sed|perl)\s+-[A-Za-z]*[iI]|>\s*[\"']?(?:\$[0-9@*{]|\{\})")
+
+
+def exec_changes(words):
+    """Whether the command after -exec can change the files find gives it."""
+    name = os.path.basename(words[0]) if words else ""
+    if name in SHELLS:
+        mode, code = shell_mode(words[1:])
+        return mode != "c" or bool(TEXT_CHANGES.search(code))
+    if name in ("sed", "perl"):
+        return any(w.startswith(("-i", "-pi", "-I", "--in-place")) for w in words[1:])
+    return name in CHANGERS
+
+
+def may_select_guard_file(args, start, path):
+    """Whether find's -name and -path tests leave a guard file below `path` to be selected. With no
+    such test, or with one that is negated, they do."""
+    if "!" in args or "-not" in args:
+        return True
+    tests = [(a, args[k + 1]) for k, a in enumerate(args[:-1])
+             if a in ("-name", "-iname", "-path", "-ipath", "-wholename")]
+    if not tests:
+        return True
+    home, root = user_home(), os.path.realpath(path)
+    kept = []
+    for name in GUARD_FILES:
+        full = os.path.realpath(os.path.join(home, name))
+        if not (full + os.sep).startswith(root.rstrip(os.sep) + os.sep):
+            continue
+        kept.append(full)
+        if name.endswith("hooks"):
+            try:
+                inside = os.listdir(full)
+            except OSError:
+                inside = []
+            kept += [os.path.join(full, n) for n in set(inside).union(HOOK_NAMES)]
+
+    def matches(test, pattern, full):
+        if test in ("-name", "-iname"):
+            value = os.path.basename(full)
+        else:
+            value = start.rstrip("/") + full[len(root):]
+        if test.startswith("-i"):
+            value, pattern = value.casefold(), pattern.casefold()
+        return fnmatch.fnmatchcase(value, pattern)
+
+    either = any if "-o" in args or "-or" in args else all
+    return any(either(matches(t, p, full) for t, p in tests) for full in kept)
 
 
 def find_changes(args, ctx, res):
@@ -2170,10 +2248,8 @@ def find_changes(args, ctx, res):
     changes = "-delete" in args
     for k, a in enumerate(args[:-1]):
         if a in ("-exec", "-execdir", "-ok", "-okdir"):
-            name = os.path.basename(args[k + 1])
             end = next((j for j in range(k + 2, len(args)) if args[j] in (";", "+", "\\;")), len(args))
-            in_place = any(w.startswith(("-i", "-pi", "--in-place")) for w in args[k + 2:end])
-            changes = changes or (name in CHANGERS and (name not in ("sed", "perl") or in_place))
+            changes = changes or exec_changes(args[k + 1:end])
     if not changes:
         return
     home = os.path.realpath(user_home())
@@ -2181,13 +2257,24 @@ def find_changes(args, ctx, res):
         path = readable_path(start, ctx)
         if path is None or (home + os.sep).startswith(os.path.realpath(path).rstrip(os.sep) + os.sep):
             continue  # the home directory or above it holds far more than the guard's files
-        if guard_file(start, ctx, removing=True):
+        if guard_file(start, ctx) or (guard_file(start, ctx, removing=True)
+                                      and may_select_guard_file(args, start, path)):
             refuse_guard_file(start, res)
+
+
+# The commands judge_files judges.
+FILE_COMMANDS = {"rm", "unlink", "shred", "mv", "cp", "ln", "install", "rsync", "tee", "truncate", "dd",
+                 "sed", "perl", "chmod", "chown", "chgrp", "touch", "curl", "wget", "find"}
 
 
 def judge_files(name, args, ctx, res):
     removed, written, lost, replaced = [], [], [], []
-    args = brace_words(args)
+    if name not in FILE_COMMANDS:
+        return
+    args = path_braces(args)
+    if args is None:
+        res.unsure(TOO_MANY_BRACES)
+        return
     if name in ("rm", "unlink", "shred"):
         removed = lost = parse(args).pos
     elif name in ("mv", "cp", "ln", "install", "rsync"):
@@ -2216,7 +2303,8 @@ def judge_files(name, args, ctx, res):
         written = lost = parse(args, "sr", ("--size", "--reference")).pos
     elif name == "dd":
         written = [a[3:] for a in args if a.startswith("of=")]
-    elif name in ("sed", "perl") and any(re.match(r"^-[A-Za-z]*i|^--in-place", a) for a in args):
+    elif name in ("sed", "perl") and any(re.match(r"^-[A-Za-z]*i|^--in-place", a) for a in args) or (
+            name == "sed" and any(a.startswith("-I") for a in args)):
         written = [a for a in args if a and not a.startswith("-")]
     elif name in ("chmod", "chown", "chgrp", "touch"):
         written = [a for a in args if not a.startswith("-")]
@@ -2235,11 +2323,22 @@ def judge_files(name, args, ctx, res):
     for w in lost:
         judge_loss(w, ctx, res, "%s destroys" % name)
     for w in replaced:
+        if name == "cp" and ctx.tested is not None and w == ctx.tested:
+            continue  # it runs only when the file is not there
         if not os.path.isdir(readable_path(w, ctx) or ""):
-            judge_loss(w, ctx, res, "%s overwrites" % name, only_existing=True)
+            what = "cp (`cp -n` keeps a file that is there) overwrites" if name == "cp" else "%s overwrites" % name
+            judge_loss(w, ctx, res, what, only_existing=True)
 
 
 PATCH_PATH = re.compile(r"^\*\*\* (Add File|Update File|Delete File|Move to): (.+?)\s*$", re.M)
+
+
+def tested_file(words, op):
+    """The path `test -f X`, `[ -f X ]` or `[[ -f X ]]` asks about, unless it is negated."""
+    closing = {"test": [], "[": ["]"], "[[": ["]]"]}.get(words[0] if words else None)
+    if op == "!" or closing is None or words[3:] != closing or words[1:2] not in (["-f"], ["-e"], ["-s"]):
+        return None
+    return words[2] if len(words) > 2 else None
 
 
 def judge_patch(patch, ctx, res):
