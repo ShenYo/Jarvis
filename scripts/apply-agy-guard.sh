@@ -90,7 +90,9 @@ fi
 # lookup from letting the command through).
 cmd='/bin/sh -c '\''py=/usr/bin/python3; [ -x "$py" ] || py=python3; exec "$py" -I "$HOME/.gemini/config/hooks/jarvis-guard.py" --agy'\'''
 notes_cmd='/bin/sh -c '\''f="$HOME/.gemini/config/hooks/jarvis-session-notes.py"; [ -f "$f" ] || exit 0; py=/usr/bin/python3; [ -x "$py" ] || py=python3; exec "$py" -I "$f" --agy'\'''
-idle_cmd='/bin/sh -c '\''f="$HOME/.gemini/config/hooks/jarvis-agy-idle.py"; [ -f "$f" ] || exit 0; py=/usr/bin/python3; [ -x "$py" ] || py=python3; exec "$py" -I "$f"'\'''
+# The idle hook looks at its parent process: exec keeps a shell that agy runs this in from
+# staying in between.
+idle_cmd='exec /bin/sh -c '\''f="$HOME/.gemini/config/hooks/jarvis-agy-idle.py"; [ -f "$f" ] || exit 0; py=/usr/bin/python3; [ -x "$py" ] || py=python3; exec "$py" -I "$f"'\'''
 group=$(jq -n --arg c "$cmd" --arg n "$notes_cmd" --arg i "$idle_cmd" '{
   PreToolUse: [{matcher: "run_command", hooks: [{type: "command", command: $c, timeout: 10}]}],
   SessionStart: [{type: "command", command: $n, timeout: 10}],

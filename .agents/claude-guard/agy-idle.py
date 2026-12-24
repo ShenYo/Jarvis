@@ -128,8 +128,10 @@ def context_tokens(transcript):
 
 
 def turn_of(transcript):
-    """Which request the latest turn answers: a JSON value that changes with a new one."""
-    entry = last_input(transcript)
+    """What started the latest turn: a JSON value that changes with a new request or a
+    system message, which agy also answers with a turn."""
+    entry = next((e for e in records(transcript)
+                  if e.get("type") in ("USER_INPUT", "SYSTEM_MESSAGE")), None)
     return None if entry is None else [entry.get("step_index"), entry.get("created_at")]
 
 

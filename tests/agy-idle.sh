@@ -257,6 +257,9 @@ world; flags="--test=3,60,0.2,200000,6,4,0.3"; start_waiter; sleep 1.5; input 0 
 check "a turn while idle: nothing" untouched
 world; flags="--test=4,60,2,200000,6,4,0.3"; start_waiter; sleep 0.8; input 0 >>"$WORLD/transcript.jsonl"; wait "$wpid"
 check "the owner writes before the first poll: nothing" untouched
+world; flags="--test=4,60,2,200000,6,4,0.3"; start_waiter; sleep 0.8
+jq -nc --arg t "$(iso 0)" '{type:"SYSTEM_MESSAGE",created_at:$t,content:"a background task ended"}' >>"$WORLD/transcript.jsonl"; wait "$wpid"
+check "a system message starts a turn before the first poll: nothing" untouched
 world; flags="--test=3,60,2,200000,6,4,0.3"; start_waiter; sleep 0.5; answer 300500 0 >>"$WORLD/transcript.jsonl"; wait "$wpid"
 check "a late last response of the stopped turn: goes on" compacted
 flags=$quick
@@ -377,7 +380,7 @@ command=$(jq -r '.["jarvis-guard"].Stop[0].command' "$HOME/.gemini/config/hooks.
 installed="$HOME/.gemini/config/hooks/jarvis-agy-idle.py"; cp "$HOOK" "$installed"
 installed_waiters() { pgrep -f -- "$installed --wait" | wc -l | tr -d ' '; }
 left() { local i=0; while [ "$(installed_waiters)" != 0 ] && [ $i -lt 100 ]; do sleep 0.2; i=$((i + 1)); done; test "$(installed_waiters)" = 0; }
-out=$(printf '%s' "$event" | from_server /bin/sh -c "$command" 2>&1)
+out=$(printf '%s' "$event" | from_server /bin/sh -c "$command; :" 2>&1) # "; :" keeps the outer shell, as some do anyway
 sleep 1
 check "installed command: answers {}" test "$out" = '{}'
 check "installed command, on the server: the waiter goes on" test "$(installed_waiters)" = 1
