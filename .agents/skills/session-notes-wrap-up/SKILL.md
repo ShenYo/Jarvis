@@ -1,5 +1,5 @@
 ---
-name: wrap-up-session
+name: session-notes-wrap-up
 description: The last step before leaving a session for good. Hand over what is open, then clear what the session leaves behind, its notes included.
 disable-model-invocation: true
 ---
@@ -13,7 +13,7 @@ say so and stop.
 
 ## 1. Save, then find the notes
 
-Run the [`session-notes`](../session-notes/SKILL.md) Skill first, so the file holds
+Run the [`session-notes-sync`](../session-notes-sync/SKILL.md) Skill first, so the file holds
 the conversation up to now. Where it can write no file, take the same items from the
 conversation itself in steps 2 and 3; step 4 then has no notes to clear.
 

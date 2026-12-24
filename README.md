@@ -124,7 +124,7 @@ In place:
   `--require-identity` stays off because Antigravity IDE shares `hooks.json` and
   stays on the owner's identity. See [Agent identity](./docs/agent-identity.md).
 - **Session notes.** Before a compaction, the
-  [`session-notes`](./.agents/skills/session-notes/SKILL.md) Skill saves the
+  [`session-notes-sync`](./.agents/skills/session-notes-sync/SKILL.md) Skill saves the
   session's working state to one file per session, and Claude Code hooks
   tell the agent when to update it and when to read it back (and warn it when the
   usage limit is close, if a status line writes the usage file); at startup or
@@ -148,8 +148,8 @@ are in [`docs/history.md`](./docs/history.md).
 
 This checkout has 38 canonical `SKILL.md` files, 38 Claude bridge links, 38
 Codex bridge links, and 32 lock entries. Every canonical Skill but
-`session-notes`, `ship-pr`, `pick-up`, `show-session-notes`, `compact-session-notes`
-and `wrap-up-session`, which are written here, is
+`session-notes-sync`, `ship-pr`, `pick-up`, `session-notes`, `session-notes-compact`
+and `session-notes-wrap-up`, which are written here, is
 CLI-managed, and all are reachable from Claude Code and Codex through the
 bridge, and from agy natively. The last command below prints those six and
 nothing else.
@@ -211,7 +211,7 @@ step in order, with a check after each.
 | [History](./docs/history.md) | You want the story and the measurements behind a rule. |
 | [Dispatch policy](./docs/dispatch/policy.md) | You are handing work to another model. |
 | [Model routing](./docs/dispatch/model-routing.md) | You are choosing a subagent's model, or a vendor shipped or retired one. |
-| [Session notes](./docs/session-notes.md) | You want to know when to compact a session, what the session-notes Skill and its hooks do, or where a note for later belongs (including the personal lesson vault). |
+| [Session notes](./docs/session-notes.md) | You want to know when to compact a session, what the session-notes-sync Skill and its hooks do, or where a note for later belongs (including the personal lesson vault). |
 | [Statusline](./docs/statusline.md) | You want to know how Claude Code, Codex, and agy CLI statusline scripts and settings are managed and applied. |
 | [Changelog](./CHANGELOG.md) | You want to know what changed in a release and what to do on this machine. |
 

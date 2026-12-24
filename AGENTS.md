@@ -28,8 +28,8 @@ Every Skill under `.agents/skills/` but six is installed by a CLI from an
 upstream repository, recorded in
 [`.agents/.skill-lock.json`](./.agents/.skill-lock.json) with the upstream tree
 hash. As of 2026-10-24 every one of them is byte-identical to the tree recorded
-at install time; keep it that way. The exceptions, `session-notes`, `ship-pr`,
-`pick-up`, `show-session-notes`, `compact-session-notes` and `wrap-up-session`, are
+at install time; keep it that way. The exceptions, `session-notes-sync`, `ship-pr`,
+`pick-up`, `session-notes`, `session-notes-compact` and `session-notes-wrap-up`, are
 written here, have no lock entry, and are named in
 [`scripts/check-skill-lock.sh`](./scripts/check-skill-lock.sh).
 

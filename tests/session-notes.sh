@@ -199,7 +199,7 @@ git -C "$open" init -q
 transcript < <(usage 400000)
 run "$(prompt s17 "$open")"
 check "non-ignored docs/temp: says cannot hold session notes" ctx_has "cannot hold session notes"
-check "non-ignored docs/temp: does not name the Skill" ctx_lacks "session-notes Skill"
+check "non-ignored docs/temp: does not name the Skill" ctx_lacks "session-notes-sync Skill"
 run "$(start s17 compact "$open")"
 check "non-ignored docs/temp, notes file present, SessionStart compact: no output" no_out
 run "$(prompt s17 "$plain")"
@@ -825,7 +825,7 @@ check "usage: 90% used speaks, 10% left, on PostToolBatch" spoke
 check "usage: 10% message names percent left" ctx_has "10% left"
 check "usage: 10% message: no new task, no new subagent, compact" ctx_has "Start no new long task and no new subagent"
 check "usage: message names the reset time and how long" ctx_has " local time, in "
-check "usage: 10% message uses the session-notes Skill" ctx_has "session-notes Skill"
+check "usage: 10% message uses the session-notes-sync Skill" ctx_has "session-notes-sync Skill"
 check "usage: output is advice only (no decision, no continue)" \
   jq -e '(keys == ["hookSpecificOutput"]) and (.hookSpecificOutput | keys == ["additionalContext","hookEventName"])' <<<"$out"
 run "$(batch u1)"
@@ -959,9 +959,9 @@ fi
 
 # Notes step only where the project can hold notes.
 uf 90 $R5; run "$(batch n1 "" "$plain")"
-check "usage: no notes step where the project cannot hold notes" test -n "$out" -a "$(ctx_lacks 'session-notes Skill' && echo y)" = y
+check "usage: no notes step where the project cannot hold notes" test -n "$out" -a "$(ctx_lacks 'session-notes-sync Skill' && echo y)" = y
 uf 96 $R5; run "$(batch n2 "" "$plain")"
-check "usage: no notes step in the stop message either" test -n "$out" -a "$(ctx_lacks 'session-notes Skill' && echo y)" = y
+check "usage: no notes step in the stop message either" test -n "$out" -a "$(ctx_lacks 'session-notes-sync Skill' && echo y)" = y
 
 # Together with the 300k hint on UserPromptSubmit; the 300k hint never on PostToolBatch.
 transcript < <(usage 400000)
@@ -982,7 +982,7 @@ uf 95 $R5; run "$(jq -nc --arg c "$proj" --arg t "$root/not-yet.jsonl" '{hook_ev
 check "usage: the first prompt, before the transcript exists, carries the usage hint" ctx_has "Stop at the next safe point now"
 py=$(python3 -I -c 'import sys; print(sys.executable)')
 uf 95 $R5; out=$(batch k2 | PATH="$root/no-such-bin" "$py" -I "$hook" 2>/dev/null); rc=$?
-check "usage: without git the warning is still given, with no notes step" test -n "$out" -a "$(ctx_has 'Stop at the next safe point now' && ctx_lacks 'session-notes Skill' && echo y)" = y
+check "usage: without git the warning is still given, with no notes step" test -n "$out" -a "$(ctx_has 'Stop at the next safe point now' && ctx_lacks 'session-notes-sync Skill' && echo y)" = y
 # Both hints want the notes path. It is looked up once, so a slow git cannot take the hook past
 # its 10 s limit, where both would be lost.
 transcript < <(usage 400000)

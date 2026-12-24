@@ -20,7 +20,7 @@ true ([Where a note goes](./session-notes.md#where-a-note-goes)).
 | [The vault](./session-notes.md#the-vault) | Long-term | Lessons only the owner needs | An agent that is stuck, or about to change what a lesson names |
 | Auto memory | Long-term | The owner's preferences | Claude Code only |
 | [Handoff](./session-notes.md#handoff-format), one file per task | Until the task ends | A task's current state and next step; its decisions go to the issue or pull request | The next session, in any tool |
-| [Session notes](./session-notes.md#the-notes-file), one file per session, trimmed at each save, cleared by `wrap-up-session` or listed 30 days after the last save | This session only | Working state | The same session, after a compaction |
+| [Session notes](./session-notes.md#the-notes-file), one file per session, trimmed at each save, cleared by `session-notes-wrap-up` or listed 30 days after the last save | This session only | Working state | The same session, after a compaction |
 
 When a task ends, its lessons move up from the session notes, or are dropped
 ([Promoting lessons](./session-notes.md#promoting-lessons)).
@@ -34,7 +34,7 @@ When a task ends, its lessons move up from the session notes, or are dropped
 | The current worktree's handoff marked in that list | [#161](https://github.com/ShenYo/Jarvis/pull/161) |
 | The list checked live: Claude Code, then the agy CLI and Antigravity IDE | [#184](https://github.com/ShenYo/Jarvis/pull/184), [#182](https://github.com/ShenYo/Jarvis/pull/182) |
 | `pick-up`, one Skill for continuing after an interruption or in a new session | [#193](https://github.com/ShenYo/Jarvis/pull/193) |
-| Session notes trimmed by what is still needed, with a soft limit and an expiry; `show-session-notes`, `compact-session-notes` and `wrap-up-session` | [#253](https://github.com/ShenYo/Jarvis/pull/253) |
+| Session notes trimmed by what is still needed, with a soft limit and an expiry; `session-notes`, `session-notes-compact` and `session-notes-wrap-up` | [#253](https://github.com/ShenYo/Jarvis/pull/253) |
 | Auto memory cleaned of repeated rules and short-lived state | [#149](https://github.com/ShenYo/Jarvis/issues/149) |
 | The epic's own lessons moved into the docs | [#222](https://github.com/ShenYo/Jarvis/pull/222), [#227](https://github.com/ShenYo/Jarvis/pull/227) |
 
@@ -63,7 +63,7 @@ The issue is closed; comments still work. The signals come from Phase 5 of the
 | The owner had to tell a session that a handoff exists | The list missed it, or that runtime has none |
 | A handoff was listed as `stale` or `oversized` | Handoffs are not being retired or kept short |
 | Writing both notes and a handoff felt like busywork | Reconsider merging the two |
-| A trim dropped something that was needed later, or notes stayed far above 25 KB | The trim rules in the `session-notes` Skill |
+| A trim dropped something that was needed later, or notes stayed far above 25 KB | The trim rules in the `session-notes-sync` Skill |
 | Auto memory disagreed with a written rule, or Codex or agy missed what only Claude Code remembered | Reconsider shrinking auto memory, or turning it off |
 | A lesson from one repository was needed in another | Whether the vault's `general/` lessons are enough |
 

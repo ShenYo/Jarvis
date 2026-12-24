@@ -1,5 +1,5 @@
 ---
-name: compact-session-notes
+name: session-notes-compact
 description: Settle a milestone, then save and trim this session's notes, ready for /compact.
 disable-model-invocation: true
 ---
@@ -7,7 +7,7 @@ disable-model-invocation: true
 # Compact session notes
 
 The owner calls this when a piece of work is done but the session goes on. The
-plain save is the [`session-notes`](../session-notes/SKILL.md) Skill; this one
+plain save is the [`session-notes-sync`](../session-notes-sync/SKILL.md) Skill; this one
 first moves out what the finished work no longer needs.
 
 ## 1. Settle the milestone
@@ -26,7 +26,7 @@ someone, such as a merge or a proposal, stays in Open.
 
 ## 2. Save and trim
 
-Run the [`session-notes`](../session-notes/SKILL.md) Skill. Its trim rules and
+Run the [`session-notes-sync`](../session-notes-sync/SKILL.md) Skill. Its trim rules and
 its soft limit are the only ones.
 
 ## 3. Report
