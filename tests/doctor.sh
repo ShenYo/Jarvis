@@ -52,6 +52,18 @@ real_root=$(cd -P "$root" && pwd -P) && [ -n "$real_root" ] || exit 1
 root=$real_root
 echo "sandboxes: $root"
 
+# The sections run as four parts at once (tests/lib/parts.sh): each part is this
+# script again, with its own sandbox. A section added here goes in one of them,
+# and whatever two parts share is defined outside the `in_part` guards.
+# shellcheck source=tests/lib/parts.sh
+. "$repo/tests/lib/parts.sh" || exit 1
+summary() {
+  echo
+  if [ "$fails" -gt 0 ]; then echo "$fails of $total failed"; exit 1; fi
+  echo "all $total passed"
+}
+run_parts "$0" summary
+
 # ssh and gh: never the real ones. Each call is logged; each fails.
 mkdir -p "$root/bin"
 for t in ssh gh curl; do
@@ -181,6 +193,17 @@ ident_apply() {
 }
 clear_ident() { identity="" stubdir="" runpath=""; }
 
+# A PATH with the tools the checks need and a python3 that has no tomllib, so Codex's trust cannot be read.
+nopy="$root/nopy"; mkdir -p "$nopy"
+for t in bash sh env jq git sed grep egrep awk cat cksum cmp diff find sort tr head tail mktemp cp mv rm dirname basename \
+         readlink wc shasum sha256sum stat ls mkdir ln cut date uname tee true false test xargs rmdir chmod pwd; do
+  p=$(command -v "$t" 2>/dev/null) && [ -x "$p" ] && ln -sf "$p" "$nopy/$t"
+done
+printf '#!/bin/sh\nexit 1\n' >"$nopy/python3"; chmod +x "$nopy/python3"
+# the Skill name the duplicate cases seed
+skill_a=$(ls "$repo/.agents/skills" | head -1)
+
+if in_part 1; then
 # --- a correct machine -------------------------------------------------------
 fixture good; run good
 expect "correct setup: exit 0" test "$code" = 0
@@ -317,6 +340,9 @@ expect "no Codex home: exit 0 and the Codex guard line says it is not set up" ba
   test '$code' = 0 && grep -Eq '^skipped +codex-guard .*not set up' '$log' && ! grep -q '^PROBLEM' '$log'"
 expect "no Codex home: live callback is UNVERIFIED" live
 
+fi
+
+if in_part 2; then
 # --- identity ----------------------------------------------------------------
 fixture noident; run noident
 expect "no identity configured: exit 0, both identity lines say optional and skipped" bash -c "
@@ -413,15 +439,10 @@ ln -s "$h/nowhere" "$h/identlink"; identity="$h/identlink"; run id-dangling; ide
 expect "identity path is a dangling link: the check runs and reports, it is not skipped" bash -c "
   test '$code' = 1 && grep -Eq '^PROBLEM +identity ' '$log'"
 
-# --- Codex guard: what is UNVERIFIED and what is a PROBLEM -------------------
-# A PATH with the tools the checks need and a python3 that has no tomllib, so Codex's trust cannot be read.
-nopy="$root/nopy"; mkdir -p "$nopy"
-for t in bash sh env jq git sed grep egrep awk cat cksum cmp diff find sort tr head tail mktemp cp mv rm dirname basename \
-         readlink wc shasum sha256sum stat ls mkdir ln cut date uname tee true false test xargs rmdir chmod pwd; do
-  p=$(command -v "$t" 2>/dev/null) && [ -x "$p" ] && ln -sf "$p" "$nopy/$t"
-done
-printf '#!/bin/sh\nexit 1\n' >"$nopy/python3"; chmod +x "$nopy/python3"
+fi
 
+if in_part 1; then
+# --- Codex guard: what is UNVERIFIED and what is a PROBLEM -------------------
 fixture no-tomllib; runpath=$nopy; run no-tomllib; runpath=""
 expect "no tomllib: the Codex guard line is UNVERIFIED, doctor exits 0" bash -c "
   test '$code' = 0 && grep -Eq '^UNVERIFIED +codex-guard ' '$log' && grep -q 'tomllib' '$log' && ! grep -q '^PROBLEM' '$log'"
@@ -487,6 +508,9 @@ run linked-and-untrusted
 expect "a linked Codex guard that is also untrusted: the fix is to apply it, then trust" bash -c "
   grep -Eq 'fix: bash .*apply-codex-guard.sh   \(then open /hooks' '$log' && ! grep -q 'the installed guard itself is current' '$log'"
 
+fi
+
+if in_part 3; then
 # --- a check that cannot run -------------------------------------------------
 fixture cannot-run
 printf 'this is not json\n' >"$h/.claude/settings.json"
@@ -598,7 +622,6 @@ plugin_with() {
   jq --arg k "$key" --argjson on "$on" '.enabledPlugins = ((.enabledPlugins // {}) + {($k): $on})' "$home/.claude/settings.json" >"$home/s.new" &&
     cat "$home/s.new" >"$home/.claude/settings.json"
 }
-skill_a=$(ls "$repo/.agents/skills" | head -1)
 
 fixture dup-plugin; plugin_with "$h" demo@market true "$skill_a" "$skill_a"; run dup-plugin
 expect "an enabled plugin offers a bridged Skill's name: dup-skills is UNVERIFIED naming both providers, exit 0" bash -c "
@@ -701,6 +724,9 @@ done
 expect "read-only: the faulty and the fresh machine exit 1, the good one 0" bash -c "
   test \"\$(grep -c '^PROBLEM' '$root/ro-good.log')\" = 0 && grep -q '^PROBLEM' '$root/ro-faulty.log' && grep -q '^PROBLEM' '$root/ro-fresh.log'"
 
+fi
+
+if in_part 1; then
 # --- usage -------------------------------------------------------------------
 h="$root/good"; cx="$h/.codex"
 log="$root/usage.log"
@@ -710,6 +736,9 @@ HOME="$h" CODEX_HOME="$cx" bash "$doctor" --help >"$log.3" 2>&1; c3=$?
 expect "usage: an unknown argument exits 2, an empty plus an extra argument exits 2, --help exits 0" test "$c1$c2$c3" = 220
 expect "usage: the two-argument case is refused for its count, not for an unknown flag" grep -q '^Usage:' "$log.2"
 
+fi
+
+if in_part 4; then
 # --- agy instructions link ---------------------------------------------------
 fixture agy-ok
 mkdir -p "$h/.gemini/config"
@@ -895,6 +924,9 @@ runpath=$nopy; run statusline-no-tomllib; runpath=""
 expect "statusline no tomllib: UNVERIFIED statusline, no PROBLEM, exit 0" bash -c "
   [ $code = 0 ] && grep -Eq '^UNVERIFIED +statusline ' '$log' && grep -q 'tomllib' '$log' && ! grep -q '^PROBLEM' '$log'"
 
+fi
+
+if in_part 3; then
 # --- --quick: the check a session starts with --------------------------------
 clear_ident; runenv=""
 hook="$repo/.agents/claude-guard/doctor-check.py"
@@ -1098,7 +1130,6 @@ h="$root/h-nohook"; mkdir -p "$h/.claude/hooks"; entry_run "$h"
 expect "entry: hook copy missing: one line, exit 0" bash -c "[ '$code' = 0 ] && jq -e '.systemMessage | test(\"^doctor: .*jarvis-doctor.py is missing\")' '$log' >/dev/null"
 printf 'this is not python (\n' >"$h/.claude/hooks/jarvis-doctor.py"; entry_run "$h"
 expect "entry: hook copy crashes: one line, exit 0" bash -c "[ '$code' = 0 ] && jq -e '.hookSpecificOutput.additionalContext | startswith(\"doctor: the quick check crashed\")' '$log' >/dev/null"
+fi
 
-echo
-if [ "$fails" -gt 0 ]; then echo "$fails of $total failed"; exit 1; fi
-echo "all $total passed"
+part_done "$total" "$fails"
