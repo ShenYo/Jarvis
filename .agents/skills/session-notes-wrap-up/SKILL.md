@@ -43,7 +43,11 @@ the owner.
 
 Each Learned item, each decision recorded "only here" and each standing
 instruction that outlasts the session: write it where "Where a note goes" in the
-same document says, or propose it where that needs the owner's word.
+same document says, or propose it where that needs the owner's word. A settled
+lesson, background of a decision, or story that only the owner needs becomes a
+draft, as "Vault drafts" in
+[`session-notes-compact`](../session-notes-compact/SKILL.md#vault-drafts) says;
+list the drafts for the owner to confirm together.
 
 Done when each has a home that holds it, or the owner dropped it.
 
