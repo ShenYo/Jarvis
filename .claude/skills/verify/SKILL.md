@@ -22,7 +22,7 @@ row that fits. When only "Anything else" fits, do what it says and stop there.
 | --- | --- | --- |
 | `.agents/claude-guard/*.py`, `guard.json` | each `tests/*.sh` that names the file, except `live-hooks.sh` | step 3 |
 | `scripts/*.sh`, `scripts/*.py`, `sync-personal-skills.sh`, `statusline/` | the same | run the script itself in a sandbox `HOME`; its `--check` alone only when that is what you changed |
-| `.githooks/` | `githooks` | first see that `git -C <repo> rev-parse --git-path hooks` names `<repo>/.githooks`: an absolute `core.hooksPath` runs another checkout's hooks. Then a commit on your branch runs the commit hooks, and a push runs `pre-push`. Where it names another folder, report it as not verified |
+| `.githooks/` | `githooks` | first see that `git -C <repo> rev-parse --git-path hooks` prints `.githooks` or `<repo>/.githooks`: an absolute `core.hooksPath` runs another checkout's hooks. Then a commit on your branch runs the commit hooks, and a push runs `pre-push`. Where it names another folder, report it as not verified |
 | `.agents/instructions.*.md`, a Skill written here under `.agents/skills/` | `build-instructions`, `maintained-skills` | none |
 | `.claude/skills/` | `claude plugin validate <repo>/.claude/skills` | none |
 | Anything else, documents included | the check `ci.yml` runs on that file, if any | none |
@@ -68,7 +68,9 @@ to fail, or a line under "Not verified".
 For a change that acts after a time (the idle save, a timeout, an expiry), a
 shortened wait is enough while you develop. Before you call the work done, run it
 once at the length it ships with, started by the installed hook in a real session
-and not by calling the script yourself, and read what happened.
+and not by calling the script yourself, and read what happened. Installing it in
+the real `HOME` needs the owner's yes for Claude Code too, and the main checkout's
+`scripts/apply-claude-guard.sh` afterwards to put the old hooks back.
 
 Done when that run is over, or its absence is under "Not verified".
 
