@@ -483,6 +483,9 @@ bash ~/.Jarvis/tests/review-round.sh
 
 ### Live hook check
 
+The project Skill [`verify`](../.claude/skills/verify/SKILL.md) says when to run
+this check.
+
 Every script above is static: none shows that a running Claude Code session
 calls the hooks. [`tests/live-hooks.sh`](../tests/live-hooks.sh) does. It
 installs the guard into a temporary config directory (`HOME` and
