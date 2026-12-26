@@ -88,13 +88,13 @@ The text uses only entries whose status is `confirmed`, and holds none of these:
 When unsure about a passage, leave it out and tell the owner.
 
 With no confirmed entry, say so, and offer an introduction from the
-repository's own records, under the same limits.
+repository's own records, under the same limits, and wait for the answer.
 
 After the text, and apart from it, tell the owner what you left out and why,
 drafts included.
 
 ### The owner's outline
 
-One screen: the preferences in `personal/`, then the lessons in `general/`, one
-line each, each with its source (the one the entry names, or its evidence, else
-its file) and drafts marked.
+The preferences in `personal/`, one line each with its source and drafts marked.
+Then `general/`: its topics, one line each, with the number of lessons and of
+drafts. List the lessons themselves only when asked.
