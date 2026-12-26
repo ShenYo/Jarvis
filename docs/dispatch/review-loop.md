@@ -500,7 +500,7 @@ Run this single linear flow in order:
    end=$(($(date +%s) + 90 * 60))
    until [ "$(CHECK="$CHECK" PREV="$PREV" gh pr checks <n> -R <owner/repo> --json name,bucket,startedAt -q 'length > 0 and (map(select(.bucket == "pending")) | length) == 0 and ((env.CHECK // "") == "" or (map(select(.name == env.CHECK and ((env.PREV // "") == "" or (.startedAt // "") > env.PREV))) | length) > 0)')" = true ] ||
      [ "$(date +%s)" -ge "$end" ]
-   do sleep 180; done
+   do sleep 60; done
    gh pr checks <n> -R <owner/repo> --json name,bucket
    ```
 
