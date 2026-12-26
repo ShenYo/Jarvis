@@ -17,8 +17,8 @@ true ([Where a note goes](./session-notes.md#where-a-note-goes)).
 | Layer | Holds for | Covers | Read by |
 | --- | --- | --- | --- |
 | Rules: the personal instructions (edit their [sources](../.agents), then run `scripts/build-instructions.sh`), a repository's `AGENTS.md` and docs | Always | What must be followed, and lessons any contributor needs | Every agent |
-| [The vault](./session-notes.md#the-vault) | Long-term | Lessons only the owner needs | An agent that is stuck, or about to change what a lesson names |
-| Auto memory | Long-term | The owner's preferences | Claude Code only |
+| [The vault](./session-notes.md#the-vault) | Long-term | The owner's experience pack: project history, the story behind decisions, lessons, preferences | Every main session: the preferences, once, at its start, a project's folder before large work or when stuck. The owner |
+| Auto memory | Long-term | Preferences Claude Code picks up; the vault holds a copy for the others | Claude Code only |
 | [Handoff](./session-notes.md#handoff-format), one file per task | Until the task ends | A task's current state and next step; its decisions go to the issue or pull request | The next session, in any tool |
 | [Session notes](./session-notes.md#the-notes-file), one file per session, trimmed at each save, cleared by `session-notes-wrap-up` or listed 30 days after the last save | This session only | Working state | The same session, after a compaction |
 
@@ -38,6 +38,15 @@ When a task ends, its lessons move up from the session notes, or are dropped
 | Auto memory cleaned of repeated rules and short-lived state | [#149](https://github.com/ShenYo/Jarvis/issues/149) |
 | The epic's own lessons moved into the docs | [#222](https://github.com/ShenYo/Jarvis/pull/222), [#227](https://github.com/ShenYo/Jarvis/pull/227) |
 
+## What changed on 2026-12-27
+
+After three weeks the vault held six general lessons and no project, while about
+180 lessons lay in session notes that are cleared with their session. The owner
+widened it ([#259](https://github.com/ShenYo/Jarvis/issues/259)): it also takes a
+project's history, decisions and the owner's preferences; agents write drafts
+that the owner confirms together; and it has one private repository as a backup.
+Session notes and handoffs did not change, so their trial goes on.
+
 ## Not done
 
 - Codex does not list handoffs at session start
@@ -49,11 +58,11 @@ When a task ends, its lessons move up from the session notes, or are dropped
 ## The trial, until 2027-01-11
 
 The mechanism stays as it is during the trial, except for what the owner asks
-for: on 2026-12-24, the trimming and clearing of session notes. A session that notices one of
-these signals adds a one-line comment to
-[#147](https://github.com/ShenYo/Jarvis/issues/147), with the date and a link.
-The issue is closed; comments still work. The signals come from Phase 5 of the
-[plan](https://github.com/ShenYo/Jarvis/issues/147#issuecomment-7487580036).
+for: on 2026-12-24, the trimming and clearing of session notes; on 2026-12-27,
+the vault. A session that notices one of these signals adds a one-line comment
+to [#147](https://github.com/ShenYo/Jarvis/issues/147), with the date and a
+link. The issue is closed; comments still work. The signals come from Phase 5 of
+the [plan](https://github.com/ShenYo/Jarvis/issues/147#issuecomment-7487580036).
 
 ### Signals
 
@@ -66,6 +75,7 @@ The issue is closed; comments still work. The signals come from Phase 5 of the
 | A trim dropped something that was needed later, or notes stayed far above 25 KB | The trim rules in the `session-notes-sync` Skill |
 | Auto memory disagreed with a written rule, or Codex or agy missed what only Claude Code remembered | Reconsider shrinking auto memory, or turning it off |
 | A lesson from one repository was needed in another | Whether the vault's `general/` lessons are enough |
+| Drafts pile up unconfirmed, or a session did not follow a confirmed preference | The vault's draft step, or how the preferences are loaded |
 
 The plan has one more signal, about the handoff format in a repository outside
 this one; read it there.

@@ -65,7 +65,7 @@ taste as its own rules. The file is built from two others:
 
 | File | Holds | A fork |
 | --- | --- | --- |
-| [`.agents/instructions.personal.md`](../.agents/instructions.personal.md) | The owner's: the reply language, with technical terms kept in English; documents in English opened by a Traditional Chinese summary; the vault, its path and when to read and write it; when to use Orca | Replaces it |
+| [`.agents/instructions.personal.md`](../.agents/instructions.personal.md) | The owner's: the reply language, with technical terms kept in English; documents in English opened by a Traditional Chinese summary; the vault, its path, the preferences read from it, and when to read and write it; when to use Orca | Replaces it |
 | [`.agents/instructions.generic.md`](../.agents/instructions.generic.md) | Written rules win over auto memory; each note has one home; naming the repository a command runs in; handing work to cheaper models and the review loop; the five coding rules; claiming a change with a draft pull request; session notes and handoffs; deletions the user runs; Git in a repository without its own rules | Can leave it as upstream has it |
 
 ### Set it
@@ -133,7 +133,7 @@ an empty one fails the build. What then holds:
 | --- | --- |
 | Reply language | Each CLI's own behaviour |
 | Document language and summary | A repository's own convention, else the agent's choice |
-| The vault | A long-term note useful only to you goes to auto memory, as the generic file says |
+| The vault | No preferences are read from one, and a long-term note useful only to you goes to auto memory, as the generic file says |
 | Orca | Split or parallel work goes to subagents, as the generic file says |
 
 ### Taking later updates from upstream
