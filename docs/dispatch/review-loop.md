@@ -375,6 +375,11 @@ Each finding has one severity:
 | `concern` | It has a reasoned improvement but no such scenario: an incomplete explanation, a missing edge-case test, an inconsistency that would lead nobody to act wrongly. | Each one is fixed or declined with a reason; none blocks consensus |
 | `nit` | It is a style preference: wording, wrapping, naming. | The author's call; answer in one line (fixed, or left as is) |
 
+Where the repository's `docs/threat-model.md` has a section on the severity of
+a gap in a guard, a Git hook or a permission rule, that section, read from the
+base branch, decides it. The table above decides what the section does not
+classify.
+
 The verdict is `NEEDS WORK` when the report has a blocker, and `NO BLOCKERS`
 otherwise. The report looks like this:
 
