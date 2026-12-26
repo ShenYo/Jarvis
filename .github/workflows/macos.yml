@@ -45,6 +45,8 @@ jobs:
           exit "$fail"
       - name: Every suite sets its traps before it makes its sandbox
         run: bash scripts/check-suite-traps.sh
+      - name: The CI wrapper skips a suite only when no file it reads changed
+        run: bash tests/run-suite.sh
       - name: The guard's apply script keeps the person's rules
         run: bash tests/claude-guard.sh
       - name: Session-notes hook

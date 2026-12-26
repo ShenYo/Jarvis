@@ -28,6 +28,7 @@ jobs:
       fail-fast: false
       matrix:
         suite:
+          - run-suite
           - claude-guard
           - session-notes
           - shell-syntax
@@ -52,7 +53,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: bash "tests/${{ matrix.suite }}.sh"
+      - run: bash .github/run-suite.sh "${{ matrix.suite }}"
 
   checks:
     runs-on: ubuntu-latest
