@@ -69,8 +69,12 @@ them, since Git does not hold them and nothing brings them back.
 | Skill | When | What it adds |
 | --- | --- | --- |
 | [`session-notes`](../.agents/skills/session-notes/SKILL.md) | To see where the session stands | Shows progress, next steps, what waits on the owner and the files that belong to the session, on one screen; changes nothing |
-| [`session-notes-compact`](../.agents/skills/session-notes-compact/SKILL.md) | A piece of work is done and the session goes on | Settles the finished work first, then saves and trims, ready for `/compact` |
-| [`session-notes-wrap-up`](../.agents/skills/session-notes-wrap-up/SKILL.md) | Before leaving a session for good | Saves once more; open work gets a handoff and lessons a home; then, on the owner's yes, what the session leaves behind is cleared, its notes and backups to the Trash |
+| [`session-notes-compact`](../.agents/skills/session-notes-compact/SKILL.md) | A piece of work is done and the session goes on | Settles the finished work first, with drafts for [the vault](#the-vault) where there is one, then saves and trims, ready for `/compact` |
+| [`session-notes-wrap-up`](../.agents/skills/session-notes-wrap-up/SKILL.md) | Before leaving a session for good | Saves once more; open work gets a handoff and lessons a home, the vault included; then, on the owner's yes, what the session leaves behind is cleared, its notes and backups to the Trash |
+
+What the vault holds comes back through
+[`project-recap`](../.agents/skills/project-recap/SKILL.md): a recap of the
+project's past, an introduction of it for other people, or the owner's preferences.
 
 No hook clears the notes when a session ends: a restart and a crash end one too, and
 the resumed session needs them.

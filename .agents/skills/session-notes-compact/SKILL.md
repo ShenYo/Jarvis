@@ -17,10 +17,10 @@ covers:
 
 - a decision recorded "only here" that others need: write it to its issue or
   pull request;
-- a lesson: propose its home, as "Promoting lessons" in
-  `~/.Jarvis/docs/session-notes.md` says. It stays in the notes until it is there;
-- a settled lesson, background of a decision, or story that only the owner needs:
+- a project's history, the story behind a decision, or a lesson of the owner's:
   write it as a draft, as "Vault drafts" below says;
+- a lesson any contributor needs: propose its home, as "Promoting lessons" in
+  `~/.Jarvis/docs/session-notes.md` says. It stays in the notes until it is there;
 - an open item that is done: check the source (`gh`, `git`), then move it to Done.
 
 Done when everything finished about that work is in Done. What still waits on
@@ -28,22 +28,22 @@ someone, such as a merge or a proposal, stays in Open.
 
 ### Vault drafts
 
-Where the vault the personal instructions name does not exist, skip this and
-propose as above. What any contributor needs goes to the repository's docs, not
-the vault.
+Where the vault the personal instructions name does not exist, propose instead,
+as "Promoting lessons" says. Otherwise first read "The vault" in
+`~/.Jarvis/docs/session-notes.md`: what goes where, the language, statuses and
+secrets. Then, for each file:
 
-- **Where.** `projects/<owner>/<repo>/`, from the GitHub `origin` remote:
-  `lessons.md`, `decisions/<topic>.md` or `stories/<topic>.md`; `general/lessons.md`
-  for what holds everywhere. With no GitHub remote, propose instead.
-- **Format.** The vault's `templates/`; for a kind with no template, an existing
-  note of that kind. A new file has `status: draft` in its properties; an entry
-  added to a file carries `- **Status:** draft`. Revise an entry that already
-  covers the point. Write in the language the personal instructions give for
-  the vault, in your own words, with no secrets.
-- **Commit** in the vault, naming only your files:
-  `git -C <vault> add <files>`, then `git -C <vault> commit -m <message> -- <files>`.
-  Never push. Where a file holds a change that is not yours, or the write or
-  commit is refused, hand the owner the entry instead.
+1. **Before editing**, run `git -C <vault> status --short -- <file>`. If it is not
+   clean, someone else is at work there: hand the owner the entry instead.
+2. **Write** from the vault's `templates/`, or an existing note of that kind.
+   Revise an entry that already covers the point; a confirmed one whose meaning
+   you change becomes a draft again.
+3. **Commit** only your files: `git -C <vault> add <files>`, read
+   `git -C <vault> diff --cached -- <files>` for secrets and for changes that are
+   not yours, then `git -C <vault> commit -m <message> -- <files>`. Never push.
+4. **If the commit is refused**, unstage with
+   `git -C <vault> restore --staged -- <files>`, take your text back out with an
+   edit, and hand the owner the entry, without the refused value.
 
 A committed draft counts as written in its home.
 

@@ -18,7 +18,8 @@ marked `confirmed` in `personal/preferences.md`.
 | "introduce", "介紹給…" | An introduction for other people | the project's folder |
 | "my preferences", "我的偏好" | The owner's outline | `personal/`, `general/` |
 
-Answer in the owner's language, in the reply style of the confirmed preferences.
+Answer in the owner's language, in the reply style of the confirmed preferences:
+read `personal/preferences.md` now if you have not in this session.
 The one text that may differ is an introduction: write it in the language of the
 person it is for, and in the owner's when the owner has not said.
 
@@ -39,10 +40,14 @@ Done when you have the folder, or the owner knows why there is none.
 
 Read every file the view names. The vault is in the language the personal
 instructions give for it, so tell a note's kind by its `type` property and its
-state by `status`, not by its headings. An entry's status is its own `Status`
-line, else its file's `status` property. A `draft` is marked as a draft wherever you use it.
-An entry with neither was written before drafts existed, on the owner's yes:
-show it unmarked.
+state by `status`, not by its headings.
+
+- A note on one topic (overview, story, decision): its `status` property counts.
+- A file of several entries (`lessons.md`, `preferences.md`): only the entry's own
+  **Status** line counts, whatever the property at the top says.
+- With no status there, it is a draft.
+
+Mark a draft as a draft wherever you use it.
 
 ## 4. Tell
 
@@ -72,10 +77,14 @@ project, ask who it is for, and wait.
 The text uses only entries whose status is `confirmed`, and holds none of these:
 
 - anything from `personal/` or `machine/`;
-- names or links of other repositories, unless `gh repo view` shows each is `PUBLIC`;
+- anything about another repository or product (its name, its link, what it is,
+  what happened there), unless `gh repo view` shows it is `PUBLIC`;
 - account names, local paths and vault paths;
-- security incidents;
+- security incidents, open weaknesses, a suspended account, and lessons drawn
+  from any of these;
 - personal details.
+
+When unsure about a passage, leave it out and tell the owner.
 
 With no confirmed entry, say so, and offer an introduction from the
 repository's own records, under the same limits.

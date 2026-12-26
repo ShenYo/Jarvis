@@ -69,8 +69,8 @@ Trim at every run, by what is still needed; only Done goes by age:
 - Decisions: one that an issue, pull request or document records becomes one
   line with its link, or goes once nothing ahead depends on it. One recorded
   "only here" stays until it stops holding.
-- Learned: drop a lesson once it is written in its home (merged, or confirmed
-  and saved), or proved wrong. One only proposed stays.
+- Learned: drop a lesson once it is written in its home (merged, or
+  committed in the vault), or proved wrong. One only proposed stays.
 - Standing instructions and Open items stay until they stop holding or are done.
 
 About 25 KB is a soft limit: above it, trim harder, but keep what matters.
