@@ -38,7 +38,8 @@ the vault.
 - **Format.** The vault's `templates/`; for a kind with no template, an existing
   note of that kind. A new file has `status: draft` in its properties; an entry
   added to a file carries `- **Status:** draft`. Revise an entry that already
-  covers the point. Your own words, and no secrets.
+  covers the point. Write in the language the personal instructions give for
+  the vault, in your own words, with no secrets.
 - **Commit** in the vault, naming only your files:
   `git -C <vault> add <files>`, then `git -C <vault> commit -m <message> -- <files>`.
   Never push. Where a file holds a change that is not yours, or the write or

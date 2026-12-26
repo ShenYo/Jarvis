@@ -19,6 +19,8 @@ marked `confirmed` in `personal/preferences.md`.
 | "my preferences", "我的偏好" | The owner's outline | `personal/`, `general/` |
 
 Answer in the owner's language, in the reply style of the confirmed preferences.
+The one text that may differ is an introduction: write it in the language of the
+person it is for, and in the owner's when the owner has not said.
 
 ## 2. Find the vault and the folder
 
@@ -35,8 +37,10 @@ Done when you have the folder, or the owner knows why there is none.
 
 ## 3. Read
 
-Read every file the view names. An entry's status is its own `Status` line, else
-its file's `status` property. A `draft` is marked as a draft wherever you use it.
+Read every file the view names. The vault is in the language the personal
+instructions give for it, so tell a note's kind by its `type` property and its
+state by `status`, not by its headings. An entry's status is its own `Status`
+line, else its file's `status` property. A `draft` is marked as a draft wherever you use it.
 An entry with neither was written before drafts existed, on the owner's yes:
 show it unmarked.
 
@@ -82,5 +86,5 @@ drafts included.
 ### The owner's outline
 
 One screen: the preferences in `personal/`, then the lessons in `general/`, one
-line each, each with its source (the entry's `Source` or `Evidence`, else its
-file) and drafts marked.
+line each, each with its source (the one the entry names, or its evidence, else
+its file) and drafts marked.
