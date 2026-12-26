@@ -81,7 +81,7 @@ front_matter_error() {
 
 # Every Skill written here is named in the list; the per-Skill cases below read
 # that list, so one missing from it would otherwise drop out of them silently.
-for name in session-notes-sync ship-pr pick-up session-notes session-notes-compact session-notes-wrap-up; do
+for name in session-notes-sync ship-pr pick-up session-notes session-notes-compact session-notes-wrap-up project-recap; do
   case " $maintained " in
     *" $name "*) ok "$name: is in the maintained list" ;;
     *) bad "$name: is in the maintained list" ;;
@@ -93,6 +93,13 @@ for name in $maintained; do
   if [ -z "$err" ]; then ok "$name: front matter is valid"; else
     printf '%s\n' "$err" >"$root/fm.log"; bad "$name: front matter is valid" "$root/fm.log"; fi
 done
+
+# agy lists only the Skills a model may call, so project-recap must stay one.
+if grep -q '^disable-model-invocation:' "$skills/project-recap/SKILL.md"; then
+  bad "project-recap: the model may call it, so agy lists it"
+else
+  ok "project-recap: the model may call it, so agy lists it"
+fi
 
 # ship-pr only points at documents, so each ~/.Jarvis path it names must be a
 # file here, and each section its "Read:" lines quote a heading in the review

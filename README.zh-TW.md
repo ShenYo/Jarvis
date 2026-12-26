@@ -123,10 +123,10 @@ runner 或別人的筆電上沒有這個 repository 的副本。因此專案所�
 
 ## 目前盤點
 
-這個 checkout 有 38 個 canonical `SKILL.md` 檔案、38 個 Claude bridge links、38 個
-Codex bridge links，以及 32 筆 lock entries。除了在這裡撰寫的 `session-notes-sync`、`ship-pr`、`pick-up`、`session-notes`、`session-notes-compact` 與 `session-notes-wrap-up`，每個
+這個 checkout 有 39 個 canonical `SKILL.md` 檔案、39 個 Claude bridge links、39 個
+Codex bridge links，以及 32 筆 lock entries。除了在這裡撰寫的 `session-notes-sync`、`ship-pr`、`pick-up`、`session-notes`、`session-notes-compact`、`session-notes-wrap-up` 與 `project-recap`，每個
 canonical Skill 都是 CLI-managed，而且全部可由 Claude Code 與 Codex 經由 bridge、由
-agy 原生讀取。下面最後一個指令只會印出這六個。
+agy 原生讀取。下面最後一個指令只會印出這七個。
 
 `skills` CLI 會寫入 canonical 副本與 lock entry，但不會建立 bridge，因此它安裝的
 Skill 在 [`sync-personal-skills.sh`](./sync-personal-skills.sh) 執行之前，對 Claude

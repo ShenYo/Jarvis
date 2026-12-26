@@ -17,7 +17,7 @@ true ([Where a note goes](./session-notes.md#where-a-note-goes)).
 | Layer | Holds for | Covers | Read by |
 | --- | --- | --- | --- |
 | Rules: the personal instructions (edit their [sources](../.agents), then run `scripts/build-instructions.sh`), a repository's `AGENTS.md` and docs | Always | What must be followed, and lessons any contributor needs | Every agent |
-| [The vault](./session-notes.md#the-vault) | Long-term | The owner's experience pack: project history, the story behind decisions, lessons, preferences | Every main session: the preferences, once, at its start, a project's folder before large work or when stuck. The owner |
+| [The vault](./session-notes.md#the-vault) | Long-term | The owner's experience pack: project history, the story behind decisions, lessons, preferences | The main session: the preferences, once, at its start. Any agent: a project's folder and `general/`, before large work or when stuck. The owner |
 | Auto memory | Long-term | Preferences Claude Code picks up; the vault holds a copy for the others | Claude Code only |
 | [Handoff](./session-notes.md#handoff-format), one file per task | Until the task ends | A task's current state and next step; its decisions go to the issue or pull request | The next session, in any tool |
 | [Session notes](./session-notes.md#the-notes-file), one file per session, trimmed at each save, cleared by `session-notes-wrap-up` or listed 30 days after the last save | This session only | Working state | The same session, after a compaction |
@@ -35,6 +35,7 @@ When a task ends, its lessons move up from the session notes, or are dropped
 | The list checked live: Claude Code, then the agy CLI and Antigravity IDE | [#184](https://github.com/ShenYo/Jarvis/pull/184), [#182](https://github.com/ShenYo/Jarvis/pull/182) |
 | `pick-up`, one Skill for continuing after an interruption or in a new session | [#193](https://github.com/ShenYo/Jarvis/pull/193) |
 | Session notes trimmed by what is still needed, with a soft limit and an expiry; `session-notes`, `session-notes-compact` and `session-notes-wrap-up` | [#253](https://github.com/ShenYo/Jarvis/pull/253) |
+| The vault recalled with `project-recap`, and filled with drafts by `session-notes-compact` and `session-notes-wrap-up` | [#261](https://github.com/ShenYo/Jarvis/pull/261) |
 | Auto memory cleaned of repeated rules and short-lived state | [#149](https://github.com/ShenYo/Jarvis/issues/149) |
 | The epic's own lessons moved into the docs | [#222](https://github.com/ShenYo/Jarvis/pull/222), [#227](https://github.com/ShenYo/Jarvis/pull/227) |
 
