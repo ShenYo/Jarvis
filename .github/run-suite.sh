@@ -11,7 +11,7 @@
 # It deletes files from the checkout, so it runs only in GitHub Actions.
 set -euo pipefail
 
-readers=" maintained-skills review-round "
+readers=" guard-corpus maintained-skills review-round "
 is_document() {
   case "$1" in
     docs/*.md|README.md|README.zh-TW.md|CHANGELOG.md) return 0 ;;
