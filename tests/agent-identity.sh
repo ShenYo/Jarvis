@@ -52,6 +52,19 @@ for sig in HUP INT TERM; do trap "trap - $sig; kill -$sig \$\$" "$sig"; done
 root=$(mktemp -d "${TMPDIR:-/tmp}/agent-identity-test.XXXXXX") && [ -n "$root" ] || exit 1
 echo "sandboxes: $root"
 
+# The sections run as three parts at once (tests/lib/parts.sh): each part is this
+# script again, with its own sandbox. A section added here goes in one of them,
+# and whatever two parts share is defined outside the `in_part` guards. No more
+# than three: the signal and timing cases flake under load (#146, #156).
+# shellcheck source=tests/lib/parts.sh
+. "$repo/tests/lib/parts.sh" || exit 1
+summary() {
+  echo
+  if [ "$fails" -gt 0 ]; then echo "$fails failure(s)"; exit 1; fi
+  echo "all passed"
+}
+run_parts "$0" 3 summary
+
 # Every run of the script under test gets a session of its own: no controlling terminal, so a git
 # that wants to prompt cannot sit waiting on /dev/tty, and a time limit, so a hang is a failure
 # (TEST_RUN_TIMEOUT seconds, exit 124). macOS has no setsid binary; python's os.setsid does it.
@@ -237,6 +250,9 @@ jqs() { jq -S "$@"; }
 jx() { jq -e "$@" >/dev/null; }
 sx() { jq -e "$1" "$settings" >/dev/null; }
 
+host=$(hostname -s 2>/dev/null || hostname); host=$(printf '%s' "$host" | tr -c 'A-Za-z0-9_\n-' '_')
+
+if in_part 1; then
 # =================================================================================
 echo "== all passing"
 sandbox
@@ -784,7 +800,7 @@ check "setup without a terminal: nothing created" cmp -s "$dir/snap.before" "$di
 setup_run() { # input file
   (cd "$dir" && base_env ${DET[@]+"${DET[@]}"} bash -c 'source "$1"; trap cleanup EXIT; init; setup_steps' _ "$apply" <"$1") >"$dir/out" 2>&1
 }
-host=$(hostname -s 2>/dev/null || hostname); host=$(printf '%s' "$host" | tr -c 'A-Za-z0-9_\n-' '_')
+
 
 sandbox
 rm "$cfg" "$key" "$key.pub"
@@ -1107,13 +1123,13 @@ run --check; rc=$?
 check "CRLF fix: the file then passes" test "$rc" = 0
 check "docs: the login command is explained once in the script" bash -c "grep -c 'setup-git' '$repo/scripts/apply-agent-identity.sh' | grep -q '^1\$'"
 
+fi
+
 # =================================================================================
-echo "== --codex: the same account, Codex's own key, a policy block in config.toml"
 tpy=""
 for p in $(type -ap python3 python3.14 python3.13 python3.12 python3.11 2>/dev/null); do
   if "$p" -I -c 'import tomllib' 2>/dev/null; then tpy=$p; break; fi
 done
-check "codex: a python3 with tomllib (3.11+) is on PATH for these cases" test -n "$tpy"
 toml_orig=$'model = "gpt-5"\n\n[projects."/nonexistent/trusted"]\ntrust_level = "trusted"\n'
 csandbox() { # a machine where every --codex check passes
   sandbox
@@ -1138,6 +1154,14 @@ table_set() { "$tpy" -I -c 'import sys,tomllib,json; c=tomllib.load(open(sys.arg
 prefix_ok() { "$tpy" -I -c 'import sys; sys.exit(0 if open(sys.argv[1],"rb").read().startswith(open(sys.argv[2],"rb").read()) else 1)' "$1" "$2"; }
 export -f prefix_ok; export tpy
 sha_of() { "$tpy" -I -c 'import sys,hashlib; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$1"; }
+
+csetup_run() { # input file
+  (cd "$dir" && base_env ${DET[@]+"${DET[@]}"} bash -c 'source "$1"; trap cleanup EXIT; target=codex; init; setup_steps' _ "$apply" <"$1") >"$dir/out" 2>&1
+}
+
+if in_part 3; then
+echo "== --codex: the same account, Codex's own key, a policy block in config.toml"
+check "codex: a python3 with tomllib (3.11+) is on PATH for these cases" test -n "$tpy"
 
 # --- the checks
 csandbox
@@ -1839,9 +1863,6 @@ check "setup --codex without a terminal: exit 2" test "$rc" = 2
 check "setup --codex without a terminal: clear message with the command" has "--setup is interactive and needs a terminal, but stdin is not one. Run it yourself: bash $apply --setup --codex"
 check "setup --codex without a terminal: nothing created" cmp -s "$dir/snap.before" "$dir/snap.after"
 
-csetup_run() { # input file
-  (cd "$dir" && base_env ${DET[@]+"${DET[@]}"} bash -c 'source "$1"; trap cleanup EXIT; target=codex; init; setup_steps' _ "$apply" <"$1") >"$dir/out" 2>&1
-}
 sandbox
 put "$toml" "$toml_orig"
 rm "$key.pub" 2>/dev/null; put "$key.pub" "ssh-ed25519 AAAAFAKE bot-agent"
@@ -2051,8 +2072,9 @@ crun; rm "$cg"
 csetup_run "$dir/input"
 check "setup --codex: a missing gitconfig is MISSING in its full check" has "MISSING  $cg is missing although the record exists"
 
+fi
+
 # =================================================================================
-echo "== --require / --unrequire: the guard's agent-identity switch, for both runtimes"
 cg_apply="$repo/scripts/apply-codex-guard.sh"
 real_jq=$(command -v jq)
 untrust_codex() { # drop the state entry /hooks stored, keep the rest of config.toml (the identity block among it)
@@ -2092,6 +2114,8 @@ hook_on() { jq -e '.hooks.PreToolUse[0].hooks[0].command | endswith(" --codex --
 hook_off() { jq -e '.hooks.PreToolUse[0].hooks[0].command | endswith(" --codex")' "$hooks" >/dev/null; }
 settings_orig() { jq -S . "$settings" | cmp -s - <(jq -S . "$dir/settings.orig"); }
 
+if in_part 2; then
+echo "== --require / --unrequire: the guard's agent-identity switch, for both runtimes"
 # --- --require, a success
 rsandbox
 snapshot >"$dir/snap.before"
@@ -2533,6 +2557,9 @@ put "$home/.claude/agent-identity.require.json" '{ not json'
 run --check
 check "unreadable record: counts as on, as the guard does" has "WARN  agent-identity switch: Claude Code on (only"
 
+fi
+
+if in_part 1; then
 # --- the require record when the value was set by hand: owned false, kept on by the guard, left by --unrequire
 rsandbox
 jqset '.env.JARVIS_REQUIRE_AGENT_IDENTITY = "1"'
@@ -2927,6 +2954,9 @@ if [ "$(id -u)" != 0 ]; then
   check "temp files: TERM during --require's own snapshot: leaves nothing in TMPDIR${left:+ (left: $left)}" test -z "$left"
 fi
 
+fi
+
+if in_part 3; then
 # =================================================================================
 echo "== --agy: wrapper, record, conflicts, tamper detection, unapply, setup"
 asandbox() { # a machine where every --agy check passes
@@ -3514,7 +3544,6 @@ check "moved tmpfiles (switch set, cp -p fails): nothing written" bash -c "! gre
 
 echo "== no account is named in the script"
 check "the script names no account of its own" bash -c "! grep -n -i 'shenyo' '$repo/scripts/apply-agent-identity.sh' | grep -q ."
+fi
 
-echo
-if [ "$fails" -gt 0 ]; then echo "$fails failure(s)"; exit 1; fi
-echo "all passed"
+part_done 0 "$fails"
