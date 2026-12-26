@@ -31,9 +31,11 @@ Install it (macOS: brew install gitleaks; otherwise https://github.com/gitleaks/
 
 # added [<path>]: every line the commit adds, binary files included, whatever the person's Git
 # settings for colour and diff tools. gitleaks' own Git mode skips binary files, SVG and PDF, and
-# reads nothing when color.ui is always.
+# reads nothing when color.ui is always. A blank line follows each line, since gitleaks reads in
+# blocks and cuts them only at blank lines. It sees no file name, so its few rules tied to one, such
+# as Kubernetes Secrets in YAML, do not apply.
 added() {
-  git diff --cached --no-color --no-ext-diff --no-textconv --no-renames --text -U0 -- "$@" | sed -n 's/^+//p'
+  git diff --cached --no-color --no-ext-diff --no-textconv --no-renames --text -U0 -- "$@" | sed -n '/^+/{s///;G;p;}'
 }
 # clean [<path>]: no secret and no key header is added; a scan that fails is not clean.
 clean() {

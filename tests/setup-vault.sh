@@ -217,6 +217,13 @@ expect "and only that one" hasnot 'general/old.md'
 expect "the token is not printed" hasnot "$token"
 unstage general/token.md
 
+# A token that is in the history already: the commit that takes it out must pass.
+mv "$v/.git/hooks/pre-commit" "$root/hook.aside"
+stage general/leak.md "token: $token"; commit
+mv "$root/hook.aside" "$v/.git/hooks/pre-commit"
+stage general/leak.md "taken out"; commit
+expect "taking a committed token out is accepted" exits 0
+
 stage machine/ssh.md "a key's file name"; commit
 expect "anything under machine/ is refused" exits 1
 expect "naming it" has 'machine/ssh.md'
