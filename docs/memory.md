@@ -58,11 +58,11 @@ Session notes and handoffs did not change, so their trial goes on.
 ## The trial, until 2027-01-11
 
 The mechanism stays as it is during the trial, except for what the owner asks
-for: on 2026-12-24, the trimming and clearing of session notes; on 2026-12-27, the vault. A session that notices one of
-these signals adds a one-line comment to
-[#147](https://github.com/ShenYo/Jarvis/issues/147), with the date and a link.
-The issue is closed; comments still work. The signals come from Phase 5 of the
-[plan](https://github.com/ShenYo/Jarvis/issues/147#issuecomment-7487580036).
+for: on 2026-12-24, the trimming and clearing of session notes; on 2026-12-27,
+the vault. A session that notices one of these signals adds a one-line comment
+to [#147](https://github.com/ShenYo/Jarvis/issues/147), with the date and a
+link. The issue is closed; comments still work. The signals come from Phase 5 of
+the [plan](https://github.com/ShenYo/Jarvis/issues/147#issuecomment-7487580036).
 
 ### Signals
 
