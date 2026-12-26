@@ -351,6 +351,23 @@ bash ~/.Jarvis/scripts/apply-agent-identity.sh --require
 要回滾，執行 `bash ~/.Jarvis/scripts/apply-agent-identity.sh --unrequire`。它會把兩邊的開關一起關掉，
 而 Codex 同樣需要在 `/hooks` 再信任一次。
 
+## 選用：把你的 vault 帶過來
+
+只有在你有 [vault](./session-notes.md#the-vault) 時才需要做。在你自己的終端機，把你的 private vault
+repository clone 到 personal instructions 寫的路徑，再安裝它的 commit 檢查：
+
+```sh
+git clone <your private vault repository> <vault path>
+bash ~/.Jarvis/scripts/setup-vault.sh <vault path>
+```
+
+還沒有 vault 的話，只執行第二個指令，對象是不存在或空的資料夾，而且不在任何 repository 裡：它會建立一個。之後再把你的 private repository 加為 remote。它絕不覆蓋現有檔案。
+commit 檢查需要 `gitleaks` 8.19 以上（macOS：`brew install gitleaks`）；沒有它，vault 裡的每個 commit 都會被拒絕。
+
+確認：`bash ~/.Jarvis/scripts/setup-vault.sh --check <vault path>` 以 0 離開。
+
+clone 不會還原 vault 本來就不收的東西：被 Git ignore 的 `machine/`、你的 key，以及各項登入。
+
 ## 7. 驗證整台機器
 
 只要執行一個指令：`bash ~/.Jarvis/scripts/doctor.sh`，或 `bash ~/.Jarvis/scripts/bootstrap.sh --check`，兩者印出的內容相同。它會跑下面這些檢查，但不含 `core.hooksPath` 那一列；

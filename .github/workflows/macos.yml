@@ -87,6 +87,8 @@ jobs:
         run: bash tests/uninstall.sh
       - name: The bootstrap runs the scriptable setup steps, stops at each person-only one, and --check writes nothing
         run: bash tests/bootstrap.sh
+      - name: The vault setup never overwrites, and its commit check refuses secrets and machine/
+        run: bash tests/setup-vault.sh
       - name: The two READMEs agree
         run: python3 scripts/check-readme-parity.py README.md README.zh-TW.md scripts/readme-stale-terms.txt
       - name: The two setup guides agree

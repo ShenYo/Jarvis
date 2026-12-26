@@ -413,6 +413,28 @@ To roll back, run `bash ~/.Jarvis/scripts/apply-agent-identity.sh --unrequire`.
 It turns the switch off for both, and Codex needs the same `/hooks` trust
 again.
 
+## Optional: bring your vault
+
+Do this only if you keep a [vault](./session-notes.md#the-vault). Clone your
+private vault repository from your own terminal to the path your personal
+instructions name, then install its commit check:
+
+```sh
+git clone <your private vault repository> <vault path>
+bash ~/.Jarvis/scripts/setup-vault.sh <vault path>
+```
+
+With no vault yet, run the second command alone on a new or empty folder outside
+every repository: it creates the vault. Add your private repository as its remote
+afterwards. It never overwrites an existing file. The commit check needs
+`gitleaks` 8.19 or newer (macOS: `brew install gitleaks`): without it every commit in the
+vault is refused.
+
+Check: `bash ~/.Jarvis/scripts/setup-vault.sh --check <vault path>` exits 0.
+
+A clone does not restore what the vault never holds: `machine/`, which is
+ignored by Git, your keys, and your sign-ins.
+
 ## 7. Verify the whole machine
 
 Run one command: `bash ~/.Jarvis/scripts/doctor.sh`, or `bash ~/.Jarvis/scripts/bootstrap.sh --check`,
