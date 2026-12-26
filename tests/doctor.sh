@@ -62,7 +62,7 @@ summary() {
   if [ "$fails" -gt 0 ]; then echo "$fails of $total failed"; exit 1; fi
   echo "all $total passed"
 }
-run_parts "$0" 4 summary
+run_parts "$0" summary
 
 # ssh and gh: never the real ones. Each call is logged; each fails.
 mkdir -p "$root/bin"

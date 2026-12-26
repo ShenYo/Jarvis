@@ -63,7 +63,7 @@ summary() {
   if [ "$fails" -gt 0 ]; then echo "$fails failure(s)"; exit 1; fi
   echo "all passed"
 }
-run_parts "$0" 3 summary
+run_parts "$0" summary
 
 # Every run of the script under test gets a session of its own: no controlling terminal, so a git
 # that wants to prompt cannot sit waiting on /dev/tty, and a time limit, so a hang is a failure
@@ -800,7 +800,6 @@ check "setup without a terminal: nothing created" cmp -s "$dir/snap.before" "$di
 setup_run() { # input file
   (cd "$dir" && base_env ${DET[@]+"${DET[@]}"} bash -c 'source "$1"; trap cleanup EXIT; init; setup_steps' _ "$apply" <"$1") >"$dir/out" 2>&1
 }
-
 
 sandbox
 rm "$cfg" "$key" "$key.pub"

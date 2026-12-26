@@ -67,7 +67,7 @@ summary() {
   if [ "$fails" -gt 0 ]; then echo "$fails of $total failed (rerun with JARVIS_TEST_KEEP=1 to keep the sandbox)"; exit 1; fi
   echo "all $total passed"
 }
-run_parts "$0" 4 summary
+run_parts "$0" summary
 
 # The corpus below runs with the agent-identity switch off, whatever this
 # machine has set; the switch's own cases set it themselves.

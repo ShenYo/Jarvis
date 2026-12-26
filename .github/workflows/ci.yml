@@ -37,6 +37,7 @@ jobs:
           - agy-guard
           - agy-idle
           - guard-corpus
+          - parts
           - statusline
           - agent-identity
           - githooks
