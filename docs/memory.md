@@ -17,7 +17,7 @@ true ([Where a note goes](./session-notes.md#where-a-note-goes)).
 | Layer | Holds for | Covers | Read by |
 | --- | --- | --- | --- |
 | Rules: the personal instructions (edit their [sources](../.agents), then run `scripts/build-instructions.sh`), a repository's `AGENTS.md` and docs | Always | What must be followed, and lessons any contributor needs | Every agent |
-| [The vault](./session-notes.md#the-vault) | Long-term | The owner's experience pack: project history, the story behind decisions, lessons, preferences | Every agent: the preferences at the start of a session, a project's folder before large work or when stuck. The owner |
+| [The vault](./session-notes.md#the-vault) | Long-term | The owner's experience pack: project history, the story behind decisions, lessons, preferences | Every main session: the preferences, once, at its start, a project's folder before large work or when stuck. The owner |
 | Auto memory | Long-term | Preferences Claude Code picks up; the vault holds a copy for the others | Claude Code only |
 | [Handoff](./session-notes.md#handoff-format), one file per task | Until the task ends | A task's current state and next step; its decisions go to the issue or pull request | The next session, in any tool |
 | [Session notes](./session-notes.md#the-notes-file), one file per session, trimmed at each save, cleared by `session-notes-wrap-up` or listed 30 days after the last save | This session only | Working state | The same session, after a compaction |
