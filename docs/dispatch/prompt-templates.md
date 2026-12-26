@@ -121,6 +121,8 @@ Criteria:
   speculative.
 - Scope: unrelated changes are absent.
 - <the repository's own review checks>
+- <for a guard, a Git hook or a permission rule: the repository's
+  docs/threat-model.md on the base branch, which decides a gap's severity>
 - Suppressions: grep the diff for lint and type-check suppressions; each one
   the task did not ask for is a finding, and a blocker only when it hides
   a concrete failure.
