@@ -36,8 +36,11 @@ from the repository root, so in the file passed to `git tag -F` write them as `.
 not `../../docs/...`, and start the file with a title line as earlier tags do
 (`Jarvis vX.Y.Z: <what it brings>`).
 
+Without `--cleanup=verbatim` Git drops every line that starts with `#`, the
+entry's headings among them.
+
 ```sh
-git tag -a vX.Y.Z <commit> -F <file holding the entry>
+git tag -a vX.Y.Z <commit> --cleanup=verbatim -F <file holding the entry>
 git push origin vX.Y.Z
 gh release create vX.Y.Z --notes-from-tag
 ```

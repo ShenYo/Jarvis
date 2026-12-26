@@ -34,7 +34,7 @@ or a fresh verifier gets the tier of the task it is given, in section 3.
 ## 2. Tier → model
 
 <!-- PERSONAL: the owner's preference; a fork replaces this. -->
-Checked 2026-12-22: Claude Code 2.1.354, codex-cli 0.179.0, agy 1.6.1. Each
+Checked 2026-12-27: Claude Code 2.1.358, codex-cli 0.180.0, agy 1.6.4. Each
 ID is what that CLI's model flag accepts.
 
 <!-- routing-table:begin -->
