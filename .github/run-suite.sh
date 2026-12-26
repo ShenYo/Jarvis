@@ -5,8 +5,10 @@
 # them. A document is a file that is_document names; anything else, a renamed or
 # deleted file included, runs every suite. So does any doubt about what changed.
 #
-# `readers` cannot go stale unseen: a suite that is not in it runs without the
-# documents, so one that starts to read them fails on the first change to code.
+# A suite that is not in `readers` runs without the documents, so one that starts
+# to need them fails on the next change to code. That misses two kinds of read,
+# so list such a suite by hand: one that accepts a missing file, and one that
+# takes the document from Git, such as a clone of this checkout.
 #
 # It deletes files from the checkout, so it runs only in GitHub Actions.
 set -euo pipefail

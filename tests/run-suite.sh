@@ -108,6 +108,12 @@ check "a file that is not a document stays" says '^sees AGENTS'
 start failing; echo two > "$src/code.sh"; finish failing
 check "a failing suite fails the job" fails_ failing pull_request plain
 
+start stuck; echo two > "$src/code.sh"; finish stuck
+chmod a-w "$root/stuck/docs/sub"
+stuck() { ! (run stuck pull_request plain) && silent '^ran'; }
+check "when a document cannot be removed, the job fails and the suite does not run" stuck
+chmod u+w "$root/stuck/docs/sub"
+
 start moved; git -C "$src" mv code.sh docs/code.md; finish moved
 check "code renamed to a document runs the suite" ran moved pull_request plain
 start deleted; rm "$src/code.sh"; finish deleted
