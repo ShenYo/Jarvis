@@ -24,6 +24,8 @@ if [ "$#" != 1 ] || [ -z "$1" ]; then usage >&2; exit 2; fi
 case $1 in -*) usage >&2; exit 2 ;; esac
 path=$1
 
+# With CDPATH set, `cd` can go to another folder of the same name.
+unset CDPATH
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P) || exit 2
 source_hook="$here/vault-pre-commit.sh"
 [ -f "$source_hook" ] || { echo "setup-vault: $source_hook is missing" >&2; exit 2; }
@@ -35,9 +37,11 @@ command -v git >/dev/null 2>&1 || fail "git is not installed"
 # A caller's repository variables must not steer the Git commands below to another repository.
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY
 
-# A vault exists: its folder is the top of a Git work tree and it has Home.md or projects/.
+# A vault exists: its folder is the top of a Git work tree, and it has Home.md, or projects/ beside
+# general/ or personal/.
 is_vault() {
-  [ -e "$vault/.git" ] && { [ -f "$vault/Home.md" ] || [ -d "$vault/projects" ]; } &&
+  [ -e "$vault/.git" ] && { [ -f "$vault/Home.md" ] ||
+    { [ -d "$vault/projects" ] && { [ -d "$vault/general" ] || [ -d "$vault/personal" ]; }; }; } &&
     top=$(git -C "$vault" rev-parse --show-toplevel 2>/dev/null) && [ "$top" -ef "$vault" ]
 }
 
@@ -65,8 +69,14 @@ hook_state() {
   fi
 }
 
-# ignored <path>: the vault's own rules ignore it; the person's global ignore file does not travel.
-ignored() { git -C "$vault" -c core.excludesFile=/dev/null check-ignore -q --no-index -- "$1"; }
+# ignored <path>: a .gitignore of the vault ignores it. The person's global ignore file and
+# .git/info/exclude do not travel with a clone.
+ignored() {
+  git -C "$vault" -c core.excludesFile=/dev/null check-ignore -q --no-index -- "$1" &&
+    case $(git -C "$vault" -c core.excludesFile=/dev/null check-ignore -v --no-index -- "$1") in
+      .gitignore:*|*/.gitignore:*) true ;; *) false ;;
+    esac
+}
 
 warn_gitleaks() {
   command -v gitleaks >/dev/null 2>&1 || [ -x /opt/homebrew/bin/gitleaks ] || [ -x /usr/local/bin/gitleaks ] ||
@@ -105,7 +115,7 @@ elif [ ! -e "$path" ] && [ ! -L "$path" ]; then
 fi
 
 if [ "$check" = 1 ]; then
-  [ "$kind" = vault ] || { say "PROBLEM  $path is not a vault (a Git repository with Home.md or projects/)"; exit 1; }
+  [ "$kind" = vault ] || { say "PROBLEM  $path is not a vault (a Git repository with Home.md, or projects/ and general/)"; exit 1; }
   rc=0
   find_hook
   case $(hook_state) in
@@ -134,10 +144,16 @@ case $kind in
     ignored .DS_Store || say "missing  ignore rule .DS_Store in .gitignore"
     warn_gitleaks
     exit "$rc" ;;
-  other) fail "$path is neither empty nor a vault (a Git repository with Home.md or projects/); nothing was changed" ;;
+  other) fail "$path is neither empty nor a vault (a Git repository with Home.md, or projects/ and general/); nothing was changed" ;;
 esac
 
 # ---- a new vault -------------------------------------------------------------------------------
+# A vault lies outside every repository: look at the nearest folder that exists.
+near=$path
+while [ ! -d "$near" ]; do near=$(dirname -- "$near"); done
+if top=$(git -C "$near" rev-parse --show-toplevel 2>/dev/null); then
+  fail "$path is inside the Git repository $top; choose a place outside it. Nothing was changed"
+fi
 mkdir -p -- "$path" || fail "could not create $path"
 vault=$(cd -- "$path" && pwd -P) || fail "cannot enter $path"
 git init -q -b main "$vault" || fail "git init failed (Git 2.28 or newer is needed)"

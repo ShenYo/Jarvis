@@ -361,8 +361,8 @@ git clone <your private vault repository> <vault path>
 bash ~/.Jarvis/scripts/setup-vault.sh <vault path>
 ```
 
-還沒有 vault 的話，只執行第二個指令，對象是不存在或空的資料夾：它會建立一個。它絕不覆蓋現有檔案。
-commit 檢查需要 `gitleaks`（macOS：`brew install gitleaks`）；沒有它，vault 裡的每個 commit 都會被拒絕。
+還沒有 vault 的話，只執行第二個指令，對象是不存在或空的資料夾，而且不在任何 repository 裡：它會建立一個。之後再把你的 private repository 加為 remote。它絕不覆蓋現有檔案。
+commit 檢查需要 `gitleaks` 8.19 以上（macOS：`brew install gitleaks`）；沒有它，vault 裡的每個 commit 都會被拒絕。
 
 確認：`bash ~/.Jarvis/scripts/setup-vault.sh --check <vault path>` 以 0 離開。
 

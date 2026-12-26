@@ -424,9 +424,10 @@ git clone <your private vault repository> <vault path>
 bash ~/.Jarvis/scripts/setup-vault.sh <vault path>
 ```
 
-With no vault yet, run the second command alone on a new or empty folder: it
-creates the vault. It never overwrites an existing file. The commit check needs
-`gitleaks` (macOS: `brew install gitleaks`): without it every commit in the
+With no vault yet, run the second command alone on a new or empty folder outside
+every repository: it creates the vault. Add your private repository as its remote
+afterwards. It never overwrites an existing file. The commit check needs
+`gitleaks` 8.19 or newer (macOS: `brew install gitleaks`): without it every commit in the
 vault is refused.
 
 Check: `bash ~/.Jarvis/scripts/setup-vault.sh --check <vault path>` exits 0.

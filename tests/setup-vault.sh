@@ -52,17 +52,13 @@ cp "${HOOK:-$repo/scripts/vault-pre-commit.sh}" "$root/scripts/vault-pre-commit.
 setup="$root/scripts/setup-vault.sh"
 src="$root/scripts/vault-pre-commit.sh"
 
-# The stand-in: it knows one kind of token, and prints what it found the way gitleaks does, value and
-# all, to show that the commit check passes none of it on. STUB_OLD=1 is a gitleaks without `git`.
+# The stand-in: it knows one kind of token, and prints what it found, value and all, to show that the
+# commit check passes none of it on. STUB_OLD=1 is a gitleaks without `stdin`.
 cat >"$root/bin/gitleaks" <<'STUB'
 #!/usr/bin/env bash
-if [ "${1-}" = --help ]; then
-  if [ "${STUB_OLD:-0}" = 1 ]; then printf 'Available Commands:\n  protect     protect\n'
-  else printf 'Available Commands:\n  git         scan git repositories\n'; fi
-  exit 0
-fi
+[ "${STUB_OLD:-0}" = 0 ] && [ "${1-}" = stdin ] || { echo 'unknown command'; exit 1; }
 printf '%s\n' "$*" >"$HOME/stub-args"
-found=$(git diff --cached -U0 | grep -E '^\+.*gh[p]_[A-Za-z0-9]{36}') || exit 0
+found=$(grep -a -E 'gh[p]_[A-Za-z0-9]{36}') || exit 0
 printf 'Finding:     %s\nRuleID:      stub-token\nFile:        note.md\n' "$found"
 exit 1
 STUB
@@ -166,6 +162,9 @@ git config --global core.excludesFile "$root/global-ignore"
 run --check "$v"
 expect "a rule in the person's global ignore file does not count" exits 1
 git config --global --unset core.excludesFile
+printf '/machine/\n' >>"$v/.git/info/exclude"
+run --check "$v"
+expect "nor does one in .git/info/exclude" exits 1
 cp "$root/ignore.kept" "$v/.gitignore"
 git -C "$v" config core.hooksPath "$root/elsewhere"
 run --check "$v"
@@ -185,21 +184,36 @@ git -C "$v" add -A; commit
 expect "the new vault's first commit is accepted" exits 0
 stage general/note.md "a clean note"; commit
 expect "a clean note is accepted" exits 0
-expect "gitleaks was asked for the staged content, redacted" grep -qF 'git --pre-commit --staged --redact' "$HOME/stub-args"
+expect "gitleaks was given the text on stdin, redacted" grep -qF 'stdin --redact' "$HOME/stub-args"
 stage general/old.md "clean"; STUB_OLD=1 commit
-expect "an older gitleaks is asked with protect --staged" grep -qF 'protect --staged --redact' "$HOME/stub-args"
+expect "a gitleaks that cannot scan stdin is refused, not trusted" exits 1
+expect "and it says which one is needed" has '8.19'
+# Git itself failing while the check reads the staged text: it must not count as clean.
+mkdir -p "$root/badgit"
+printf '#!/usr/bin/env bash\ncase " $* " in *" --text "*) exit 128 ;; esac\nexec "%s" "$@"\n' "$(command -v git)" >"$root/badgit/git"
+chmod +x "$root/badgit/git"
+(cd "$v" && PATH="$root/badgit:$PATH" bash "$src") >"$log" 2>&1 </dev/null; code=$?
+expect "a failing git diff is refused" exits 1
+printf '#!/usr/bin/env bash\ncase " $* " in *" --name-only "*) exit 128 ;; esac\nexec "%s" "$@"\n' "$(command -v git)" >"$root/badgit/git"
+(cd "$v" && PATH="$root/badgit:$PATH" bash "$src") >"$log" 2>&1 </dev/null; code=$?
+expect "a failing file listing is refused" exits 1
 
 stage "general/a key.md" "$key_header"; commit
 expect "a private key header is refused" exits 1
 expect "naming the file" has 'general/a key.md'
 unstage "general/a key.md"
-printf 'x\0%s\n' "$key_header" >"$v/general/blob"; git -C "$v" add general/blob; commit
-expect "and in a binary file" exits 1
-unstage general/blob
+for lc in C en_US.UTF-8 C.UTF-8; do
+  printf 'x\377\376\0 an image\n%s\n' "$lc" >"$v/general/image"; git -C "$v" add general/image; LC_ALL=$lc commit
+  expect "a clean binary file is accepted, locale $lc" exits 0
+  printf 'x\377\376\0%s\n' "$key_header" >"$v/general/blob"; git -C "$v" add general/blob; LC_ALL=$lc commit
+  expect "and in a binary file, locale $lc" exits 1
+  unstage general/blob
+done
 
 stage general/token.md "token: $token"; commit
 expect "a token is refused" exits 1
-expect "the finding is shown" has 'stub-token'
+expect "naming the file" has 'general/token.md'
+expect "and only that one" hasnot 'general/old.md'
 expect "the token is not printed" hasnot "$token"
 unstage general/token.md
 
@@ -219,7 +233,7 @@ expect "taking a file under machine/ out of Git is accepted" exits 0
 
 # The installed check, with its two folders pointed into the sandbox, and a PATH without gitleaks.
 mkdir -p "$root/short" "$root/usual"
-ln -s "$(command -v git)" "$root/short/git"; ln -s "$(command -v bash)" "$root/short/bash"
+for t in git bash sed grep; do ln -s "$(command -v "$t")" "$root/short/$t"; done
 sed -e "s|/opt/homebrew/bin|$root/usual|g" -e "s|/usr/local/bin|$root/usual-2|g" "$src" >"$v/.git/hooks/pre-commit"
 short_commit() { PATH="$root/short" "$root/short/git" -C "$v" commit -qm test >"$log" 2>&1 </dev/null; code=$?; }
 stage general/short.md "clean"; short_commit
@@ -264,12 +278,21 @@ refused() { # <name> <path>
 }
 mkdir "$root/other" && echo mine >"$root/other/file"
 refused "a folder with other files" "$root/other"
-mkdir -p "$root/plain/projects"
+mkdir -p "$root/plain/projects" "$root/plain/general"
 refused "projects/ without Git" "$root/plain"
 git init -q "$root/code" && echo x >"$root/code/x"
 refused "a Git repository without Home.md or projects/" "$root/code"
 mkdir -p "$root/code/sub/projects"
 refused "a folder inside a repository" "$root/code/sub"
+mkdir "$root/code/empty"
+refused "an empty folder inside a repository" "$root/code/empty"
+refused "a missing folder inside a repository" "$root/code/new/vault"
+git init -q "$root/mono" && mkdir "$root/mono/projects"
+refused "a repository that only has projects/" "$root/mono"
+mkdir -p "$root/cd/rel" "$root/here/rel"
+(cd "$root/here" && CDPATH="$root/cd" bash "$setup" rel) >"$log" 2>&1 </dev/null; code=$?
+expect "CDPATH does not redirect a relative path" test -f "$root/here/rel/Home.md"
+expect "and the other folder stays empty" same "$(ls -A "$root/cd/rel")" ""
 refused "a file" "$root/other/file"
 ln -s "$root/gone" "$root/dangling"
 refused "a dangling link" "$root/dangling"
@@ -279,7 +302,8 @@ run --force "$v"; expect "an unknown option: exit 2" exits 2
 
 echo "== the real gitleaks"
 if [ -z "$real_gitleaks" ]; then
-  echo "skip the real gitleaks is not installed here"
+  if [ -n "${REQUIRE_GITLEAKS:-}" ]; then bad "gitleaks is installed, as REQUIRE_GITLEAKS says it must be"
+  else echo "skip the real gitleaks is not installed here"; fi
 else
   PATH="$(dirname "$real_gitleaks"):$base_path"
   v="$root/real"
@@ -290,9 +314,20 @@ else
   expect "a clean note is accepted" exits 0
   stage general/token.md "token: $token"; commit
   expect "a made-up token is refused" exits 1
-  expect "by the scan" has 'gitleaks found a secret'
   expect "naming the file" has 'general/token.md'
   expect "the token is not printed" hasnot "$token"
+  unstage general/token.md
+  for f in general/a.svg general/a.pdf general/package-lock.json; do
+    stage "$f" "token: $token"; commit
+    expect "and in $f" exits 1
+    unstage "$f"
+  done
+  printf 'x\377\0 %s\n' "$token" >"$v/general/blob"; git -C "$v" add general/blob; commit
+  expect "and in a binary file" exits 1
+  unstage general/blob
+  git -C "$v" config color.ui always; git -C "$v" config color.diff always
+  stage general/token.md "token: $token"; commit
+  expect "and with Git's colour always on" exits 1
   unstage general/token.md
   stage general/key.md "$key_header"; commit
   expect "a made-up private key is refused" exits 1

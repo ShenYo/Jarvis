@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # The commit check of a Jarvis vault: scripts/setup-vault.sh copies this file to the vault's
 # .git/hooks/pre-commit. It refuses a commit that stages anything under machine/ (removing it is
-# allowed), a staged file that holds a private key header, or staged content in which gitleaks finds
-# a secret. It never prints a matched value.
+# allowed), a private key header, or text in which gitleaks finds a secret. It never prints a
+# matched value.
 set -uo pipefail
+# Bytes, not characters: under a UTF-8 locale grep and sed give up on a binary file.
+export LC_ALL=C
 
 refuse() {
   printf 'COMMIT REFUSED: %s\n' "$1" >&2
@@ -18,39 +20,34 @@ machine=$(git diff --cached --name-only --no-renames --diff-filter=d -- ':(top,i
 [ -z "$machine" ] || refuse "machine/ stays on this computer, but these are staged:
 $machine"
 
-header='-----BEGIN [A-Z0-9 ]*PRIVATE KEY'
-git diff --cached --name-only --no-renames --diff-filter=d >/dev/null || refuse "could not list the staged files"
-while IFS= read -r -d '' file; do
-  git grep --cached -qaE -e "$header" -- ":(top,literal)$file"
-  case $? in
-    0) refuse "a private key header is in: $file" ;;
-    1) ;;
-    *) refuse "could not read the staged file: $file" ;;
-  esac
-done < <(git diff --cached --name-only --no-renames --diff-filter=d -z)
-
 # An app such as Obsidian starts Git with a short PATH, so look where gitleaks is usually installed.
 gitleaks=$(command -v gitleaks) || gitleaks=""
 for dir in /opt/homebrew/bin /usr/local/bin; do
   [ -n "$gitleaks" ] || [ ! -x "$dir/gitleaks" ] || gitleaks=$dir/gitleaks
 done
 [ -n "$gitleaks" ] ||
-  refuse "gitleaks is not installed, so the staged content cannot be scanned.
+  refuse "gitleaks is not on PATH, in /opt/homebrew/bin or in /usr/local/bin, so the staged text cannot be scanned.
 Install it (macOS: brew install gitleaks; otherwise https://github.com/gitleaks/gitleaks#installing), then commit again."
 
-# gitleaks 8.19 replaced `protect --staged` with `git --pre-commit --staged`.
-help=$("$gitleaks" --help 2>&1) || refuse "$gitleaks does not run"
-case $help in
-  *$'\n  git '*) scan=(git --pre-commit --staged) ;;
-  *) scan=(protect --staged) ;;
-esac
-if ! out=$("$gitleaks" "${scan[@]}" --redact --verbose --no-banner --no-color 2>&1); then
-  # Only where each finding is. Its context lines could show a second value on the same line.
-  while IFS= read -r line; do
-    case $line in
-      RuleID:* | File:* | Line:* | *" ERR "* | *" FTL "* | *" WRN "*) printf '%s\n' "$line" >&2 ;;
-    esac
-  done <<<"$out"
-  refuse "gitleaks found a secret in the staged content, or failed (see above)"
-fi
-exit 0
+# added [<path>]: every line the commit adds, binary files included, whatever the person's Git
+# settings for colour and diff tools. gitleaks' own Git mode skips binary files, SVG and PDF, and
+# reads nothing when color.ui is always.
+added() {
+  git diff --cached --no-color --no-ext-diff --no-textconv --no-renames --text -U0 -- "$@" | sed -n 's/^+//p'
+}
+# clean [<path>]: no secret and no key header is added; a scan that fails is not clean.
+clean() {
+  local st
+  added "$@" | "$gitleaks" stdin --redact --no-banner >/dev/null 2>&1 || return 1
+  added "$@" | grep -a -E -e '-----BEGIN [A-Z0-9 ]*PRIVATE KEY' >/dev/null
+  st=("${PIPESTATUS[@]}")
+  [ "${st[0]}" = 0 ] && [ "${st[1]}" = 1 ]
+}
+
+clean && exit 0
+found=""
+while IFS= read -r -d '' file; do
+  clean ":(top,literal)$file" || found="$found
+  $file"
+done < <(git diff --cached --name-only --no-renames --diff-filter=d -z)
+refuse "a secret or a private key is in the staged text, or the scan failed (it needs a gitleaks that has 'stdin', 8.19 or newer):$found"
