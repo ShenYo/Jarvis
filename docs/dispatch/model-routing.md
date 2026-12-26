@@ -35,7 +35,8 @@ or a fresh verifier gets the tier of the task it is given, in section 3.
 
 <!-- PERSONAL: the owner's preference; a fork replaces this. -->
 Checked 2026-12-27: Claude Code 2.1.358, codex-cli 0.180.0, agy 1.6.4. Each
-ID is what that CLI's model flag accepts.
+ID is what that CLI's model flag accepts. That check ran without `--live`, so it
+did not probe Claude Code's aliases.
 
 <!-- routing-table:begin -->
 | Tier | Claude Code | Codex CLI | agy |
