@@ -41,9 +41,10 @@ secrets. Then, for each file:
 3. **Commit** only your files: `git -C <vault> add <files>`, read
    `git -C <vault> diff --cached -- <files>` for secrets and for changes that are
    not yours, then `git -C <vault> commit -m <message> -- <files>`. Never push.
-4. **If the commit is refused**, unstage with
-   `git -C <vault> restore --staged -- <files>`, take your text back out with an
-   edit, and hand the owner the entry, without the refused value.
+4. **If you find either, or the commit is refused**, unstage with
+   `git -C <vault> restore --staged -- <files>`, take only your own text back out
+   with an edit, and hand the owner the entry, without the secret. Name a new
+   file this leaves empty.
 
 A committed draft counts as written in its home.
 

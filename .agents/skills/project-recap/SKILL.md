@@ -77,8 +77,9 @@ project, ask who it is for, and wait.
 The text uses only entries whose status is `confirmed`, and holds none of these:
 
 - anything from `personal/` or `machine/`;
-- anything about another repository or product (its name, its link, what it is,
-  what happened there), unless `gh repo view` shows it is `PUBLIC`;
+- anything about another repository, or a product of the owner's or of someone
+  they work with (its name, its link, what it is, what happened there), unless
+  `gh repo view` shows it is `PUBLIC`; well-known public tools may be named;
 - account names, local paths and vault paths;
 - security incidents, open weaknesses, a suspended account, and lessons drawn
   from any of these;
