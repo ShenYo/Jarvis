@@ -57,11 +57,11 @@ Take the first row that fits:
 
 | The gap | Severity |
 | --- | --- |
-| A command gets a weaker answer than on the base branch (refused to asked, or either to allowed), in any spelling, and the owner has not accepted that | blocker |
+| A command that the safety boundary or Guard refuses or asks about gets a weaker answer than on the base branch (refused to asked, or either to allowed), in any spelling, and the owner has not accepted that | blocker |
 | An ordinary spelling gets a weaker answer than the [safety boundary](./git-guideline/safety-boundary.md) or [Guard](./guard.md) gives the command, and the base branch does not list it as passing | blocker |
 | A hook lets through refs or content that it is documented to refuse, under ordinary Git configuration | blocker |
 | The guard lets commands through when it fails itself, where the CLI would have let it refuse | blocker |
-| A document or message promises protection that is not there | blocker |
+| A document or message says that a form is refused, and it passes. A form merely missing from the list of what still passes is no such promise | blocker |
 | Everyday work is refused, and the message does not say how to write it instead | blocker |
 | Everyday work is refused, and the message does say | concern |
 | A contrived spelling passes, as it did on the base branch | concern: refuse the whole form where that costs no everyday command, else add it to the list of what still passes |
