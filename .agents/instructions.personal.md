@@ -38,7 +38,7 @@ costs context.
 
 ### The vault
 
-`~/Github_Folks/Agent-Memory` is the owner's experience pack, outside every
+`~/Github_Folks/elephant` is the owner's experience pack, outside every
 project. A project's history, the story behind a decision, and the owner's
 lessons and preferences go there as drafts, even where the repository records
 the outcome. Where it exists:

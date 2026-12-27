@@ -118,7 +118,7 @@ new fork
 printf '## The owner\n\nReply in French.\n' >"$w/$per"
 check "the fork builds" build
 check "the generic file is untouched" cmp -s "$w/$gen" "$repo/$gen"
-for old in "Reply in the user's language" "Traditional Chinese" "中文摘要" "Agent-Memory" "vault" "Orca"; do
+for old in "Reply in the user's language" "Traditional Chinese" "中文摘要" "elephant" "vault" "Orca"; do
   check "the fork's output has no: $old" not grep -qiF -- "$old" "$w/$out"
 done
 check "the generic file points at no rule of the personal file" \
