@@ -42,7 +42,7 @@ Read every file the view names. The vault is in the language the personal
 instructions give for it, so tell a note's kind by its `type` property and its
 state by `status`, not by its headings.
 
-- A note on one topic (overview, story, decision): its `status` property counts.
+- A note on one topic (overview, timeline, story, decision): its `status` property counts.
 - A file of several entries (`lessons.md`, `preferences.md`): only the entry's own
   **Status** line counts, whatever the property at the top says.
 - With no status there, it is a draft.

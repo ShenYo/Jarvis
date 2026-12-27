@@ -95,11 +95,11 @@ echo "== a new vault"
 v="$root/new vault"
 run "$v"
 expect "a missing folder with a space in its name: exit 0" exits 0
-for f in projects/.gitkeep general/.gitkeep personal/.gitkeep machine templates/overview.md templates/story.md \
+for f in projects/.gitkeep general/.gitkeep personal/.gitkeep machine templates/overview.md templates/timeline.md templates/story.md \
   templates/decision.md templates/lesson.md Home.md .gitignore; do
   expect "creates $f" test -e "$v/$f"
 done
-for t in overview story decision lesson; do
+for t in overview timeline story decision lesson; do
   keys=$(sed -n '2,/^---$/s/^\([a-z]*\):.*/\1/p' "$v/templates/$t.md" | tr '\n' ' ')
   expect "templates/$t.md has the fixed keys" same "$keys" "type project status updated sources tags "
 done
