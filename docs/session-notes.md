@@ -515,6 +515,8 @@ Limits:
   waiter then leaves, the prompt stays open and the session is not compacted.
 - The cache of agy's models is best effort, so the save may be read from a cold
   cache.
+- While the server is signed out, which `agy server status` shows, nothing is
+  saved or compacted. Close the old agy sessions, then run `agy server restart`.
 
 **Turning it off:** `touch ~/.gemini/config/jarvis-agy-idle.off`. Remove the
 file to turn it on again.
