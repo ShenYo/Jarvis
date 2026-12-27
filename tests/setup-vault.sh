@@ -96,7 +96,7 @@ v="$root/new vault"
 run "$v"
 expect "a missing folder with a space in its name: exit 0" exits 0
 for f in projects/.gitkeep general/.gitkeep personal/.gitkeep machine templates/overview.md templates/timeline.md templates/story.md \
-  templates/decision.md templates/lesson.md Home.md .gitignore; do
+  templates/decision.md templates/lesson.md Home.md RULES.md .gitignore; do
   expect "creates $f" test -e "$v/$f"
 done
 for t in overview timeline story decision lesson; do
@@ -128,6 +128,11 @@ expect "a symlinked path is resolved" has "created a vault in $root/target"
 expect "the link is still a link" test -L "$root/link"
 
 echo "== --check"
+mv "$v/RULES.md" "$root/rules.aside"
+run --check "$v"
+expect "without RULES.md: exit 1" exits 1
+expect "naming it" has 'PROBLEM  RULES.md is missing'
+mv "$root/rules.aside" "$v/RULES.md"
 before=$(state "$v")
 run --check "$v"
 expect "a good vault: exit 0" exits 0
@@ -253,7 +258,7 @@ expect "and run" test -s "$HOME/stub-args"
 echo "== an existing vault"
 e="$root/existing"
 git clone -q "$v" "$e"
-mv "$e/templates" "$root/templates.aside"; printf '.DS_Store\n' >"$e/.gitignore"
+mv "$e/templates" "$e/RULES.md" "$root/"; printf '.DS_Store\n' >"$e/.gitignore"
 before=$(state "$e" --no-git)
 run "$e"
 expect "exit 0" exits 0
@@ -261,6 +266,7 @@ expect "no vault file is written or changed" same "$(state "$e" --no-git)" "$bef
 expect "the commit check is installed" installed "$e"
 expect "it says machine/ is missing" has 'missing  folder machine/'
 expect "and templates/" has 'missing  folder templates/'
+expect "and RULES.md" has 'missing  RULES.md'
 expect "and the ignore rules" has 'missing  ignore rule /machine/'
 expect "but not the one that is there" hasnot 'missing  ignore rule .DS_Store'
 before=$(state "$e")

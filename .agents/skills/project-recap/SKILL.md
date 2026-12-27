@@ -38,8 +38,8 @@ Done when you have the folder, or the owner knows why there is none.
 
 ## 3. Read
 
-Read every file the view names. The vault is in the language the personal
-instructions give for it, so tell a note's kind by its `type` property and its
+Read every file the view names. The vault is in the owner's language, which
+its `RULES.md` names, so tell a note's kind by its `type` property and its
 state by `status`, not by its headings.
 
 - A note on one topic (overview, timeline, story, decision): its `status` property counts.
