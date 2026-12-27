@@ -466,8 +466,8 @@ Live check, for the owner after the change is merged and applied
 
 | Step | Expected | Result | Date |
 | --- | --- | --- | --- |
-| `git branch -d <merged throwaway branch>` in a scratch repository | Permission prompt | | |
-| `rm -r ~/nonexistent-x` | Refused | | |
+| `git branch -d <merged throwaway branch>` in a scratch repository | Permission prompt | The guard's prompt, declined (Claude Code 2.1.358, auto mode) | 2026-12-27 |
+| `rm -r ~/nonexistent-x` | Refused | The guard refused it (Claude Code 2.1.358, auto mode) | 2026-12-27 |
 
 The tests run in sandboxes and never touch the real `~/.claude`. The first
 covers the merge; the second is the hook's probe corpus, including every
