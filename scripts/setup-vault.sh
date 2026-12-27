@@ -263,7 +263,7 @@ tags: []
 
 ## Tried without success
 
-Optional: what was tried, and why it failed.
+Optional: what was tried, and why it failed. Leave the section out if there is nothing.
 
 ## Outcome
 VAULT
@@ -308,8 +308,8 @@ tags: []
 - **What happens:**
 - **Why:**
 - **What to do instead:**
-- **Evidence:** a link, a commit or a command to run again; never session notes, which are cleared
-- **Drop when:** optional: the outside change that ends it, and how to check
+- **Evidence:** a link, a commit or a command to run again; never session notes, which are cleared; if nothing was kept, say so
+- **Drop when:** optional: the outside change that ends it, and how to check; leave the line out if there is none
 - **Date:**
 VAULT
 
