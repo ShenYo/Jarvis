@@ -112,6 +112,8 @@ for _arg in sys.argv[1:]:
         IDLE_SECONDS, IDLE_LATE_SECONDS, IDLE_POLL_SECONDS = map(float, _arg.split("=")[1].split(","))
 # Claude Code's own threshold for an idle compaction, and the least it accepts.
 IDLE_TOKENS, IDLE_TOKENS_FLOOR = 200_000, 100_000
+# How the request to save begins, and how its turn is known again in the transcript.
+IDLE_REQUEST = "This session has been idle for"
 # A record this long after the waiter started belongs to a newer request, not to the
 # one that had just ended.
 SETTLE_SECONDS = 5
@@ -687,6 +689,28 @@ def moved_on(transcript, since):
     return False
 
 
+def began_turn(entry):
+    """Whether a user record began a turn: not a tool's result, nor the feedback of a Stop
+    hook, such as a goal's, that kept the turn going."""
+    if entry.get("type") != "user" or (entry.get("hookFeedback") or {}).get("event") == "Stop":
+        return False
+    content = (entry.get("message") or {}).get("content")
+    return not (isinstance(content, list) and any(
+        isinstance(c, dict) and c.get("type") == "tool_result" for c in content))
+
+
+def save_turn(transcript):
+    """Whether the last turn is one idle() began with its request. Yes, too, where the
+    transcript does not show how it began: better no save than one that repeats."""
+    answered = False
+    for entry in main_entries(transcript):
+        if usage_tokens(entry):
+            answered = True
+        if began_turn(entry) and answered:
+            return IDLE_REQUEST in json.dumps(entry["message"])
+    return True
+
+
 def size_at_save(transcript, saved):
     """The context size once the notes were saved at time saved, if that was during the
     last turn; else None, and None too where the transcript does not show it.
@@ -703,14 +727,10 @@ def size_at_save(transcript, saved):
             answered = True
             if size is None and stamp(entry) <= saved:
                 size = tokens + (entry["message"]["usage"].get("output_tokens") or 0)
-        if entry.get("type") == "user":
-            content = (entry.get("message") or {}).get("content")
-            result = isinstance(content, list) and any(
-                isinstance(c, dict) and c.get("type") == "tool_result" for c in content)
-            # The last turn began here. A record no request followed, such as a local
-            # command's, began none.
-            if not result and answered:
-                return size
+        # The last turn began here. A record no request followed, such as a local
+        # command's, began none.
+        if began_turn(entry) and answered:
+            return size
     return None
 
 
@@ -785,10 +805,10 @@ def idle(event):
     if event.get("hook_event_name") != "Stop":
         return 0
     supersede(event)
-    # A turn a Stop hook caused, the save among them, starts no wait of its own.
-    if event.get("stop_hook_active") or event.get("agent_id"):
-        return 0
     transcript = event.get("transcript_path") or ""
+    # The save's own turn starts no wait. A goal is a Stop hook too: its turns do.
+    if event.get("agent_id") or event.get("stop_hook_active") and save_turn(transcript):
+        return 0
 
     def due():
         """The context size, when this session is one an idle compaction would take."""
@@ -820,7 +840,7 @@ def idle(event):
     # before_compaction() accepts these notes by the same rule, so nothing is recorded.
     if saved_in_last_turn(transcript, notes, tokens):
         return 0
-    print(f"This session has been idle for {span(now - start)}, and will be compacted later. "
+    print(f"{IDLE_REQUEST} {span(now - start)}, and will be compacted later. "
           f"Save its notes now, at {notes}, with the session-notes-sync Skill, even if little "
           "changed since they were saved. If you are in the middle of work, save the notes and "
           "carry on; otherwise do nothing else, start no other work, and end the turn with one "

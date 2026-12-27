@@ -1331,8 +1331,28 @@ big; began=$(date +%s); idle "$(idle_json i4)" 3,60,0.2
 check "idle: it waits the whole time first" test $(($(date +%s) - began)) -ge 2
 
 # Leaving at once.
-big; idle "$(idle_json i10 true)"
-check "idle: a turn a Stop hook caused: no wake" quiet
+# A turn a Stop hook caused: only the save's own starts no wait. wake_at, goal_at: the
+# records Claude Code writes for this hook's request and for a goal that is not met.
+wake_at() { jq -nc --arg t "$(now_iso "$1")" '{type:"user",timestamp:$t,message:{content:"<task-notification>\n<summary>Stop hook feedback</summary>\n</task-notification>\n<system-reminder>\nStop hook blocking error from command \"Stop\": This session has been idle for 30 min, and will be compacted later."}}'; }
+goal_at() { jq -nc --arg t "$(now_iso "$1")" '{type:"user",isMeta:true,timestamp:$t,hookFeedback:{event:"Stop",text_at:20},message:{content:"Stop hook feedback: [the goal]: not met yet"}}'; }
+transcript < <({ asked_at -100; req 300000 -90; goal_at -80; req 300000 -70; })
+idle "$(idle_json i10 true)"
+check "idle: a turn a goal kept going: wakes" woke
+transcript < <({ asked_at -200; req 300000 -190; wake_at -100; req 300000 -90; })
+idle "$(idle_json i10s true)"
+check "idle: the save's own turn: no wake" quiet
+transcript < <({ asked_at -200; req 300000 -190; wake_at -100; req 300000 -90; goal_at -80; req 300000 -70; })
+idle "$(idle_json i10g true)"
+check "idle: the save's own turn, which a goal kept going: no wake" quiet
+transcript < <({ wake_at -300; req 300000 -290; asked_at -200; req 300000 -190; goal_at -80; req 300000 -70; })
+idle "$(idle_json i10n true)"
+check "idle: a save before the last turn, then a goal's: wakes" woke
+transcript < <({ asked_at -100; result_at -95; req 300000 -90; jq -nc '{type:"user",message:{content:"no time"}}'; })
+idle "$(idle_json i10u true)" 1,60,0.2
+check "idle: a goal's turn, a record without a time in it: wakes" woke
+transcript < <({ goal_at -80; req 300000 -70; })
+idle "$(idle_json i10x true)"
+check "idle: the start of a goal's turn is not in sight: no wake" quiet
 idle "$(idle_json i11 false sub)"
 check "idle: a subagent: no wake" quiet
 idle "$(idle_json i12 false "" "$open")"
@@ -1442,6 +1462,12 @@ old_notes i50 120; idle "$(idle_json i50)"
 check "idle: saved during the last turn: no wake" quiet
 later 3600 "$(pre i50)"
 check "idle: ...and those notes pass the idle compaction" passed
+transcript < <({ asked_at -200; req 290000 -150; result_at -100; req 301000 -90; goal_at -60; req 302000 -30; })
+old_notes i50g 120; idle "$(idle_json i50g true)"
+check "idle: saved during the last turn, which a goal kept going: no wake" quiet
+later 3600 "$(pre i50g)"
+check "idle: ...and those notes pass the idle compaction" passed
+transcript < <({ asked_at -200; req 290000 -150; result_at -100; req 301000 -30; })
 old_notes i51 400; idle "$(idle_json i51)"
 check "idle: saved before the last turn: wakes" woke
 transcript < <({ asked_at -200; req 270000 -150; result_at -100; req 300000 -30; })
