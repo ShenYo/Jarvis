@@ -239,6 +239,16 @@ and a date in that story's steps: neither gets a file of its own.
 - **What holds now comes first.** A story opens with its conclusion and any checks, in about 30
   lines, so that a reader with one question can act on them alone. Background, steps and figures
   follow, for the owner. Aim for 2 to 7 KB, and never cut evidence to get there.
+- **A story grows with the work.** Work that will span sessions or several pull requests gets its
+  story when it starts: background, goal, what will show success, and "in progress" as its outcome.
+  First look in `overview.md` for one that has the same goal, and go on in it. Add a dated step at a
+  decision or a change of direction, and at a failed attempt or a mistake found: what was thought,
+  what was found, what changed. When "What holds now" changed, change it too. Nothing new, nothing
+  to write. A new idea with the same goal goes into the same story; one with another goal gets its
+  own, and the two link to each other.
+- **When the work ends,** put the story in order, conclusion first, move what holds elsewhere to the
+  lessons, and ask the owner to confirm it once. Until then it is a draft, under "Still open" in
+  `overview.md` with a line on where it stands.
 - **Decisions.** In a table of the options: for, against, verdict; and when to look again.
 - **A new story** gets its lines in `overview.md`, and a row in the table there.
 - **A lesson's title** says the situation and what to do. Quote an error message as it reads, so that

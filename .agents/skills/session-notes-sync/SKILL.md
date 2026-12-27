@@ -61,6 +61,7 @@ How to revise:
 - Link issues, pull requests, commits and documents rather than copying them.
   The notes carry what lives nowhere else.
 - State and Open describe now. Rewrite them, and move what finished to Done.
+- What came after the time in a `Story:` line stays until the story holds it.
 - Leave out secrets and tokens.
 
 Trim at every run, by what is still needed; only Done goes by age:
@@ -87,6 +88,13 @@ Decisions, the trim has run, and nothing in State or Open has finished.
 If a held automatic compaction asked for these notes, carry on with the work: it
 runs by itself. Otherwise tell the user the path and, unless auto-compact is on,
 suggest they run `/compact` now: only they can.
+
+When the personal instructions name a vault and this work has a story there, or is
+large enough for one, bring the story up to date from these notes: what was
+decided, what failed, what turned out wrong, and why. Write as "Vault drafts" in
+[`session-notes-compact`](../session-notes-compact/SKILL.md#vault-drafts) says, and
+put `Story: <path>, up to <date and time>` in State. When a hook asked for this
+save, leave the vault alone: that line tells the next save where to go on.
 
 Then look for expired notes, from the same root:
 `find docs/temp/session-notes -name '*.md' -mtime +29`. A file not saved for 30

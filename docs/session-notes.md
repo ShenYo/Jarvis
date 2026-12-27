@@ -338,6 +338,21 @@ stricter, never looser:
   other people. Read the staged diff for secrets before each commit.
 - **Confirmed is the owner's word.** An agent writes `status: draft`.
 
+### A story grows with the work
+
+A story written at the end is put together from what happened to be kept: the
+outcome is in GitHub, but the reasons and the failed attempts are gone. So work
+that will span sessions or several pull requests gets its story in the vault
+when it starts: the background, the goal, and what will show success. It is
+added to at a decision or a change of direction, at a failed attempt or a
+mistake found, and when the notes are saved with somebody present. A small fix
+gets none.
+
+The session notes are the buffer. `Story: <path>, up to <date and time>` in their
+State says how far the story goes, and a save a hook asked for, such as the one
+of an idle session, leaves the vault alone. When the work ends, the story is put
+in order, conclusion first, and the owner confirms it once.
+
 ### Promoting lessons
 
 When a task ends or a handoff is written, take each "Learned" item in the

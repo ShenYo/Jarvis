@@ -258,6 +258,9 @@ the outcome. Where it exists:
   always before changing what a lesson names, search that folder and `general/`,
   and read only the entries that match. Another project's folder only when the
   owner asks.
+- Work that will span sessions or several pull requests gets its story when it
+  starts, or goes on in the one it has. Add to it at a decision, a failed
+  attempt or a mistake found, while the reason is still known.
 - Before writing there, read its `RULES.md`: what goes where, and how, the
   language included (the Documents rule does not cover the vault). Without
   that file, write nothing there and hand the owner the entry. Change it only
