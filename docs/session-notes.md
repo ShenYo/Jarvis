@@ -305,10 +305,11 @@ in its own words and links to them.
 
 | In the vault | Holds |
 | --- | --- |
-| `projects/<owner>/<repo>/overview.md` | What the project is, a timeline, links to the rest |
-| `projects/<owner>/<repo>/stories/` | One topic each, from problem to outcome |
+| `projects/<owner>/<repo>/overview.md` | What the project is, and links to the rest, like a README: no dates, versions or status |
+| `projects/<owner>/<repo>/timeline.md` | What happened when, and what is still open |
+| `projects/<owner>/<repo>/stories/` | One topic each, from problem to outcome, with what was tried without success |
 | `projects/<owner>/<repo>/decisions/` | A choice each: why, what was turned down, when to look again |
-| `projects/<owner>/<repo>/lessons.md` | Pitfalls: what happens, why, what to do instead, evidence, date |
+| `projects/<owner>/<repo>/lessons.md` | Pitfalls: when it applies, what happens, why, what to do instead, evidence, date, and what would end it |
 | `general/` | Lessons that hold across repositories |
 | `personal/preferences.md` | How the owner likes to work |
 | `machine/` | This computer's set-up. Ignored by Git: it never leaves the machine |
@@ -335,6 +336,9 @@ in its own words and links to them.
   carries its own **Status** line; one without it is a draft, whatever the
   property at the top says. Where the runtime's sandbox blocks the write, as
   outside Codex's writable roots, hand the entry to the owner.
+- **Evidence.** Something that can be looked up later: a link, a commit, or a
+  command to run again. Never session notes: Git does not hold them, and they
+  are cleared. Where nothing was kept, say so.
 - **Preferences.** Only confirmed entries are followed. Each names its source
   and date. When the owner states a lasting preference, or the source of a copy
   has changed, write the draft and show the owner the exact entry at once; their

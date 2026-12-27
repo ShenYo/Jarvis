@@ -179,7 +179,7 @@ write Home.md <<'VAULT'
 
 My experience pack: preferences, project history, decisions and lessons.
 
-- `projects/<owner>/<repo>/`: `overview.md`, `stories/`, `decisions/`, `lessons.md`
+- `projects/<owner>/<repo>/`: `overview.md`, `timeline.md`, `stories/`, `decisions/`, `lessons.md`
 - `general/`: lessons that hold across projects
 - `personal/`: how I like to work
 - `machine/`: this computer only, ignored by Git
@@ -204,15 +204,45 @@ tags: []
 
 # <owner>/<repo>
 
-## What it is
+**What it is:** two or three sentences. This page holds the structure and links only: dates,
+versions and status go in `timeline.md`.
 
-## Timeline
+## Structure
+
+| Where | What |
+| --- | --- |
+| [[projects/<owner>/<repo>/timeline\|Timeline]] | What happened, and what is still open |
+| [[projects/<owner>/<repo>/lessons\|Lessons]] | Pitfalls of this project |
 
 ## Stories
 
+- [[story]]: one sentence
+
 ## Decisions
 
-## Lessons
+- [[decision]]: one sentence
+
+## In the repository
+
+- [README](<url>): one sentence
+VAULT
+
+write templates/timeline.md <<'VAULT'
+---
+type: timeline
+project:
+status: draft
+updated:
+sources: []
+tags: []
+---
+
+# Timeline: <owner>/<repo>
+
+| Date | What happened | More |
+| --- | --- | --- |
+
+## Still open
 VAULT
 
 write templates/story.md <<'VAULT'
@@ -230,6 +260,10 @@ tags: []
 ## Problem
 
 ## What happened
+
+## Tried without success
+
+Optional: what was tried, and why it failed.
 
 ## Outcome
 VAULT
@@ -270,10 +304,12 @@ tags: []
 ## <short title>
 
 - **Status:** draft
+- **Applies when:**
 - **What happens:**
 - **Why:**
 - **What to do instead:**
-- **Evidence:**
+- **Evidence:** a link, a commit or a command to run again; never session notes, which are cleared
+- **Drop when:** optional: the outside change that ends it, and how to check
 - **Date:**
 VAULT
 
