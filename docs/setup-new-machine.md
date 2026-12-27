@@ -432,6 +432,21 @@ vault is refused.
 
 Check: `bash ~/.Jarvis/scripts/setup-vault.sh --check <vault path>` exits 0.
 
+No project needs a setting: an agent reads the vault's path in your personal
+instructions and finds the project's folder by its GitHub remote.
+
+Codex can only read the vault until you add its folder to `writable_roots` in
+`~/.codex/config.toml`:
+
+```toml
+[sandbox_workspace_write]
+writable_roots = ["/Users/<you>/<path to the vault>"]
+```
+
+Its sandbox still refuses to write in the vault's `.git`, so a commit there needs
+your approval, or is left to another agent. Do not add `.git` to the list: the
+commit check is in it.
+
 A clone does not restore what the vault never holds: `machine/`, which is
 ignored by Git, your keys, and your sign-ins.
 
