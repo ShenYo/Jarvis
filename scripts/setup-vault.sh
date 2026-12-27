@@ -204,7 +204,7 @@ the exact change. The agent's own safety rules come first: this file may be stri
 
 | File | Holds |
 | --- | --- |
-| `projects/<owner>/<repo>/overview.md` | The project in outline: what it is, what was solved, which note to open for which situation, what is open |
+| `projects/<owner>/<repo>/overview.md` | Like a README: what the project is, its structure, the list of its stories, what is open |
 | `projects/<owner>/<repo>/stories/` | One matter each, whole: what holds now, background, steps, decisions, figures, what was learned |
 | `projects/<owner>/<repo>/lessons.md` | Pitfalls: when it applies, what happens, why, what to do instead, evidence, date; optionally, what would end it |
 | `general/` | Lessons that hold across repositories |
@@ -252,8 +252,10 @@ and a date in that story's steps: neither gets a file of its own.
   lessons, and ask the owner to confirm it once. Until then it is a draft, under "Still open" in
   `overview.md` with a line on where it stands.
 - **Decisions.** In a table of the options: for, against, verdict; and when to look again.
-- **`overview.md` keeps up.** A story under way has its line under "Still open"; at its end that
-  becomes a summary and a row in the table.
+- **`overview.md` holds context only:** what the project is, its structure, and one row for each
+  story. The problem, the outcome, the figures and the lessons stand in the story alone, so that the
+  overview does not grow with the project or come to disagree with it. A new story gets its row, and
+  a line under "Still open" until the work ends.
 - **A lesson's title** says the situation and what to do. Quote an error message as it reads, so that
   a search finds it.
 - **Language.** The owner's own: <name it here>. An agent's rule on the language of documents does
@@ -298,22 +300,24 @@ tags: []
 
 # <owner>/<repo>
 
-**What it is:**
+What it is and who it is for, in a sentence or two.
 
 **Why it exists:**
 
-## What was solved
+## Structure
 
-**[[story|name of the matter]]**
-The problem and the outcome in a sentence or two, with the figure that matters most.
-*Learned:*
+| Part | Does | Where |
+| --- | --- | --- |
 
-## Which note to open
+## Stories
 
-| Situation | Open |
-| --- | --- |
-|  | [[story]] |
-| Any other error or odd behaviour | search [[projects/<owner>/<repo>/lessons\|the project's lessons]], then `general/` |
+The problem, the steps, the outcome and what was learned stand in each story.
+
+| Story | About | Open it when |
+| --- | --- | --- |
+| [[projects/<owner>/<repo>/stories/<file>\|name of the matter]] | one line | the situation |
+
+For anything else, search [[projects/<owner>/<repo>/lessons|the project's lessons]], then `general/`.
 
 ## Still open
 
