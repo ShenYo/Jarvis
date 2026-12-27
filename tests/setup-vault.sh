@@ -106,7 +106,7 @@ for t in overview epic story lesson; do
   expect "templates/$t.md has the fixed keys" same "$keys" "$want"
 done
 for f in Home.md RULES.md; do
-  expect "$f puts an epic in its project's folder" grep -qF 'epics/<epic>/<epic>.md' "$v/$f"
+  expect "$f puts an epic beside the folder of its stories" grep -qF 'epics/<epic>.md' "$v/$f"
 done
 expect "RULES.md keeps an epic to one project" grep -qF "holds that project's stories only" "$v/RULES.md"
 expect "RULES.md says what an ended epic leaves in the overview" grep -qF 'it keeps one line, marked as ended' "$v/RULES.md"

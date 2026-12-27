@@ -182,7 +182,8 @@ write Home.md <<'VAULT'
 My experience pack: preferences, and the stories and lessons of each project.
 
 - `projects/<owner>/<repo>/`: `overview.md` (start here), `lessons.md`, and
-  - `epics/<epic>/<epic>.md`: one large item of work, with its stories beside it
+  - `epics/<epic>.md`: the way into one large item of work; its stories are in the folder
+    `epics/<epic>/`
   - `stories/`: the stories that belong to no epic
 - `general/`: lessons that hold across projects
 - `personal/`: how I like to work
@@ -207,7 +208,7 @@ the exact change. The agent's own safety rules come first: this file may be stri
 | File | Holds |
 | --- | --- |
 | `projects/<owner>/<repo>/overview.md` | Like a README: what the project is, its structure, the list of its epics and stories, what is open |
-| `projects/<owner>/<repo>/epics/<epic>/<epic>.md` | The way into one large item of work: why, a link and a short account of each story, the figures that count, what was learned |
+| `projects/<owner>/<repo>/epics/<epic>.md` | The way into one large item of work: why, a link and a short account of each story, the figures that count, what was learned |
 | `projects/<owner>/<repo>/epics/<epic>/<story>.md` | One matter each, whole: what holds now, background, steps, decisions, figures, what was learned |
 | `projects/<owner>/<repo>/stories/` | The stories that belong to no epic |
 | `projects/<owner>/<repo>/lessons.md` | Pitfalls: when it applies, what happens, why, what to do instead, evidence, date; optionally, what would end it |
@@ -255,9 +256,9 @@ and a date in that story's steps: neither gets a file of its own.
   same goal goes into the same story; one with another goal gets its own, and the two link to each
   other.
 - **An epic holds a large item of work together.** Open one when two stories serve the same large
-  goal, or when the owner starts such an item: a folder under the project's `epics/`, with a note of
-  the same name and the stories beside it. One epic, one goal: split one that has come to hold
-  several. The way down is always Home, project, epic, story.
+  goal, or when the owner starts such an item: a note under the project's `epics/`, and beside it a
+  folder of the same name that holds its stories and nothing else. One epic, one goal: split one that
+  has come to hold several. The way down is always Home, project, epic, story.
   - An epic belongs to one project and holds that project's stories only. Where two projects share a
     matter, each has its own, and names the other under "Related". Write your own side only.
   - A story belongs to one epic at most and names it in its `epic` property; one without an epic
@@ -340,7 +341,7 @@ For the whole course of a large item, read its epic. With one question, go strai
 whose situation fits. The problem, the steps and the outcome stand there, not here. Link paths start
 at the vault's root.
 
-### [[projects/<owner>/<repo>/epics/<epic>/<epic>|name of the large item]]
+### [[projects/<owner>/<repo>/epics/<epic>|name of the large item]]
 
 What it is about, in one line.
 
@@ -409,7 +410,7 @@ write templates/story.md <<'VAULT'
 ---
 type: story
 project:
-epic: "[[projects/<owner>/<repo>/epics/<epic>/<epic>]]"
+epic: "[[projects/<owner>/<repo>/epics/<epic>]]"
 status: draft
 updated:
 sources: []
