@@ -28,10 +28,10 @@ someone, such as a merge or a proposal, stays in Open.
 
 ### Vault drafts
 
-Where the vault the personal instructions name does not exist, propose instead,
-as "Promoting lessons" says. Otherwise first read "The vault" in
-`~/.Jarvis/docs/session-notes.md`: what goes where, the language, statuses and
-secrets. Then, for each file:
+Where the vault the personal instructions name does not exist, or has no
+`RULES.md`, propose instead, as "Promoting lessons" says. Otherwise first read
+that `RULES.md`: what goes where, the language, statuses and secrets. Then, for
+each file:
 
 1. **Before editing**, run `git -C <vault> status --short -- <file>`. If it is not
    clean, someone else is at work there: hand the owner the entry instead.
