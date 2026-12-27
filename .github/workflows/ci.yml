@@ -28,6 +28,7 @@ jobs:
       fail-fast: false
       matrix:
         suite:
+          - run-suite
           - claude-guard
           - session-notes
           - shell-syntax
@@ -63,7 +64,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/bin" && tar -xzf "$RUNNER_TEMP/$f" -C "$RUNNER_TEMP/bin" gitleaks
           echo "$RUNNER_TEMP/bin" >>"$GITHUB_PATH"
           echo "REQUIRE_GITLEAKS=1" >>"$GITHUB_ENV"
-      - run: bash "tests/${{ matrix.suite }}.sh"
+      - run: bash .github/run-suite.sh "${{ matrix.suite }}"
 
   checks:
     runs-on: ubuntu-latest
