@@ -61,10 +61,11 @@ How to revise:
 - Link issues, pull requests, commits and documents rather than copying them.
   The notes carry what lives nowhere else.
 - State and Open describe now. Rewrite them, and move what finished to Done.
-- When the personal instructions name a vault, and this work has a story there or
-  is large enough for one, State has the line `Story: <path>, up to <date and
-  time>`. Where it is missing, add it in this save: the story's path and the time
-  of its last change, or `Story: none yet`.
+- When the vault the personal instructions name exists and has a `RULES.md`, and
+  this work has a story there or is large enough for one, State has the line
+  `Story: <path>, up to <date and time>`. The time is the one up to which the
+  story lacks nothing. Where the line is missing, add it in this save, or
+  `Story: none yet`.
 - Leave out secrets and tokens.
 
 Trim at every run, by what is still needed; only Done goes by age. One rule comes
@@ -99,7 +100,8 @@ With a `Story:` line in State, bring the story up to date from these notes, or
 start it: what was decided, what failed, what turned out wrong, and why. Write as
 "Vault drafts" in
 [`session-notes-compact`](../session-notes-compact/SKILL.md#vault-drafts) says, then
-set the line to the story's path and the present time. When this save was asked
+set the line to the story's path and the present time, once the commit there is
+made. When this save was asked
 for because the session is idle, a compaction is held or a usage limit is near,
 leave the vault alone, and the line as it is: the next save goes on from there.
 

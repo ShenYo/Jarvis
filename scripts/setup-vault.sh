@@ -244,8 +244,8 @@ and a date in that story's steps: neither gets a file of its own.
   First look in `overview.md` for one that has the same goal, and go on in it. Add a dated step at a
   decision or a change of direction, and at a failed attempt or a mistake found: what was thought,
   what was found, what changed. When "What holds now" changed, change it too. Look for what is
-  missing before a notes save, a pull request marked ready and a handoff. Nothing new, nothing to
-  write. The main session writes, and reads the file again first: another one may be in it. A new
+  missing before a pull request marked ready, a handoff and a notes save, except the save of an idle
+  session. Nothing new, nothing to write. The main session writes, and reads the file again first: another one may be in it. A new
   idea with the same goal goes into the same story; one with another goal gets its own, and the two
   link to each other.
 - **When the work ends,** put the story in order, conclusion first, move what holds elsewhere to the

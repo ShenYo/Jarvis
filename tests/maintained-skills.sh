@@ -102,7 +102,7 @@ else
 fi
 
 # What an idle save may not write to the story must outlast that save's trim.
-if grep -q 'story does not$' "$skills/session-notes-sync/SKILL.md" &&
+if grep -q '^hold yet stays, with its reason' "$skills/session-notes-sync/SKILL.md" &&
   grep -q 'Story: none yet' "$skills/session-notes-sync/SKILL.md"; then
   ok "session-notes-sync: the trim keeps what the story does not hold yet"
 else
