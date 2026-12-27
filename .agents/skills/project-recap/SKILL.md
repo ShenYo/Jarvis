@@ -42,7 +42,7 @@ Read every file the view names. The vault is in the owner's language, which
 its `RULES.md` names, so tell a note's kind by its `type` property and its
 state by `status`, not by its headings.
 
-- A note on one topic (overview, story, and in an older vault timeline and decision): its `status` property counts.
+- A note on one topic (overview, epic, story, and in an older vault timeline and decision): its `status` property counts.
 - A file of several entries (`lessons.md`, `preferences.md`): only the entry's own
   **Status** line counts, whatever the property at the top says.
 - With no status there, it is a draft.
@@ -56,8 +56,9 @@ Mark a draft as a draft wherever you use it.
 In this order, leaving out what is empty:
 
 1. **Purpose**, in two lines.
-2. **What was solved**, story by story, oldest first: the problem and its dates, the outcome with
-   its figures, what was learned. In an older vault, also what only its timeline holds.
+2. **What was solved**, epic by epic where the vault has them: why, and how it went. Under each,
+   and for the stories without one, story by story, oldest first: the problem and its dates, the
+   outcome with its figures, what was learned. In an older vault, also what only its timeline holds.
 3. **Decisions still standing**, with the reason; say when a condition to look again has come true.
 4. **Lessons most likely to matter** now.
 5. **Open ends.** Read the state of each issue and pull request they name with
