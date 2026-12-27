@@ -182,7 +182,9 @@ made when:
   its plan's usage; API keys, cloud providers and usage past the limit get
   [five minutes](https://code.claude.com/docs/en/prompt-caching#which-ttl-each-request-gets),
   where a wake would write the whole context again;
-- the turn that just ended is the save's own, also where a `/goal` kept it going;
+- the hook has already woken the session, and since then you wrote nothing, it was not
+  compacted and less than 30k tokens were added. A `/goal` that keeps the turn going
+  does not change that;
 - auto-compact or idle compaction is off, the context is under 200k tokens (or
   `CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS`, not under 100k), the session is a
   subagent, or the repository does not ignore `docs/temp/`;

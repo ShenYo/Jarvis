@@ -1331,28 +1331,35 @@ big; began=$(date +%s); idle "$(idle_json i4)" 3,60,0.2
 check "idle: it waits the whole time first" test $(($(date +%s) - began)) -ge 2
 
 # Leaving at once.
-# A turn a Stop hook caused: only the save's own starts no wait. wake_at, goal_at: the
-# records Claude Code writes for this hook's request and for a goal that is not met.
-wake_at() { jq -nc --arg t "$(now_iso "$1")" '{type:"user",timestamp:$t,message:{content:"<task-notification>\n<summary>Stop hook feedback</summary>\n</task-notification>\n<system-reminder>\nStop hook blocking error from command \"Stop\": This session has been idle for 30 min, and will be compacted later."}}'; }
+# A turn a Stop hook caused: only the save's own starts no wait. goal_at: the record
+# Claude Code writes for a goal that is not met. aged: move the record of a wake back.
 goal_at() { jq -nc --arg t "$(now_iso "$1")" '{type:"user",isMeta:true,timestamp:$t,hookFeedback:{event:"Stop",text_at:20},message:{content:"Stop hook feedback: [the goal]: not met yet"}}'; }
+woke_file() { echo "$TMPDIR"/jarvis-usage-hint-*/"$(python3 -c 'import hashlib,sys; print(hashlib.sha256((sys.argv[1]+"\0").encode()).hexdigest()[:32])' "$1")".woke.json; }
+aged() { local f; f=$(woke_file "$1"); jq -c '.at -= 3600' "$f" >"$root/woke" && cat "$root/woke" >"$f"; }
 transcript < <({ asked_at -100; req 300000 -90; goal_at -80; req 300000 -70; })
 idle "$(idle_json i10 true)"
 check "idle: a turn a goal kept going: wakes" woke
-transcript < <({ asked_at -200; req 300000 -190; wake_at -100; req 300000 -90; })
-idle "$(idle_json i10s true)"
-check "idle: the save's own turn: no wake" quiet
-transcript < <({ asked_at -200; req 300000 -190; wake_at -100; req 300000 -90; goal_at -80; req 300000 -70; })
-idle "$(idle_json i10g true)"
-check "idle: the save's own turn, which a goal kept going: no wake" quiet
-transcript < <({ wake_at -300; req 300000 -290; asked_at -200; req 300000 -190; goal_at -80; req 300000 -70; })
-idle "$(idle_json i10n true)"
-check "idle: a save before the last turn, then a goal's: wakes" woke
-transcript < <({ asked_at -100; result_at -95; req 300000 -90; jq -nc '{type:"user",message:{content:"no time"}}'; })
-idle "$(idle_json i10u true)" 1,60,0.2
-check "idle: a goal's turn, a record without a time in it: wakes" woke
-transcript < <({ goal_at -80; req 300000 -70; })
-idle "$(idle_json i10x true)"
-check "idle: the start of a goal's turn is not in sight: no wake" quiet
+run "$(prompt i10)"; transcript < <({ asked_at -200; req 300000 -190; asked_at -100; req 302000 -90; })
+idle "$(idle_json i10 true)"
+check "idle: ...the turn of that save, its own prompt included: no wake" quiet
+idle "$(idle_json i10 false)"
+check "idle: ...nor where Claude Code does not mark that turn" quiet
+transcript < <({ asked_at -200; req 302000 -190; goal_at -80; req 329000 -70; })
+idle "$(idle_json i10 true)"
+check "idle: ...kept going by a goal, 29k added: no wake" quiet
+transcript < <({ asked_at -200; req 302000 -190; goal_at -80; req 330000 -70; })
+idle "$(idle_json i10 true)"
+check "idle: ...30k added: wakes again" woke
+idle "$(idle_json i10 true)"
+check "idle: ...and counts from there" quiet
+run "$(jq -nc --arg c "$proj" '{hook_event_name:"PostToolBatch",session_id:"i10",cwd:$c}')"; aged i10; idle "$(idle_json i10 true)"
+check "idle: ...an hour and a tool batch later: still no wake" quiet
+run "$(prompt i10)"; idle "$(idle_json i10 true)"
+check "idle: ...after a new prompt: wakes" woke
+aged i10; run "$(start i10 compact)"; idle "$(idle_json i10 true)"
+check "idle: ...after a compaction: wakes" woke
+echo 'not json' >"$(woke_file i10)"; idle "$(idle_json i10 true)"
+check "idle: an unreadable record of the wake: no wake" quiet
 idle "$(idle_json i11 false sub)"
 check "idle: a subagent: no wake" quiet
 idle "$(idle_json i12 false "" "$open")"

@@ -112,8 +112,8 @@ for _arg in sys.argv[1:]:
         IDLE_SECONDS, IDLE_LATE_SECONDS, IDLE_POLL_SECONDS = map(float, _arg.split("=")[1].split(","))
 # Claude Code's own threshold for an idle compaction, and the least it accepts.
 IDLE_TOKENS, IDLE_TOKENS_FLOOR = 200_000, 100_000
-# How the request to save begins, and how its turn is known again in the transcript.
-IDLE_REQUEST = "This session has been idle for"
+# A prompt this soon after a wake is the wake itself, which fires UserPromptSubmit too.
+WAKE_SECONDS = 60
 # A record this long after the waiter started belongs to a newer request, not to the
 # one that had just ended.
 SETTLE_SECONDS = 5
@@ -699,18 +699,6 @@ def began_turn(entry):
         isinstance(c, dict) and c.get("type") == "tool_result" for c in content))
 
 
-def save_turn(transcript):
-    """Whether the last turn is one idle() began with its request. Yes, too, where the
-    transcript does not show how it began: better no save than one that repeats."""
-    answered = False
-    for entry in main_entries(transcript):
-        if usage_tokens(entry):
-            answered = True
-        if began_turn(entry) and answered:
-            return IDLE_REQUEST in json.dumps(entry["message"])
-    return True
-
-
 def size_at_save(transcript, saved):
     """The context size once the notes were saved at time saved, if that was during the
     last turn; else None, and None too where the transcript does not show it.
@@ -780,6 +768,25 @@ def supersede(event):
             pass
 
 
+def just_saved(event, transcript):
+    """Whether idle() has woken this session and little was added to the context since:
+    another wake would only repeat the save. Judged by idle()'s own record, because the
+    transcript does not show reliably where the save's turn began."""
+    woke = read_cycle(state_path(event, ".woke"))
+    if not woke:
+        return False
+    tokens = context_tokens(transcript)
+    return not tokens or tokens - woke["tokens"] < GROWTH_TOKENS
+
+
+def forget_wake(event):
+    """A new prompt or session: the turns that follow are no longer the save's."""
+    path = None if event.get("agent_id") else state_path(event, ".woke")
+    woke = read_cycle(path) if path else {}
+    if woke and time.time() - woke["at"] > WAKE_SECONDS:
+        os.unlink(path)
+
+
 def one_hour_cache(transcript):
     """Whether the latest request that wrote to the prompt cache wrote to the one-hour one.
     No where that cannot be told: under the five-minute one, a wake writes it all again."""
@@ -806,8 +813,9 @@ def idle(event):
         return 0
     supersede(event)
     transcript = event.get("transcript_path") or ""
-    # The save's own turn starts no wait. A goal is a Stop hook too: its turns do.
-    if event.get("agent_id") or event.get("stop_hook_active") and save_turn(transcript):
+    # The save's own turn starts no wait. stop_hook_active would not tell: a goal is a
+    # Stop hook too, and a session it leaves idle needs the save like any other.
+    if event.get("agent_id") or just_saved(event, transcript):
         return 0
 
     def due():
@@ -840,7 +848,9 @@ def idle(event):
     # before_compaction() accepts these notes by the same rule, so nothing is recorded.
     if saved_in_last_turn(transcript, notes, tokens):
         return 0
-    print(f"{IDLE_REQUEST} {span(now - start)}, and will be compacted later. "
+    if not write_state(state_path(event, ".woke"), {"at": now, "tokens": tokens}):
+        return 0
+    print(f"This session has been idle for {span(now - start)}, and will be compacted later. "
           f"Save its notes now, at {notes}, with the session-notes-sync Skill, even if little "
           "changed since they were saved. If you are in the middle of work, save the notes and "
           "carry on; otherwise do nothing else, start no other work, and end the turn with one "
@@ -874,6 +884,8 @@ def main():
     name = event.get("hook_event_name")
     if name in ("UserPromptSubmit", "PostToolBatch", "PreCompact", "SessionStart", "SessionEnd"):
         attempt(supersede, event)
+    if name in ("UserPromptSubmit", "SessionStart"):
+        attempt(forget_wake, event)
     if name == "PreCompact":
         return before_compaction(event, time.time())
     if name == "SessionStart" and event.get("source") == "compact":
