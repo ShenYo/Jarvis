@@ -203,9 +203,11 @@ except after a tool call or subagent that ran that long.
 
 Claude Code decides when to compact. On 2.1.358 Sonnet 5.6 tried it 54 minutes after
 its last request (2026-12-24), while Haiku 5.5 with the same context, in four tries,
-never did. Users report that it is also skipped near a usage limit
-([claude-code #118380](https://github.com/anthropics/claude-code/issues/118380)).
-The notes are saved all the same.
+never did. Near the weekly usage limit it is skipped: users report it from about 75%
+used ([claude-code #118380](https://github.com/anthropics/claude-code/issues/118380)),
+and at 84% three idle sessions of ours were woken and saved, but never compacted
+([#256](https://github.com/ShenYo/Jarvis/issues/256)). The notes are saved all the
+same; run `/compact` yourself before a long pause then.
 
 With a `/goal`, a session is idle once Claude Code pauses the goal, or while the goal
 waits for background work. In the second case its check-ins start a turn and the count
