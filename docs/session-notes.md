@@ -182,7 +182,9 @@ made when:
   its plan's usage; API keys, cloud providers and usage past the limit get
   [five minutes](https://code.claude.com/docs/en/prompt-caching#which-ttl-each-request-gets),
   where a wake would write the whole context again;
-- the turn that just ended was caused by a `Stop` hook, the save among them;
+- the hook has already woken the session, and since then no new prompt came (a background
+  notification counts as one), it was not compacted and less than 30k tokens were added.
+  A `/goal` that keeps the turn going does not change that;
 - auto-compact or idle compaction is off, the context is under 200k tokens (or
   `CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS`, not under 100k), the session is a
   subagent, or the repository does not ignore `docs/temp/`;
@@ -193,7 +195,8 @@ made when:
 
 The idle compaction accepts notes by that same measure: saved during the last turn,
 with less than 30k added after the save, the writing of the notes itself not counted.
-So what the save turn reads before it writes does not hold the compaction. The hook
+So what the save turn reads before it writes does not hold the compaction. A turn that
+a `Stop` hook such as a `/goal` keeps going is still the same turn. The hook
 takes a session as idle when its last request is over 30 minutes old, well under
 the 54 minutes below. A compaction in the middle of work does not get this measure,
 except after a tool call or subagent that ran that long.
@@ -203,6 +206,11 @@ its last request (2026-12-24), while Haiku 5.5 with the same context, in four tr
 never did. Users report that it is also skipped near a usage limit
 ([claude-code #118380](https://github.com/anthropics/claude-code/issues/118380)).
 The notes are saved all the same.
+
+With a `/goal`, a session is idle once Claude Code pauses the goal, or while the goal
+waits for background work. In the second case its check-ins start a turn and the count
+begins again, so with check-ins less than an hour apart the idle compaction may never
+come.
 
 A compaction that comes after more work than that is held as any other. Any error
 leaves the session as it would be without the hook.
