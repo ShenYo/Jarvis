@@ -17,7 +17,7 @@ true ([Where a note goes](./session-notes.md#where-a-note-goes)).
 | Layer | Holds for | Covers | Read by |
 | --- | --- | --- | --- |
 | Rules: the personal instructions (edit their [sources](../.agents), then run `scripts/build-instructions.sh`), a repository's `AGENTS.md` and docs | Always | What must be followed, and lessons any contributor needs | Every agent |
-| [The vault](./session-notes.md#the-vault) | Long-term | The owner's experience pack: project history, the story behind decisions, lessons, preferences | The main session: the preferences, once, at its start. Any agent: a project's folder and `general/`, before large work or when stuck. The owner |
+| [The vault](./session-notes.md#the-vault) | Long-term | The owner's experience pack: project history, the story behind decisions, lessons, preferences | The main session: the preferences, once, at its start. Any agent: the project's overview and the one note it names, then a search, before large work or when stuck. The owner |
 | Auto memory | Long-term | Preferences Claude Code picks up; the vault holds a copy for the others | Claude Code only |
 | [Handoff](./session-notes.md#handoff-format), one file per task | Until the task ends | A task's current state and next step; its decisions go to the issue or pull request | The next session, in any tool |
 | [Session notes](./session-notes.md#the-notes-file), one file per session, trimmed at each save, cleared by `session-notes-wrap-up` or listed 30 days after the last save | This session only | Working state | The same session, after a compaction |
@@ -76,6 +76,7 @@ the [plan](https://github.com/ShenYo/Jarvis/issues/147#issuecomment-7487580036).
 | A trim dropped something that was needed later, or notes stayed far above 25 KB | The trim rules in the `session-notes-sync` Skill |
 | Auto memory disagreed with a written rule, or Codex or agy missed what only Claude Code remembered | Reconsider shrinking auto memory, or turning it off |
 | A lesson from one repository was needed in another | Whether the vault's `general/` lessons are enough |
+| A story of work under way misses a decision or a failed attempt that the session notes or the pull request had | Whether text rules are enough, or a hook should ask for it |
 | Drafts pile up unconfirmed, or a session did not follow a confirmed preference | The vault's draft step, or how the preferences are loaded |
 
 The plan has one more signal, about the handoff format in a repository outside

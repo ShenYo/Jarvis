@@ -94,6 +94,21 @@ for name in $maintained; do
     printf '%s\n' "$err" >"$root/fm.log"; bad "$name: front matter is valid" "$root/fm.log"; fi
 done
 
+# An idle save runs with nobody there: it must not write to the owner's vault.
+if grep -q 'leave the vault alone' "$skills/session-notes-sync/SKILL.md"; then
+  ok "session-notes-sync: a save a hook asked for leaves the vault alone"
+else
+  bad "session-notes-sync: a save a hook asked for leaves the vault alone"
+fi
+
+# What an idle save may not write to the story must outlast that save's trim.
+if grep -q '^hold yet stays, with its reason' "$skills/session-notes-sync/SKILL.md" &&
+  grep -q 'Story: none yet' "$skills/session-notes-sync/SKILL.md"; then
+  ok "session-notes-sync: the trim keeps what the story does not hold yet"
+else
+  bad "session-notes-sync: the trim keeps what the story does not hold yet"
+fi
+
 # agy lists only the Skills a model may call, so project-recap must stay one.
 if grep -q '^disable-model-invocation:' "$skills/project-recap/SKILL.md"; then
   bad "project-recap: the model may call it, so agy lists it"
