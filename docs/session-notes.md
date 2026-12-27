@@ -312,7 +312,9 @@ the same rules.
 **Attaching one.** The personal instructions name its path ("The vault"); a fork
 sets its own there. [`scripts/setup-vault.sh`](../scripts/setup-vault.sh) makes a
 new vault with a `RULES.md` to adapt, and in one that exists it installs the
-commit check and says what is missing.
+commit check and says what is missing. Codex can write there only once its
+[`writable_roots`](./setup-new-machine.md#optional-bring-your-vault) names the
+vault.
 
 | Here | What an agent does |
 | --- | --- |

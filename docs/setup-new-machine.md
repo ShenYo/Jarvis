@@ -433,10 +433,12 @@ vault is refused.
 Check: `bash ~/.Jarvis/scripts/setup-vault.sh --check <vault path>` exits 0.
 
 No project needs a setting: an agent reads the vault's path in your personal
-instructions and finds the project's folder by its GitHub remote.
+instructions and finds the project's folder by its GitHub remote. A project without one has no
+folder there.
 
 Codex can only read the vault until you add its folder to `writable_roots` in
-`~/.codex/config.toml`:
+`~/.codex/config.toml`. Where the table or the list is there already, add the path
+to it: Codex does not start with the table twice.
 
 ```toml
 [sandbox_workspace_write]

@@ -366,9 +366,9 @@ commit 檢查需要 `gitleaks` 8.19 以上（macOS：`brew install gitleaks`）�
 
 確認：`bash ~/.Jarvis/scripts/setup-vault.sh --check <vault path>` 以 0 離開。
 
-專案不需要任何設定：agent 從你的 personal instructions 讀到 vault 的路徑，再用專案的 GitHub remote 找到對應的資料夾。
+專案不需要任何設定：agent 從你的 personal instructions 讀到 vault 的路徑，再用專案的 GitHub remote 找到對應的資料夾。沒有 remote 的專案，在那裡沒有資料夾。
 
-Codex 一開始只能讀 vault。要讓它寫入，把 vault 的資料夾加進 `~/.codex/config.toml` 的 `writable_roots`：
+Codex 一開始只能讀 vault。要讓它寫入，把 vault 的資料夾加進 `~/.codex/config.toml` 的 `writable_roots`。如果這個 table 或清單已經存在，就把路徑加進去：table 重複時 Codex 不會啟動。
 
 ```toml
 [sandbox_workspace_write]
