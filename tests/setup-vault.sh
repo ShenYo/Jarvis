@@ -95,14 +95,18 @@ echo "== a new vault"
 v="$root/new vault"
 run "$v"
 expect "a missing folder with a space in its name: exit 0" exits 0
-for f in projects/.gitkeep general/.gitkeep personal/.gitkeep machine templates/overview.md templates/timeline.md templates/story.md \
-  templates/decision.md templates/lesson.md Home.md RULES.md .gitignore; do
+for f in projects/.gitkeep general/.gitkeep personal/.gitkeep machine templates/overview.md templates/story.md \
+  templates/lesson.md Home.md RULES.md .gitignore; do
   expect "creates $f" test -e "$v/$f"
 done
-for t in overview timeline story decision lesson; do
+for t in overview story lesson; do
   keys=$(sed -n '2,/^---$/s/^\([a-z]*\):.*/\1/p' "$v/templates/$t.md" | tr '\n' ' ')
   expect "templates/$t.md has the fixed keys" same "$keys" "type project status updated sources tags "
 done
+for f in timeline decision; do expect "no template for a separate $f" test ! -e "$v/templates/$f.md"; done
+expect "nothing in a new vault names a separate timeline or decisions folder" \
+  test -z "$(grep -rlE 'timeline|decisions/' "$v" --include='*.md')"
+expect "a story opens with what holds now" same "$(grep -m1 '^## ' "$v/templates/story.md")" "## What holds now"
 expect "Home.md allows the owner's language" grep -q 'my own language' "$v/Home.md"
 expect ".gitignore holds the four rules" same "$(grep -v '^#' "$v/.gitignore" | tr '\n' ' ')" \
   "/machine/ .obsidian/workspace*.json .trash/ .DS_Store "

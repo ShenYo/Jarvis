@@ -253,9 +253,11 @@ the outcome. Where it exists:
 - The main session reads `personal/preferences.md` there once, at its start,
   and follows the entries marked `confirmed`. A written rule and the owner's
   word come first. A brief passes on what a subagent needs.
-- Before large work, when stuck, or before changing what a lesson names, read
-  the repository's folder, `projects/<owner>/<repo>/`, and `general/`; another
-  project's folder only when the owner asks.
+- Before large work or when stuck, read `projects/<owner>/<repo>/overview.md`,
+  then the one note it names for your situation. When that does not answer, and
+  always before changing what a lesson names, search that folder and `general/`,
+  and read only the entries that match. Another project's folder only when the
+  owner asks.
 - Before writing there, read its `RULES.md`: what goes where, and how, the
   language included (the Documents rule does not cover the vault). Without
   that file, write nothing there and hand the owner the entry. Change it only
