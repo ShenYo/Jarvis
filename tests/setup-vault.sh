@@ -108,6 +108,8 @@ done
 for f in Home.md RULES.md; do
   expect "$f puts an epic in its project's folder" grep -qF 'epics/<epic>/<epic>.md' "$v/$f"
 done
+expect "RULES.md keeps an epic to one project" grep -qF "holds that project's stories only" "$v/RULES.md"
+expect "RULES.md says what an ended epic leaves in the overview" grep -qF 'it keeps one line, marked as ended' "$v/RULES.md"
 for f in epic overview; do
   expect "templates/$f.md links a story in its epic's folder" \
     grep -qF '[[projects/<owner>/<repo>/epics/<epic>/<story>\|' "$v/templates/$f.md"

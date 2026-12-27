@@ -239,14 +239,15 @@ and a date in that story's steps: neither gets a file of its own.
 
 ## Writing
 
-- **Format.** Start from `templates/`. Properties at the top (`type`, `status`, `updated`,
-  `sources`, `tags`), `[[links]]` between notes, file names in English.
+- **Format.** Start from `templates/`. Properties at the top (`type`, `project`, `status`,
+  `updated`, `sources`, `tags`), `[[links]]` between notes, file names in English.
 - **What holds now comes first.** A story opens with its conclusion and any checks, in about 30
   lines, so that a reader with one question can act on them alone. Background, steps and figures
   follow, for the owner. Aim for 2 to 7 KB, and never cut evidence to get there.
 - **A story grows with the work.** Work that will span sessions or several pull requests gets its
   story when it starts: background, goal, what will show success, and "in progress" as its outcome.
-  First look in `overview.md` for one that has the same goal, and go on in it. Add a dated step at a
+  First look in `overview.md`, and in an ended epic that covers the subject, for one that has the
+  same goal, and go on in it. Add a dated step at a
   decision or a change of direction, and at a failed attempt or a mistake found: what was thought,
   what was found, what changed. When "What holds now" changed, change it too. Look for what is
   missing before a pull request marked ready, a handoff and a notes save, except the save of an idle
@@ -255,22 +256,28 @@ and a date in that story's steps: neither gets a file of its own.
   link to each other.
 - **An epic holds a large item of work together.** Open one when two stories serve the same large
   goal, or when the owner starts such an item: a folder under the project's `epics/`, with a note of
-  the same name and the stories beside it. The way down is always Home, project, epic, story. An epic
-  belongs to one project and holds that project's stories only; where two projects share a matter,
-  each has its own, and they link to each other under "Related". A story belongs to one epic at most
-  and names it in its `epic` property; one without an epic leaves that line out. When a story moves into an epic, mend the links to it. In the
-  epic a story is one line, the problem and the outcome: keep that line, and the course of the work,
-  up to date. The owner says when an epic ends: then its figures, lessons and open ends are put in
-  order, and the owner confirms it.
+  the same name and the stories beside it. One epic, one goal: split one that has come to hold
+  several. The way down is always Home, project, epic, story.
+  - An epic belongs to one project and holds that project's stories only. Where two projects share a
+    matter, each has its own, and names the other under "Related". Write your own side only.
+  - A story belongs to one epic at most and names it in its `epic` property; one without an epic
+    leaves that line out. When a story moves into an epic, search the vault for its old path and mend
+    each link, and the `Story:` line in your session notes.
+  - The epic holds a summary: one line for each story, the problem and the outcome, and the few
+    figures and lessons that count, each linked to its story. When a story's outcome changes, change
+    its line in the same commit; at a new phase, add it to the course of the work.
+  - The owner says when an epic ends. Put its figures, lessons and open ends in order, and ask the
+    owner to confirm it. In `overview.md` it keeps one line, marked as ended, which says the
+    situations it covers; the rows of its stories move into the epic, with their "Open it when" as a
+    third column. A new story that belongs to it opens it again, and the rows go back.
 - **When the work ends,** put the story in order, conclusion first, move what holds elsewhere to the
   lessons, and ask the owner to confirm it once. Until then it is a draft, under "Still open" in
   `overview.md` with a line on where it stands.
 - **Decisions.** In a table of the options: for, against, verdict; and when to look again.
 - **`overview.md` holds context only:** what the project is, its structure, and one row for each
-  story, under its epic. The problem, the outcome, the figures and the lessons stand in the story alone, so that the
-  overview does not grow with the project or come to disagree with it. A new story gets its row, and
-  a line under "Still open" until the work ends. An epic that has ended keeps one line, which says
-  the situations it covers; the rows of its stories move into the epic, "Open it when" included.
+  story, under its epic. The problem, the outcome, the figures and the lessons stand in the stories,
+  not here, so that the overview does not grow with the project or come to disagree with them. A new
+  story gets its row, and a line under "Still open" until the work ends.
 - **A lesson's title** says the situation and what to do. Quote an error message as it reads, so that
   a search finds it.
 - **Language.** The owner's own: <name it here>. An agent's rule on the language of documents does
