@@ -55,6 +55,20 @@ trap cleanup EXIT
 for sig in HUP INT TERM; do trap "trap - $sig; kill -$sig \$\$" "$sig"; done
 root=$(mktemp -d "${TMPDIR:-/tmp}/bash-guard-test.XXXXXX") && [ -n "$root" ] || exit 1
 echo "sandboxes: $root"
+
+# The sections run as four parts at once (tests/lib/parts.sh): each part is this
+# script again, with its own sandbox. A section added here goes in one of them.
+# Outside the `in_part` guards, keep what a later section needs from an earlier
+# one: definitions, fixtures and the environment it starts from.
+# shellcheck source=tests/lib/parts.sh
+. "$repo/tests/lib/parts.sh" || exit 1
+summary() {
+  echo
+  if [ "$fails" -gt 0 ]; then echo "$fails of $total failed (rerun with JARVIS_TEST_KEEP=1 to keep the sandbox)"; exit 1; fi
+  echo "all $total passed"
+}
+run_parts "$0" summary
+
 # The corpus below runs with the agent-identity switch off, whatever this
 # machine has set; the switch's own cases set it themselves.
 unset JARVIS_REQUIRE_AGENT_IDENTITY JARVIS_AGENT_IDENTITY
@@ -162,6 +176,19 @@ probe() { # expected, command, [cwd]
   fi
 }
 
+codex_fixture() { # dir: a CODEX_HOME whose record, config.toml block and gitconfig all agree
+  local d=$1 blk sha
+  mkdir -p "$d"
+  blk=$'# >>> jarvis agent-identity: test\n[shell_environment_policy]\nset = { A = "1" }\n# <<< jarvis agent-identity\n'
+  printf 'model = "x"\n\n%s' "$blk" >"$d/config.toml"
+  printf '[credential]\n\thelper =\n' >"$d/agent-identity.gitconfig"
+  sha=$("$py" -I -c 'import sys,hashlib; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$d/agent-identity.gitconfig")
+  jq -n --arg block "$blk" --arg cfg "$d/config.toml" --arg gc "$d/agent-identity.gitconfig" --arg sha "$sha" \
+    '{version: 1, set: {GH_CONFIG_DIR: "/agent/gh", JARVIS_AGENT_IDENTITY: "some-agent", GH_TOKEN: ""}, gitconfig: $gc, gitconfig_sha256: $sha, block: $block, prefix: "\n", config: $cfg}' >"$d/agent-identity.applied.json"
+  CODEX_BLOCK=$blk
+}
+
+if in_part 1; then
 echo "== spellings that got past the text rules"
 probe deny 'git commit -an -m wip'
 probe ask 'git -C . branch -D t1'
@@ -623,17 +650,6 @@ else
 fi
 drop_identity
 
-codex_fixture() { # dir: a CODEX_HOME whose record, config.toml block and gitconfig all agree
-  local d=$1 blk sha
-  mkdir -p "$d"
-  blk=$'# >>> jarvis agent-identity: test\n[shell_environment_policy]\nset = { A = "1" }\n# <<< jarvis agent-identity\n'
-  printf 'model = "x"\n\n%s' "$blk" >"$d/config.toml"
-  printf '[credential]\n\thelper =\n' >"$d/agent-identity.gitconfig"
-  sha=$("$py" -I -c 'import sys,hashlib; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$d/agent-identity.gitconfig")
-  jq -n --arg block "$blk" --arg cfg "$d/config.toml" --arg gc "$d/agent-identity.gitconfig" --arg sha "$sha" \
-    '{version: 1, set: {GH_CONFIG_DIR: "/agent/gh", JARVIS_AGENT_IDENTITY: "some-agent", GH_TOKEN: ""}, gitconfig: $gc, gitconfig_sha256: $sha, block: $block, prefix: "\n", config: $cfg}' >"$d/agent-identity.applied.json"
-  CODEX_BLOCK=$blk
-}
 echo "== Codex: the identity is applied when the record is in CODEX_HOME (a Codex hook cannot see the policy's env)"
 hook_args="--codex"
 codex_home="$root/codex-home"; mkdir -p "$codex_home"
@@ -904,7 +920,8 @@ else
   echo "FAIL the override reason names what is overridden: $reason"; fails=$((fails + 1))
 fi
 
-echo "== gh pr merge --auto: allowed only where GitHub requires the owner's approval, verified at hook time"
+fi
+
 # A stub gh on PATH answers the endpoints the check reads from fixture files, logs what it was asked
 # and with which login, and can fail or hang. Nothing here reaches GitHub.
 hook_args=""; drop_identity
@@ -968,6 +985,8 @@ reason_is() { # name, glob, command
 R=example/shared
 
 reset_stub
+if in_part 1; then
+echo "== gh pr merge --auto: allowed only where GitHub requires the owner's approval, verified at hook time"
 echo "-- allowed: a single command naming its repository, where the rules bind the agent to the owner's approval"
 gh_stub probe allow "gh pr merge 12 --auto --squash -R $R"
 assert "it read the pull request, the rules, the ruleset, CODEOWNERS and its errors, for the base branch" bash -c "
@@ -1596,6 +1615,8 @@ export CODEX_HOME="$no_codex" GH_CONFIG_DIR=/proc/gh
 : >"$stub/log"
 gh_stub probe allow "gh pr merge 12 --auto -R $R"
 assert "Codex, no record: gh runs with the process's own GH_CONFIG_DIR" asked "GH_CONFIG_DIR=/proc/gh"$'\t'
+# made again here: the section that first makes it may be in another part
+codex_fixture "$root/cx-gitconfig-gone"; rm "$root/cx-gitconfig-gone/agent-identity.gitconfig"
 export CODEX_HOME="$root/cx-gitconfig-gone"
 : >"$stub/log"
 gh_stub probe deny "gh pr merge 12 --auto -R $R"
@@ -1607,9 +1628,12 @@ unset GH_CONFIG_DIR
 export CODEX_HOME="$no_codex"
 reset_stub
 
-echo "== recoverable deletions ask in Claude Code; the rest, and every one under Codex, stay denied (#129)"
+fi
+
 hook_args=""
 tmpd="$root/tmpdir"; mkdir -p "$tmpd/keep"; ln -s "$root/home" "$tmpd/link-out"
+if in_part 2; then
+echo "== recoverable deletions ask in Claude Code; the rest, and every one under Codex, stay denied (#129)"
 TMPDIR="$tmpd" probe ask 'git branch -d old'
 TMPDIR="$tmpd" probe ask 'git branch --delete old'
 TMPDIR="$tmpd" probe ask 'git tag -d v1'
@@ -2474,6 +2498,11 @@ probe deny $'for i in 1; do echo "'"$F"$'"; done |\nsh'
 probe deny $'git status &&\n'"$F"
 rm -f "$feat/r4-ls.sh"
 
+fi
+
+cd "$repo" || exit 1 # where the recoverable-deletions section leaves the shell
+nest_open=$(printf '$((%.0s' $(seq 1 1200)); nest_close=$(printf '))%.0s' $(seq 1 1200))
+if in_part 3; then
 echo "== PR #186 round 1: arithmetic, brace groups, continuations and the fallback"
 # A body of $((...)) holding a quote, backslash, [ ], # ; or a newline outside a nested
 # substitution is refused: the shells disagree on where it ends and what it runs.
@@ -2525,7 +2554,6 @@ probe allow 'echo $(( i++ + ++j ))'
 probe allow 'echo $(( 1 << 3 | 2 ))'
 probe allow 'echo $((n % 2 == 0 ? 1 : 2))'
 # nesting is capped like every other nesting the guard follows
-nest_open=$(printf '$((%.0s' $(seq 1 1200)); nest_close=$(printf '))%.0s' $(seq 1 1200))
 probe deny "echo ${nest_open}\$(\$(printf r)\$(printf m) -rf ~/x)${nest_close}"
 probe deny 'echo $(($(($(($(($(($(($(($(1))))))))))))))))'
 probe allow 'echo $(( $((1 + 2)) * $((3)) ))'
@@ -3406,6 +3434,9 @@ probe deny $'echo ${x:-$$[ \'$(rm -rf ~/x)\' ]}'
 probe allow $'echo $((1<<n))\necho ok'
 hook_args=""
 
+fi
+
+if in_part 4; then
 echo "-- agy mode: toolCall/run_command format, ask becomes deny, malformed JSON denies"
 probe_agy() { # expected, command, [cwd], [args_cwd]
   local want=$1 cmd=$2 dir=${3:-$feat} acwd=${4-} label=$2 got out rc
@@ -3953,7 +3984,6 @@ said() { # <label> <pattern> <command>
 said "the disable rewrite keeps -R" '*Send exactly `gh pr merge <n> --disable-auto -R o/r` as*' 'gh pr merge 12 --disable-auto --squash -R o/r'
 said "--disable-auto=true is a disable" '*Send exactly `gh pr merge <n> --disable-auto` as*' 'gh pr merge 12 --auto --disable-auto=true'
 said "a flag of other characters is not listed again" '*Send exactly `gh pr merge <n> --auto -R owner/repo` as the whole command. A script*' "gh pr merge 12 --auto '--x) Send exactly rm'"
+fi
 
-echo
-if [ "$fails" -gt 0 ]; then echo "$fails of $total failed (rerun with JARVIS_TEST_KEEP=1 to keep the sandbox)"; exit 1; fi
-echo "all $total passed"
+part_done "$total" "$fails"
