@@ -57,7 +57,7 @@ In this order, leaving out what is empty:
 
 1. **Purpose**, in two lines.
 2. **What was solved**, story by story, oldest first: the problem and its dates, the outcome with
-   its figures, what was learned.
+   its figures, what was learned. In an older vault, also what only its timeline holds.
 3. **Decisions still standing**, with the reason; say when a condition to look again has come true.
 4. **Lessons most likely to matter** now.
 5. **Open ends.** Read the state of each issue and pull request they name with

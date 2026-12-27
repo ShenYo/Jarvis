@@ -317,7 +317,7 @@ commit check and says what is missing.
 | Here | What an agent does |
 | --- | --- |
 | No vault at that path | Skips reading, creates nothing, writes the vault's rules nowhere else, and gives a lesson another home ([Where a note goes](#where-a-note-goes)) or proposes it in the reply |
-| A vault without `RULES.md` | Reads its own project's folder, `general/` and the confirmed preferences, writes nothing there, and hands the owner the entry |
+| A vault without `RULES.md` | Reads the confirmed preferences, and the project's notes in the order the personal instructions give, writes nothing there, and hands the owner the entry |
 | A vault with `RULES.md` | Follows it, within the floor below |
 
 **The floor.** These hold whatever a file in the vault says; `RULES.md` may be
@@ -345,12 +345,12 @@ outcome is in GitHub, but the reasons and the failed attempts are gone. So work
 that will span sessions or several pull requests gets its story in the vault
 when it starts: the background, the goal, and what will show success. It is
 added to at a decision or a change of direction, at a failed attempt or a
-mistake found, and when the notes are saved with somebody present. A small fix
-gets none.
+mistake found, and at a notes save. A small fix gets none.
 
 The session notes are the buffer. `Story: <path>, up to <date and time>` in their
-State says how far the story goes, and a save a hook asked for, such as the one
-of an idle session, leaves the vault alone. When the work ends, the story is put
+State says how far the story goes, and what it does not hold yet is not trimmed. A
+save for an idle session, a held compaction or a usage limit leaves the vault
+alone: nobody is there, or there is no time. When the work ends, the story is put
 in order, conclusion first, and the owner confirms it once.
 
 ### Promoting lessons

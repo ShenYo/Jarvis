@@ -243,14 +243,17 @@ and a date in that story's steps: neither gets a file of its own.
   story when it starts: background, goal, what will show success, and "in progress" as its outcome.
   First look in `overview.md` for one that has the same goal, and go on in it. Add a dated step at a
   decision or a change of direction, and at a failed attempt or a mistake found: what was thought,
-  what was found, what changed. When "What holds now" changed, change it too. Nothing new, nothing
-  to write. A new idea with the same goal goes into the same story; one with another goal gets its
-  own, and the two link to each other.
+  what was found, what changed. When "What holds now" changed, change it too. Look for what is
+  missing before a notes save, a pull request marked ready and a handoff. Nothing new, nothing to
+  write. The main session writes, and reads the file again first: another one may be in it. A new
+  idea with the same goal goes into the same story; one with another goal gets its own, and the two
+  link to each other.
 - **When the work ends,** put the story in order, conclusion first, move what holds elsewhere to the
   lessons, and ask the owner to confirm it once. Until then it is a draft, under "Still open" in
   `overview.md` with a line on where it stands.
 - **Decisions.** In a table of the options: for, against, verdict; and when to look again.
-- **A new story** gets its lines in `overview.md`, and a row in the table there.
+- **`overview.md` keeps up.** A story under way has its line under "Still open"; at its end that
+  becomes a summary and a row in the table.
 - **A lesson's title** says the situation and what to do. Quote an error message as it reads, so that
   a search finds it.
 - **Language.** The owner's own: <name it here>. An agent's rule on the language of documents does
@@ -347,6 +350,8 @@ Two or three sentences: the problem and the outcome. Leave out any section below
 
 ## Background
 
+Why this was done, the goal, and what shows success. Under way: say "in progress" at the top.
+
 ## What happened
 
 ### 1. <step> (<date>)
@@ -384,7 +389,7 @@ tags: []
 
 # Lessons
 
-## <short title>
+## <the situation, and what to do>
 
 - **Status:** draft
 - **Applies when:**

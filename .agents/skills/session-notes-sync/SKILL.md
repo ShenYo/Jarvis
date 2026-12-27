@@ -61,10 +61,16 @@ How to revise:
 - Link issues, pull requests, commits and documents rather than copying them.
   The notes carry what lives nowhere else.
 - State and Open describe now. Rewrite them, and move what finished to Done.
-- What came after the time in a `Story:` line stays until the story holds it.
+- When the personal instructions name a vault, and this work has a story there or
+  is large enough for one, State has the line `Story: <path>, up to <date and
+  time>`. Where it is missing, add it in this save: the story's path and the time
+  of its last change, or `Story: none yet`.
 - Leave out secrets and tokens.
 
-Trim at every run, by what is still needed; only Done goes by age:
+Trim at every run, by what is still needed; only Done goes by age. One rule comes
+before the list: a decision, a failed attempt or a mistake that the story does not
+hold yet stays, with its reason, even when it is linked, finished or proved wrong.
+With `Story: none yet`, that is all of them.
 
 - Done: drop what finished more than 7 days ago.
 - Decisions: one that an issue, pull request or document records becomes one
@@ -89,12 +95,13 @@ If a held automatic compaction asked for these notes, carry on with the work: it
 runs by itself. Otherwise tell the user the path and, unless auto-compact is on,
 suggest they run `/compact` now: only they can.
 
-When the personal instructions name a vault and this work has a story there, or is
-large enough for one, bring the story up to date from these notes: what was
-decided, what failed, what turned out wrong, and why. Write as "Vault drafts" in
-[`session-notes-compact`](../session-notes-compact/SKILL.md#vault-drafts) says, and
-put `Story: <path>, up to <date and time>` in State. When a hook asked for this
-save, leave the vault alone: that line tells the next save where to go on.
+With a `Story:` line in State, bring the story up to date from these notes, or
+start it: what was decided, what failed, what turned out wrong, and why. Write as
+"Vault drafts" in
+[`session-notes-compact`](../session-notes-compact/SKILL.md#vault-drafts) says, then
+set the line to the story's path and the present time. When this save was asked
+for because the session is idle, a compaction is held or a usage limit is near,
+leave the vault alone, and the line as it is: the next save goes on from there.
 
 Then look for expired notes, from the same root:
 `find docs/temp/session-notes -name '*.md' -mtime +29`. A file not saved for 30
