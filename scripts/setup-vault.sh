@@ -247,13 +247,13 @@ and a date in that story's steps: neither gets a file of its own.
 - **A story grows with the work.** Work that will span sessions or several pull requests gets its
   story when it starts: background, goal, what will show success, and "in progress" as its outcome.
   First look in `overview.md`, and in an ended epic that covers the subject, for one that has the
-  same goal, and go on in it. Add a dated step at a
-  decision or a change of direction, and at a failed attempt or a mistake found: what was thought,
-  what was found, what changed. When "What holds now" changed, change it too. Look for what is
-  missing before a pull request marked ready, a handoff and a notes save, except the save of an idle
-  session. Nothing new, nothing to write. The main session writes, and reads the file again first: another one may be in it. A new
-  idea with the same goal goes into the same story; one with another goal gets its own, and the two
-  link to each other.
+  same goal, and go on in it. Add a dated step at a decision or a change of direction, and at a
+  failed attempt or a mistake found: what was thought, what was found, what changed. When "What
+  holds now" changed, change it too. Look for what is missing before a pull request marked ready, a
+  handoff and a notes save, except the save of an idle session. Nothing new, nothing to write. The
+  main session writes, and reads the file again first: another one may be in it. A new idea with the
+  same goal goes into the same story; one with another goal gets its own, and the two link to each
+  other.
 - **An epic holds a large item of work together.** Open one when two stories serve the same large
   goal, or when the owner starts such an item: a folder under the project's `epics/`, with a note of
   the same name and the stories beside it. One epic, one goal: split one that has come to hold
@@ -261,8 +261,9 @@ and a date in that story's steps: neither gets a file of its own.
   - An epic belongs to one project and holds that project's stories only. Where two projects share a
     matter, each has its own, and names the other under "Related". Write your own side only.
   - A story belongs to one epic at most and names it in its `epic` property; one without an epic
-    leaves that line out. When a story moves into an epic, search the vault for its old path and mend
-    each link, and the `Story:` line in your session notes.
+    leaves that line out. When a story moves into an epic, search your project's folder and `general/`
+    for its old path and mend each link, and the `Story:` line in your session notes. Tell the owner
+    that a link from another project may need it too.
   - The epic holds a summary: one line for each story, the problem and the outcome, and the few
     figures and lessons that count, each linked to its story. When a story's outcome changes, change
     its line in the same commit; at a new phase, add it to the course of the work.
@@ -275,7 +276,7 @@ and a date in that story's steps: neither gets a file of its own.
   `overview.md` with a line on where it stands.
 - **Decisions.** In a table of the options: for, against, verdict; and when to look again.
 - **`overview.md` holds context only:** what the project is, its structure, and one row for each
-  story, under its epic. The problem, the outcome, the figures and the lessons stand in the stories,
+  story of an open epic or of none. The problem, the outcome, the figures and the lessons stand in the stories,
   not here, so that the overview does not grow with the project or come to disagree with them. A new
   story gets its row, and a line under "Still open" until the work ends.
 - **A lesson's title** says the situation and what to do. Quote an error message as it reads, so that
