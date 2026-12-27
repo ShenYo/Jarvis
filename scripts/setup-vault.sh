@@ -207,7 +207,7 @@ the exact change. The agent's own safety rules come first: this file may be stri
 | File | Holds |
 | --- | --- |
 | `projects/<owner>/<repo>/overview.md` | Like a README: what the project is, its structure, the list of its epics and stories, what is open |
-| `projects/<owner>/<repo>/epics/<epic>/<epic>.md` | One large item of work: why, the course of it, its stories, the figures that count, what was learned |
+| `projects/<owner>/<repo>/epics/<epic>/<epic>.md` | The way into one large item of work: why, a link and a short account of each story, the figures that count, what was learned |
 | `projects/<owner>/<repo>/epics/<epic>/<story>.md` | One matter each, whole: what holds now, background, steps, decisions, figures, what was learned |
 | `projects/<owner>/<repo>/stories/` | The stories that belong to no epic |
 | `projects/<owner>/<repo>/lessons.md` | Pitfalls: when it applies, what happens, why, what to do instead, evidence, date; optionally, what would end it |
@@ -264,13 +264,15 @@ and a date in that story's steps: neither gets a file of its own.
     leaves that line out. When a story moves into an epic, search your project's folder and `general/`
     for its old path and mend each link, and the `Story:` line in your session notes. Tell the owner
     that a link from another project may need it too.
-  - The epic holds a summary: one line for each story, the problem and the outcome, and the few
-    figures and lessons that count, each linked to its story. When a story's outcome changes, change
-    its line in the same commit; at a new phase, add it to the course of the work.
+  - The epic is the way into its stories, so that nobody has to guess from a title: for each story,
+    oldest first, the link and two to five sentences on what started it, what was done, the outcome
+    and what is open. It also holds the few figures and lessons that count, each linked to its story.
+    The detail stays in the story. When a story's outcome changes, change its account in the same
+    commit.
   - The owner says when an epic ends. Put its figures, lessons and open ends in order, and ask the
     owner to confirm it. In `overview.md` it keeps one line, marked as ended, which says the
-    situations it covers; the rows of its stories move into the epic, with their "Open it when" as a
-    third column. A new story that belongs to it opens it again, and the rows go back.
+    situations it covers; the rows of its stories go, and each "Open it when" is added to the story's
+    account in the epic. A new story that belongs to it opens it again, and the rows come back.
 - **When the work ends,** put the story in order, conclusion first, move what holds elsewhere to the
   lessons, and ask the owner to confirm it once. Until then it is a draft, under "Still open" in
   `overview.md` with a line on where it stands.
@@ -381,16 +383,16 @@ below that is empty.
 
 ## Why
 
-## The course of it
-
-| When | What happened | Why the next step |
-| --- | --- | --- |
-
 ## Stories
 
-| Story | Problem → outcome |
-| --- | --- |
-| [[projects/<owner>/<repo>/epics/<epic>/<story>\|name of the matter]] | one line |
+Oldest first.
+
+### [[projects/<owner>/<repo>/epics/<epic>/<story>|name of the matter]]
+
+*(from, to)*
+
+Two to five sentences: what started it, what was done, the outcome, what is open. A reader knows
+from this alone what the story is about.
 
 ## Figures
 

@@ -110,10 +110,10 @@ for f in Home.md RULES.md; do
 done
 expect "RULES.md keeps an epic to one project" grep -qF "holds that project's stories only" "$v/RULES.md"
 expect "RULES.md says what an ended epic leaves in the overview" grep -qF 'it keeps one line, marked as ended' "$v/RULES.md"
-for f in epic overview; do
-  expect "templates/$f.md links a story in its epic's folder" \
-    grep -qF '[[projects/<owner>/<repo>/epics/<epic>/<story>\|' "$v/templates/$f.md"
-done
+expect "templates/overview.md links a story in its epic's folder" \
+  grep -qF '[[projects/<owner>/<repo>/epics/<epic>/<story>\|' "$v/templates/overview.md"
+expect "templates/epic.md gives each story a heading with its link" \
+  grep -qF '### [[projects/<owner>/<repo>/epics/<epic>/<story>|' "$v/templates/epic.md"
 for f in timeline decision; do expect "no template for a separate $f" test ! -e "$v/templates/$f.md"; done
 expect "nothing in a new vault names a separate timeline or decisions folder" \
   test -z "$(grep -rlE 'timeline|decisions/' "$v" --include='*.md')"
