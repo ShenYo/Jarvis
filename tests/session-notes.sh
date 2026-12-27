@@ -1332,10 +1332,10 @@ check "idle: it waits the whole time first" test $(($(date +%s) - began)) -ge 2
 
 # Leaving at once.
 # A turn a Stop hook caused: only the save's own starts no wait. goal_at: the record
-# Claude Code writes for a goal that is not met. aged: move the record of a wake back.
+# Claude Code writes for a goal that is not met. woke_earlier: move the record of a wake back.
 goal_at() { jq -nc --arg t "$(now_iso "$1")" '{type:"user",isMeta:true,timestamp:$t,hookFeedback:{event:"Stop",text_at:20},message:{content:"Stop hook feedback: [the goal]: not met yet"}}'; }
-woke_file() { echo "$TMPDIR"/jarvis-usage-hint-*/"$(python3 -c 'import hashlib,sys; print(hashlib.sha256((sys.argv[1]+"\0").encode()).hexdigest()[:32])' "$1")".woke.json; }
-aged() { local f; f=$(woke_file "$1"); jq -c '.at -= 3600' "$f" >"$root/woke" && cat "$root/woke" >"$f"; }
+woke_file() { echo "$TMPDIR/jarvis-usage-hint-$(id -u)/$(python3 -c 'import hashlib,sys; print(hashlib.sha256((sys.argv[1]+"\0").encode()).hexdigest()[:32])' "$1").woke.json"; }
+woke_earlier() { local f; f=$(woke_file "$1"); jq -c '.at -= 3600' "$f" >"$root/woke" && cat "$root/woke" >"$f"; }
 transcript < <({ asked_at -100; req 300000 -90; goal_at -80; req 300000 -70; })
 idle "$(idle_json i10 true)"
 check "idle: a turn a goal kept going: wakes" woke
@@ -1352,14 +1352,23 @@ idle "$(idle_json i10 true)"
 check "idle: ...30k added: wakes again" woke
 idle "$(idle_json i10 true)"
 check "idle: ...and counts from there" quiet
-run "$(jq -nc --arg c "$proj" '{hook_event_name:"PostToolBatch",session_id:"i10",cwd:$c}')"; aged i10; idle "$(idle_json i10 true)"
+woke_earlier i10; run "$(jq -nc --arg c "$proj" '{hook_event_name:"PostToolBatch",session_id:"i10",cwd:$c}')"; idle "$(idle_json i10 true)"
 check "idle: ...an hour and a tool batch later: still no wake" quiet
 run "$(prompt i10)"; idle "$(idle_json i10 true)"
 check "idle: ...after a new prompt: wakes" woke
-aged i10; run "$(start i10 compact)"; idle "$(idle_json i10 true)"
-check "idle: ...after a compaction: wakes" woke
+run "$(prompt i10)"; run "$(jq -c '.agent_id="sub"' <<<"$(prompt i10)")"; idle "$(idle_json i10 true)"
+check "idle: ...a subagent's prompt changes nothing: no wake" quiet
+run "$(prompt i10)"; idle "$(idle_json i10 true)"
+check "idle: ...after a second prompt, within the minute too: wakes" woke
+run "$(start i10 compact)"; idle "$(idle_json i10 true)"
+check "idle: ...after a compaction, however soon: wakes" woke
 echo 'not json' >"$(woke_file i10)"; idle "$(idle_json i10 true)"
 check "idle: an unreadable record of the wake: no wake" quiet
+run "$(prompt i10)"; idle "$(idle_json i10 true)"
+check "idle: ...until the next prompt: wakes" woke
+# The directory appears during the wait: before it, the hook would stop at the read.
+(sleep 1.5; mkdir "$(woke_file i10x)") & idle "$(idle_json i10x)" 3,60,0.2; wait $!
+check "idle: the wake cannot be recorded: no wake" quiet
 idle "$(idle_json i11 false sub)"
 check "idle: a subagent: no wake" quiet
 idle "$(idle_json i12 false "" "$open")"

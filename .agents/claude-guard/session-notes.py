@@ -780,10 +780,16 @@ def just_saved(event, transcript):
 
 
 def forget_wake(event):
-    """A new prompt or session: the turns that follow are no longer the save's."""
+    """A new prompt or a compaction: the turns that follow are no longer the save's. The
+    first prompt soon after the wake is the wake's own, and is only marked as seen."""
     path = None if event.get("agent_id") else state_path(event, ".woke")
-    woke = read_cycle(path) if path else {}
-    if woke and time.time() - woke["at"] > WAKE_SECONDS:
+    if not path or not os.path.exists(path):
+        return
+    woke = attempt(read_cycle, path)
+    if (event.get("hook_event_name") == "UserPromptSubmit" and woke and not woke.get("seen")
+            and time.time() - woke["at"] <= WAKE_SECONDS):
+        write_state(path, {**woke, "seen": True})
+    else:
         os.unlink(path)
 
 
