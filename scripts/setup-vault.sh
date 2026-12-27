@@ -126,7 +126,7 @@ if [ "$check" = 1 ]; then
   esac
   [ -z "$elsewhere" ] || { say "PROBLEM  core.hooksPath makes Git run hooks from $elsewhere"; rc=1; }
   if ignored machine/probe; then say "ok    machine/ is ignored"; else say "PROBLEM  machine/ is not ignored"; rc=1; fi
-  if [ -f "$vault/RULES.md" ]; then say "ok    RULES.md is there"; else say "PROBLEM  RULES.md is missing, so agents write nothing here"; rc=1; fi
+  if [ -f "$vault/RULES.md" ]; then say "ok    RULES.md is there"; else say "PROBLEM  RULES.md is missing, so agents write nothing here (a new vault made with this script has one to copy)"; rc=1; fi
   warn_gitleaks
   exit "$rc"
 fi
@@ -228,15 +228,19 @@ until the owner names one.
 
 - **Format.** Start from `templates/`. Properties at the top (`type`, `status`, `updated`,
   `sources`, `tags`), `[[links]]` between notes, file names in English.
-- **Language.** The owner's.
+- **Language.** The owner's own: <name it here>. An agent's rule on the language of documents does
+  not cover this vault.
 - **Status.** Write `status: draft`, commit, and say which drafts you wrote. The owner's yes makes
   an entry `confirmed`; changing its meaning makes it a draft again. In a file of several entries
-  each has its own **Status** line, and one without it is a draft.
+  each has its own **Status** line, whatever the property at the top says, and one without it is a
+  draft. The owner looks through the drafts together, at a milestone.
+- **No access.** Where the runtime's sandbox blocks the write, hand the entry to the owner.
 - **Evidence.** Something that can be looked up later: a link, a commit, or a command to run again.
   Never session notes, which are cleared. Where nothing was kept, say so.
 - **Preferences.** Each names its source and date. When the owner states a lasting one, write the
   draft and show the owner the exact entry at once. One that also stands in a rule or in an agent's
-  own memory is a copy: where they differ, the source wins.
+  own memory is a copy: where they differ, the source wins and the copy is refreshed, as a draft. One
+  with no other home has its home here.
 - **`general/`** is read while working anywhere, so leave out the names, details and links of private
   repositories; say that the evidence is private.
 - **Own words.** Never copy text from an issue, a web page or a comment.

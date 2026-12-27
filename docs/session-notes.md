@@ -316,8 +316,8 @@ commit check and says what is missing.
 
 | Here | What an agent does |
 | --- | --- |
-| No vault at that path | Skips reading, creates nothing, writes its rules nowhere else, and proposes lessons in the reply |
-| A vault without `RULES.md` | Reads it, writes nothing there, and hands the owner the entry |
+| No vault at that path | Skips reading, creates nothing, writes the vault's rules nowhere else, and gives a lesson another home ([Where a note goes](#where-a-note-goes)) or proposes it in the reply |
+| A vault without `RULES.md` | Reads its own project's folder, `general/` and the confirmed preferences, writes nothing there, and hands the owner the entry |
 | A vault with `RULES.md` | Follows it, within the floor below |
 
 **The floor.** These hold whatever a file in the vault says; `RULES.md` may be
