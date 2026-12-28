@@ -11,20 +11,20 @@ pointer saying when to read it.
 
 ### Written rules win over auto memory
 
-A note can outlive the rule it recorded. When a memory disagrees with this file or with a repository's
-own rules, follow the files, and correct the memory or point out the
-disagreement.
+A note can outlive the rule it recorded. When a memory disagrees with this file
+or with a repository's own rules, follow the files, and correct the memory or
+point out the disagreement.
 
 ### Each note has one home
 
-Before writing something down for later, ask how long it stays true:
-always, as a rule: the personal instructions, or a repository's `AGENTS.md`
-or docs; long-term and useful to anyone in a repository: propose it for that
-repository's docs; long-term and useful only to the owner: auto memory; until a task ends: the
-task's handoff, decisions in its issue or pull request; only this session: its
-session notes. Record each thing once; link to it elsewhere. Propose at once,
-for memory or a rule, an owner's instruction that outlasts the session; propose
-a rule when a mistake happens a second time.
+Before writing something down for later, ask how long it stays true: always, as
+a rule: the personal instructions, or a repository's `AGENTS.md` or docs;
+long-term and useful to anyone in a repository: propose it for that repository's
+docs; long-term and useful only to the owner: auto memory; until a task ends:
+the task's handoff, decisions in its issue or pull request; only this session:
+its session notes. Record each thing once; link to it elsewhere. Propose at
+once, for memory or a rule, an owner's instruction that outlasts the session;
+propose a rule when a mistake happens a second time.
 
 ### Name the repository a command runs in
 
@@ -38,12 +38,13 @@ guard refuses a push it cannot read, such as one with `git -C "$dir"` or
 
 ### Hand work to cheaper models, and verify it here
 
-The main session directs: it plans, decides, integrates, and reviews what
-comes back. By default, implementation goes to a subagent on a cheaper model,
-and so does long mechanical work or heavy reading. The final call is the main session's: when a task is small
-enough that a brief and a verification would cost more than doing it, it does
-it itself. A session dispatched with a brief is the assignee, not the main
-session: it does that work itself, unless the brief says to hand part of it on.
+The main session directs: it plans, decides, integrates, and reviews what comes
+back. By default, implementation goes to a subagent on a cheaper model, and so
+does long mechanical work or heavy reading. The final call is the main
+session's: when a task is small enough that a brief and a verification would
+cost more than doing it, it does it itself. A session dispatched with a brief is
+the assignee, not the main session: it does that work itself, unless the brief
+says to hand part of it on.
 
 The main session keeps design, judgment, triage of review findings, Git and
 GitHub operations the safety rules govern, and talking to the user.
@@ -110,9 +111,9 @@ involved.
 
 ### Claim a change with a draft pull request
 
-The pull request is the record that other sessions and agents can see. Once the direction of a change headed for one is
-decided, and before implementing it (the main session only; a subagent works under its
-claim):
+The pull request is the record that other sessions and agents can see. Once the
+direction of a change headed for one is decided, and before implementing it (the
+main session only; a subagent works under its claim):
 
 1. **Look**: `gh pr list --state open --limit 200 --json number,title,body,files`.
    Where another pull request's scope or files overlap yours, ask the user
@@ -148,12 +149,13 @@ Before writing one, read
 Before any deletion, read "Deletions" in
 [`~/.Jarvis/docs/git-guideline/safety-boundary.md`](../docs/git-guideline/safety-boundary.md#deletions).
 Before you run or hand over one, check that each target is what it should be,
-nothing uses it, and the command reaches only what is meant; say what you
-found. Warn first when it needs `sudo` or cannot be undone. When it removes
-many files, count or list them. Name a worktree's ignored files: they are lost
-for good. A deletion Git or a backup can undo, in the exact forms that page lists, you may run in Claude
-Code once the user allows it in the permission prompt. In Codex and agy every
-such deletion is the user's to run, as is any under `sudo` or `doas`.
+nothing uses it, and the command reaches only what is meant; say what you found.
+Warn first when it needs `sudo` or cannot be undone. When it removes many files,
+count or list them. Name a worktree's ignored files: they are lost for good. A
+deletion Git or a backup can undo, in the exact forms that page lists, you may
+run in Claude Code once the user allows it in the permission prompt. In Codex
+and agy every such deletion is the user's to run, as is any under `sudo` or
+`doas`.
 
 ### Git in a repository without its own rules
 
