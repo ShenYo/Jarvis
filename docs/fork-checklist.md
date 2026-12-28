@@ -1,7 +1,7 @@
 # Forking Jarvis
 
 > **中文摘要**：這份清單給 fork Jarvis 的人：三個採用階段各加了什麼、clone 到 `~/.Jarvis`、
-> 把 CODEOWNERS 換成自己並重建 ruleset（記得啟用 Actions）、換掉
+> 把 CODEOWNERS 換成自己、先發佈修改再套用 ruleset（記得啟用 Actions）、換掉
 > `.agents/instructions.personal.md` 與 model table、哪些指向 owner 的地方仍在作用必須改、哪些是歷史紀錄可以留著，
 > 以及 fork 不會得到 owner 的 machine account 與 GitHub 設定。fork 是一次性的快照，
 > 不保證 upstream 日後能乾淨地 merge 進來。
@@ -106,8 +106,8 @@ taste as its own rules. The file is built from two others:
    also lists the instruction files the session loaded.
 5. Put your own models in the table in section 2 of
    [`dispatch/model-routing.md`](./dispatch/model-routing.md#2-tier--model),
-   marked `PERSONAL`. Keep the four tiers and the two `routing-table` marker
-   lines. Then run `python3 scripts/check-model-routing.py`: exit 1 means a row
+   marked `PERSONAL`. Keep the four tiers, the three CLI columns, also of a CLI
+   you do not use, and the two `routing-table` marker lines. Then run `python3 scripts/check-model-routing.py`: exit 1 means a row
    needs an edit.
 
 ### An example to copy
@@ -174,6 +174,10 @@ bash scripts/build-instructions.sh
 git add .agents/instructions.personal.md .agents/AGENTS.md
 git commit
 ```
+
+The pre-push hook refuses a push of `main`. Publish the update from a branch,
+with a merge commit, as in
+[Publish your edits](#publish-your-edits-then-apply-the-ruleset).
 
 A fork made before the two sources existed has no personal file of its own the
 first time, so leave out the `git show` line. Move your own edits from your old
@@ -249,6 +253,10 @@ Publish before you apply the ruleset (section 2). The code-owner rule reads
 `CODEOWNERS` from `main`, and until your pull request is merged, that file
 names the upstream owner.
 
+The push goes over https, so sign in first: `gh auth login`, then
+`gh auth setup-git`. An SSH remote of your own works too. Applying the ruleset
+needs `gh` in any case.
+
 The pre-push hook refuses a push of `main`, so use a branch and a pull request.
 In your own terminal, add each file you changed by name. `git status` lists
 them; the two in the `git add` line are only the start:
@@ -275,8 +283,8 @@ git pull --ff-only
 ```
 
 Now [apply the ruleset](./git-guideline/safety-boundary.md#applying-the-ruleset-and-settings).
-From then on you cannot approve your own pull request. You can still merge it
-by hand as the repository admin, the ruleset's bypass actor
+From then on a pull request needs an approval, and GitHub does not let you
+approve your own. You can still merge it by hand as the repository admin, the ruleset's bypass actor
 ([section 5](#5-what-a-fork-does-not-get)).
 
 ## 5. What a fork does not get
