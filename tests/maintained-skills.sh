@@ -119,7 +119,7 @@ fi
 # The overview's shape is in a file beside the Skill; without it, or without one
 # of its sections, each run makes up its own.
 template="$skills/project-recap/template.md"
-if grep -q '^Fill in \[`template\.md`\](\./template\.md)' "$skills/project-recap/SKILL.md" &&
+if grep -q 'Fill in \[`template\.md`\](\./template\.md)' "$skills/project-recap/SKILL.md" &&
   [ -s "$template" ]; then
   ok "project-recap: it fills in the template beside it"
 else

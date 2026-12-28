@@ -51,16 +51,23 @@ Read enough to fill the template, not everything. Open one more document, issue
 or pull request only when a line cannot be written without it.
 
 1. **The repository:** the README, and the list of files under `docs/`.
-2. **GitHub**, with `gh`. Give every list `--limit 200`, since the default
-   stops at 30 without saying so; a list that comes back with 200 was cut, and
-   the sources line says so.
-   - Open issues, with `number,title,url,updatedAt,body`. The bodies show which
-     issues group others (epics) and which name a date or a condition to come
-     back to. For each of those dates read the issue's comments too: a later
-     one may have moved it.
-   - Open pull requests, with `number,title,url,isDraft,body`.
+2. **GitHub**, with `gh`. Give every list `-R <owner>/<repo>`, the name from
+   step 2, and `--limit 200`, since the default stops at 30 without saying so;
+   a list that comes back with 200 was cut, and the sources line says so.
+   - Open issues, with `number,title,url,updatedAt`. Then, from the bodies, only
+     the lines that name an epic or a date:
+
+     ```sh
+     gh issue list -R <owner>/<repo> --state open --limit 200 --json number,title,body --jq '.[] | "#\(.number) \(.title)", (.body | split("\n")[] | select(test("epic|20[0-9]{2}-[0-9]{2}-[0-9]{2}"; "i")) | .[0:300])'
+     ```
+
+     Read the whole body of each issue that groups others (an epic). For each
+     date still to come, read that issue's comments too: a later one may have
+     moved it.
+   - Open pull requests, with `number,title,url,isDraft`.
    - Where the vault gives no epics, the pull requests merged in the last 30
-     days, with `number,title,url`.
+     days: `--state merged --search 'merged:>=<date>'`, with
+     `number,title,url,mergedAt`.
 3. **The vault's folder for the project:** `overview.md`, the epic pages and
    `lessons.md`. Link the stories; do not read them.
 
