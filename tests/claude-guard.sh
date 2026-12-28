@@ -202,6 +202,31 @@ check "upgrade: the SessionEnd entry is added" q '.hooks.SessionEnd | length == 
 run_with "$old"
 check "removal: the idle save and its SessionEnd entry leave the settings" q '(.hooks.Stop | length == 1) and ((.hooks.SessionEnd // []) == [])'
 
+# 1c. A change to settings.json between the read and the write is caught, also
+#     when the file appears or cannot be read any more: a jq shim makes the
+#     change when the script is about to write.
+real_jq=$(command -v jq)
+for change in saved appears directory; do
+  sandbox
+  mkdir -p "$dir/shim"
+  cat >"$dir/shim/jq" <<EOF
+#!/bin/sh
+if [ "\$#" = 1 ] && [ "\$1" = . ] && [ ! -e "$dir/shim/done" ]; then
+  : >"$dir/shim/done"
+  if [ $change = directory ]; then mv "$s" "$dir/moved"; mkdir "$s"
+  else echo '{"saved": "meanwhile"}' >"$s"; fi
+fi
+exec "$real_jq" "\$@"
+EOF
+  chmod +x "$dir/shim/jq"
+  [ "$change" = appears ] || echo '{"model": "opus"}' >"$s"
+  PATH="$dir/shim:$PATH" run; rc=$?
+  check "concurrent, $change: exit 2, and says so" test "$rc" = 2 -a "$(grep -c 'changed while this ran' "$dir/out")" = 1
+  check "concurrent, $change: no backup, no stray temp file" test ! -e "$s.guard-backup" -a "$(ls "$dir" | grep -c 'settings.json\.')" = 0
+  if [ "$change" = directory ]; then check "concurrent, $change: the directory is empty" test -z "$(ls -A "$s")"
+  else check "concurrent, $change: the other writer's file is intact" q '. == {"saved": "meanwhile"}'; fi
+done
+
 # 2. Existing settings: everything the person wrote survives.
 sandbox
 cat >"$s" <<'EOF'

@@ -288,7 +288,7 @@ tmp=$(mktemp "$settings.XXXXXX")
 jq . <<<"$merged" >"$tmp"
 # Someone may have saved the file since it was read; writing now would drop
 # their change.
-if [ -e "$settings" ]; then now=$(cksum <"$settings"); else now=absent; fi
+if [ -e "$settings" ]; then now=$(cksum <"$settings") || now=unreadable; else now=absent; fi
 if [ "$now" != "$read_sum" ]; then
   rm -f "$tmp"
   die "$settings changed while this ran; nothing was written, run it again"
