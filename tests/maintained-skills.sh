@@ -116,6 +116,15 @@ else
   ok "project-recap: the model may call it, so agy lists it"
 fi
 
+# The overview's shape is in a file beside the Skill; without it each run makes
+# up its own.
+if grep -q '](\./template\.md)' "$skills/project-recap/SKILL.md" &&
+  [ -s "$skills/project-recap/template.md" ]; then
+  ok "project-recap: the template it fills in is there"
+else
+  bad "project-recap: the template it fills in is there"
+fi
+
 # A pull that changes the machine is the owner's to start.
 if grep -q '^disable-model-invocation: true$' "$skills/jarvis-update/SKILL.md" &&
   grep -q 'allow_implicit_invocation: false' "$skills/jarvis-update/agents/openai.yaml"; then
