@@ -69,6 +69,7 @@ ran() { [ "$(tr '\n' ';' <"$RAN")" = "$1" ]; }
 fresh pull
 run
 expect "a machine that is behind: exit 0" [ "$code" = 0 ]
+expect "a machine that is behind: no note" [ "$(grep -c 'note: main has' "$log")" = 0 ]
 expect "it runs the pulled bootstrap, then the pulled doctor" ran "bootstrap new;doctor new;"
 
 fresh branch
@@ -92,6 +93,7 @@ fresh ahead
 git -C "$m" pull -q
 git -C "$m" commit -q --allow-empty -m "chore: local"
 run
+expect "only ahead: exit 0" [ "$code" = 0 ]
 expect "only ahead: it says so" grep -q 'note: main has local commits' "$log"
 
 fresh stop
@@ -99,6 +101,11 @@ BOOTSTRAP_RC=3 run
 expect "a person-only step: exit 3" [ "$code" = 3 ]
 expect "a person-only step: the doctor does not run" ran "bootstrap new;"
 expect "a person-only step: it says to run update.sh again" grep -q 'scripts/update.sh$' "$log"
+
+fresh failed
+BOOTSTRAP_RC=1 run
+expect "a failed setup step: exit 1" [ "$code" = 1 ]
+expect "a failed setup step: the doctor does not run" ran "bootstrap new;"
 
 fresh problem
 DOCTOR_RC=1 run
