@@ -13,7 +13,7 @@ const JUDGE =
   'f="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/jarvis-session-notes.py"; [ -r "$f" ] || exit 0; ' +
   'py=/usr/bin/python3; [ -x "$py" ] || py=python3; exec "$py" -I "$f" --idle-compact'
 
-async function compactIfDue($: EngineInterface) {
+async function compactIfDue($: EngineInterface, stillIdle: () => boolean) {
   try {
     const { transcriptPath } = await $.session.info()
     const { exitCode, stdout } = await $.process.run(['/bin/sh', '-c', JUDGE], {
@@ -25,7 +25,7 @@ async function compactIfDue($: EngineInterface) {
       }),
       timeoutMs: 10_000,
     })
-    if (exitCode !== 0 || stdout.trim() !== 'compact') return
+    if (exitCode !== 0 || stdout.trim() !== 'compact' || !stillIdle()) return
     // Rejects while a turn runs: the session is then not idle.
     const { skip } = await $.session.compact()
     $.ui.log(skip ? `idle compaction skipped: ${skip}` : 'idle compaction done', { to: 'debug' })
@@ -36,6 +36,7 @@ async function compactIfDue($: EngineInterface) {
 
 export const register: Register = (on) => {
   let timer: Timer | undefined
+  let compacting = false
   const stop = () => {
     timer?.cancel()
     timer = undefined
@@ -48,14 +49,24 @@ export const register: Register = (on) => {
   on('turn.complete', ($, e, next) => {
     if (e.agentId === undefined) {
       stop()
-      timer = $.clock.after(WAIT_MS, () => void compactIfDue($))
+      // A new turn or a finished compaction replaces or clears the timer.
+      const mine = $.clock.after(WAIT_MS, () => {
+        if (!compacting) void compactIfDue($, () => timer === mine && !compacting)
+      })
+      timer = mine
     }
     return next(e)
   })
   on('session.compact', async ($, e, next) => {
-    const result = await next(e)
-    if (e.agentId === undefined && e.trigger !== 'precompute' && result.skip === undefined) stop()
-    return result
+    if (e.agentId !== undefined || e.trigger === 'precompute') return next(e)
+    compacting = true
+    try {
+      const result = await next(e)
+      if (result.skip === undefined) stop()
+      return result
+    } finally {
+      compacting = false
+    }
   })
   on('session.end', ($, e, next) => {
     stop()

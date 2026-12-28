@@ -1475,7 +1475,7 @@ for window in five_hour seven_day; do
   check "due: ...used up: no" not_due
 done
 rm -f "$CLAUDE_USAGE_CACHE_FILE"
-transcript < <({ asked_at -3420; wrote 0 1000 -3360; }); old_notes d10 3370; due d10
+transcript < <({ asked_at -3420; wrote 0 1000 -3360; }); old_notes d10 3350; due d10
 check "due: a five-minute cache: no" not_due
 rm -f "$tpath"; due d1
 check "due: no transcript: no, and quietly" not_due

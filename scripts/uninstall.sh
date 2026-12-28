@@ -253,7 +253,7 @@ if [ "$guard_stop" = 0 ]; then
   done
   if [ "$act" = 1 ] && [ -d "$module" ] && [ ! -L "$module" ]; then
     rmdir "$module/.claude-plugin" "$module/hooks" "$module" 2>/dev/null || true
-    [ ! -d "$module" ] || left "$module" "still holds files this script did not put there; look, and delete it by hand"
+    [ ! -d "$module" ] || left "$module" "still holds files this script did not put there: Claude Code itself writes .claude-plugin/types and tsconfig.json there; look, and delete it by hand"
   fi
 else
   guard_leave_all

@@ -54,13 +54,16 @@ hook_srcs=("$here/.agents/claude-guard/bash-guard.py" "$here/.agents/claude-guar
 hook_dsts=("$claude_home/hooks/claude-guard.py" "$claude_home/hooks/jarvis-session-notes.py"
            "$claude_home/hooks/jarvis-shell-syntax.py" "$claude_home/hooks/jarvis-review-round.py"
            "$claude_home/hooks/jarvis-doctor.py")
+
+module="$claude_home/skills/jarvis-idle-compact"
+module_srcs=() module_dsts=()
 for f in .claude-plugin/plugin.json hooks/hooks.json hooks/register.ts; do
-  hook_srcs+=("$here/.agents/claude-guard/idle-compact/$f")
-  hook_dsts+=("$claude_home/skills/jarvis-idle-compact/$f")
+  module_srcs+=("$here/.agents/claude-guard/idle-compact/$f")
+  module_dsts+=("$module/$f")
 done
 
 jq -e 'type == "object"' "$guard" >/dev/null 2>&1 || die "$guard is not a JSON object"
-for src in "${hook_srcs[@]}"; do
+for src in "${hook_srcs[@]}" "${module_srcs[@]}"; do
   [ -f "$src" ] || die "$src is missing"
 done
 
@@ -172,6 +175,25 @@ in_checkout() { # destination
   top=$(cd -P "$here" && /bin/pwd -P)
   case "$d/" in "$top"/*) printf '%s\n' "$d" ;; *) return 1 ;; esac
 }
+
+# The module is a convenience, the guard is not: a skills folder it cannot go into
+# leaves the module out, with a line that says so, and never stops the guard.
+module_skipped=''
+for d in "$claude_home/skills" "$module"; do
+  if [ ! -d "$d" ] && { [ -e "$d" ] || [ -L "$d" ]; }; then
+    module_skipped="$d is not a folder, or a link to nothing"
+    break
+  fi
+done
+if [ -z "$module_skipped" ] && at=$(in_checkout "$module/plugin"); then
+  module_skipped="$module resolves inside this checkout ($at)"
+fi
+if [ -n "$module_skipped" ]; then
+  echo "apply-claude-guard: idle-compact module left out: $module_skipped"
+else
+  hook_srcs+=("${module_srcs[@]}")
+  hook_dsts+=("${module_dsts[@]}")
+fi
 
 settings_same=0
 [ "$(jq -S . <<<"$current")" = "$(jq -S . <<<"$merged")" ] && settings_same=1

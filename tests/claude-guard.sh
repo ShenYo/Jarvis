@@ -279,6 +279,24 @@ check "idle-compact module drift: --check exit 1" test "$rc" = 1
 run
 check "idle-compact module drift: run restores it" cmp -s "$repo/.agents/claude-guard/idle-compact/hooks/register.ts" "$dir/skills/jarvis-idle-compact/hooks/register.ts"
 
+# 3b2. A skills folder the module cannot go into: the guard is installed without it.
+no_module() { # name; $1's sandbox is ready
+  run; rc=$?
+  check "$1: the guard is installed all the same" test "$rc:$(q '.hooks.PreToolUse | length > 0' && [ -f "$dir/hooks/claude-guard.py" ] && echo y)" = 0:y
+  check "$1: ...and the module's absence is said" grep -q 'idle-compact module left out' "$dir/out"
+  run --check; rc=$?
+  check "$1: then --check exit 0" test "$rc" = 0
+}
+sandbox; ln -s "$root/nowhere" "$dir/skills"; no_module "skills is a link to nothing"
+sandbox; echo x >"$dir/skills"; no_module "skills is a file"
+sandbox; mkdir "$dir/skills"; ln -s "$root/nowhere" "$dir/skills/jarvis-idle-compact"; no_module "the module folder is a link to nothing"
+sandbox; script=$(alt_guard .); co=${script%/scripts/*}; mkdir -p "$co/.agents/skills"; ln -s "$co/.agents/skills" "$dir/skills"
+run_with "$script"; rc=$?
+check "skills linked into the checkout: the guard is installed all the same" test "$rc:$([ -f "$dir/hooks/claude-guard.py" ] && [ -f "$s" ] && echo y)" = 0:y
+check "skills linked into the checkout: nothing is written there" test -z "$(ls -A "$co/.agents/skills")"
+sandbox; mkdir "$dir/elsewhere"; ln -s "$dir/elsewhere" "$dir/skills"; run
+check "skills linked outside the checkout: the module goes there" test -f "$dir/elsewhere/jarvis-idle-compact/hooks/register.ts"
+
 # 3c. A destination that is a link, even to an identical file, is not a copy.
 for pair in claude-guard.py:bash-guard.py jarvis-session-notes.py:session-notes.py jarvis-shell-syntax.py:shell-syntax.py jarvis-review-round.py:review-round.py jarvis-doctor.py:doctor-check.py; do
   hook_file=${pair%%:*}; target="$repo/.agents/claude-guard/${pair#*:}"

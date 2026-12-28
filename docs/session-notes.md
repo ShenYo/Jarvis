@@ -2,7 +2,7 @@
 
 > **中文摘要**：context 越大，每次 request 讀 cache 的成本越高；離開超過 cache 的存活時間再回來，還要把整段 context 重寫一次。所以在自然段落壓縮比較划算，但壓縮會丟掉細節。
 >
-> `session-notes-sync` skill 會在壓縮前把 session 的工作狀態寫進專案的 `docs/temp/session-notes/<session id>.md`，每次都改寫同一個檔案。Claude Code 的一個 hook 讓這件事自動：context 超過 300k 時提醒 agent 在段落點自己更新筆記（auto compact 沒開才建議 `/compact`），壓縮後再提醒 agent 先讀筆記。開啟 auto compact 後，筆記過期時它會先擋下壓縮並請 agent 存檔；擋滿 20 次或 context 約 450k 時放行，不會卡住。開啟 auto compact 是 owner 自己做。開啟後，session 閒置 30 分鐘時，背景的 Stop hook 會叫醒 agent 存一次筆記（同時刷新一小時的 cache），之後 Claude Code 內建的 idle compaction 就能在 cache 過期前壓縮。同一個 hook 也讀 status line 寫出的用量檔：5 小時額度用掉 90%、95%（每週額度只有 95%）時各提醒一次，turn 進行中也會提醒，讓 agent 在額度用完前停手、存筆記；沒有那個檔就不出聲。
+> `session-notes-sync` skill 會在壓縮前把 session 的工作狀態寫進專案的 `docs/temp/session-notes/<session id>.md`，每次都改寫同一個檔案。Claude Code 的一個 hook 讓這件事自動：context 超過 300k 時提醒 agent 在段落點自己更新筆記（auto compact 沒開才建議 `/compact`），壓縮後再提醒 agent 先讀筆記。開啟 auto compact 後，筆記過期時它會先擋下壓縮並請 agent 存檔；擋滿 20 次或 context 約 450k 時放行，不會卡住。開啟 auto compact 是 owner 自己做。開啟後，session 閒置 30 分鐘時，背景的 Stop hook 會叫醒 agent 存一次筆記（同時刷新一小時的 cache），之後 Claude Code 內建的 idle compaction 就能在 cache 過期前壓縮；用量接近上限而它沒有執行時，由我們的 module 在約 56 分鐘時補上。同一個 hook 也讀 status line 寫出的用量檔：5 小時額度用掉 90%、95%（每週額度只有 95%）時各提醒一次，turn 進行中也會提醒，讓 agent 在額度用完前停手、存筆記；沒有那個檔就不出聲。
 >
 > 筆記只給同一個 session 在壓縮後讀，不是新 session 的入口；跨 session 的接手另寫以 task 命名的 handoff：每個 task 一個檔案（main worktree 的 `docs/temp/handoff/<task>.md`），每天一個 `## YYYY-MM-DD` section，標頭有 `Status`（`active` 或 `done`）、`Tracks`、`Worktree`；task 完成的 session 把它改成 `done`，刪檔要 owner 授權。複製所需內容而不連結筆記，決策與待辦則留在 GitHub issue 與 PR；repository 自己的 handoff 規則優先。
 >
@@ -216,7 +216,8 @@ context from a warm cache, and save writing all of it again at your return. So b
 the limit is used up. Where Claude Code does not compact, a hooks module of ours does:
 [`idle-compact`](../.agents/claude-guard/idle-compact/hooks/register.ts), which
 `apply-claude-guard.sh` installs as `~/.claude/skills/jarvis-idle-compact/`, where every session
-loads it by itself. 56 minutes after a turn of the main session, with no newer turn and no
+loads it by itself. Where that skills folder is a link into this checkout or to nothing, the
+installer says so and leaves the module out. 56 minutes after a turn of the main session, with no newer turn and no
 compaction, it runs `session-notes.py --idle-compact`, and compacts when that answers yes:
 
 - the last request is 55 to 59 minutes old, and wrote to the one-hour cache;
