@@ -204,7 +204,7 @@ except after a tool call or subagent that ran that long.
 
 Claude Code decides when to compact. On 2.1.358 Sonnet 5.6 tried it 54 minutes after
 its last request (2026-12-24), while Haiku 5.5 with the same context, in four tries,
-never did. Near the weekly usage limit it seems to be skipped: users report it from about 75%
+never did; on 2026-12-28 Haiku 5.5 was compacted at 54 minutes too. Near the weekly usage limit it seems to be skipped: users report it from about 75%
 used ([claude-code #118380](https://github.com/anthropics/claude-code/issues/118380)),
 and at 84% three idle sessions of ours were woken and saved, but never compacted
 ([#256](https://github.com/ShenYo/Jarvis/issues/256)). The module below then compacts instead.
@@ -227,7 +227,7 @@ compaction, it runs `session-notes.py --idle-compact`, and compacts when that an
 - no usage limit is used up.
 
 Its compaction is recorded as `manual`, with no `/compact` typed before it, so the `PreCompact`
-hold does not see it. It also compacts a Haiku session, which Claude Code leaves alone.
+hold does not see it.
 Loading a module this way was checked on 2.1.358; an older Claude Code that knows no modules
 ignores the folder.
 
