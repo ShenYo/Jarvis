@@ -199,6 +199,15 @@ bash ~/.Jarvis/scripts/apply-codex-guard.sh --trust
 **Person-only：** 在 Codex 的 `/hooks` 裡信任這支 hook。`bootstrap.sh` 會先套用各個 guard（包含 `~/.gemini/config` 存在時的 agy guard），然後停在這裡，直到
 `--trust` 成功。
 
+接著安裝 [status line](./statusline.md)：
+
+```sh
+bash ~/.Jarvis/scripts/apply-statusline.sh
+```
+
+Claude Code、Codex 與 agy 之中，config 目錄存在的那幾個，它會複製 status line 腳本並設定 status line。檢查：
+`bash ~/.Jarvis/scripts/apply-statusline.sh --check` 以 0 離開。
+
 選用，而且 person-only：告訴 Claude Code 的 auto-mode classifier 這台機器信任哪些 repository。在 Claude Code 裡，從
 Jarvis checkout（`~/.Jarvis`）內執行 `/auto-mode-setup`；從 home 目錄執行的話，它描述的是沒有 remote 的
 目錄。它會先問要加到現有的 environment 清單還是取代：選加入，因為取代會丟掉手動補上的 repository 和
@@ -400,6 +409,7 @@ clone 不會還原 vault 本來就不收的東西：被 Git ignore 的 `machine/
 | `git -C ~/.Jarvis config --get core.hooksPath` | `.githooks` | 1 |
 | `bash ~/.Jarvis/scripts/apply-claude-guard.sh --check` | `already carry the guard` | 2 |
 | `bash ~/.Jarvis/scripts/apply-codex-guard.sh --check` | `already carry the guard`，接著是 `trust: OK - Codex trusts the Jarvis guard entry` | 2 |
+| `bash ~/.Jarvis/scripts/apply-statusline.sh --check` | `all installed statusline scripts and settings match the repository` | 2 |
 | `bash ~/.Jarvis/scripts/apply-agent-identity.sh --check` | `state: applied`、`Next: nothing — the identity is already applied; a new Claude Code session uses it`、`all checks passed` | 只有 3 |
 | `bash ~/.Jarvis/scripts/apply-agent-identity.sh --check --codex` | `state: applied`、`Next: nothing — the identity is already applied; a new Codex session uses it`、`all checks passed` | 只有 3 |
 | `bash ~/.Jarvis/scripts/apply-agent-identity.sh --check --agy` | `state: applied`、`Next: nothing — the identity is already applied; launch agy through ~/.gemini/config/bin/agy`、`all checks passed` | 只有 3 |
