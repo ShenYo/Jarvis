@@ -312,6 +312,17 @@ mrun --remove
 { [ "$rc" = 0 ] && [ -e "$M/hooks/register.ts" ] && [ -e "$M/note.txt" ] && [ ! -e "$M/hooks/hooks.json" ] && [ ! -e "$M/.claude-plugin" ] &&
   logg "^left     $M/hooks/register.ts  (not byte-identical" && logg "^left     $M  (still holds files"; } &&
   ok "module: an edited file and a foreign one stay, the rest goes" || bad "module: edited file" "$log"
+# Linked to the checkout, the module's files are the checkout's own. A copy of the checkout stands in.
+for link in . hooks; do
+  mini "modlink${link#.}" nobridge; M="$CFG/skills/jarvis-idle-compact"; co="$root/$MN/checkout"
+  mkdir -p "$co/.agents/skills"; cp -R "$repo/scripts" "$co/scripts"; cp -R "$repo/.agents/claude-guard" "$co/.agents/claude-guard"
+  if [ "$link" = . ]; then mv "$M" "$root/$MN/moved"; ln -s "$co/.agents/claude-guard/idle-compact" "$M"
+  else mv "$M/hooks" "$root/$MN/moved"; ln -s "$co/.agents/claude-guard/idle-compact/hooks" "$M/hooks"; fi
+  log="$root/$MN.log"; sbx bash "$co/scripts/uninstall.sh" --remove >"$log" 2>&1; rc=$?
+  { [ "$rc" = 0 ] && diff -r "$repo/.agents/claude-guard/idle-compact" "$co/.agents/claude-guard/idle-compact" >/dev/null &&
+    logg "^left     $M/hooks/register.ts  (it is this checkout's own file" && [ ! -e "$CFG/hooks/claude-guard.py" ]; } &&
+    ok "module: $link linked to the checkout: its files stay, the guard goes" || bad "module: $link linked to the checkout" "$log"
+done
 mini modrec; rm -f "$CFG/claude-guard.applied.json" "$CFG/settings.json" "$CFG/hooks/"*.py
 mrun --remove
 { [ "$rc" = 1 ] && logg "^PROBLEM  no $CFG/claude-guard.applied.json" && [ -e "$CFG/skills/jarvis-idle-compact/hooks/register.ts" ]; } &&

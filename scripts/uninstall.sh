@@ -245,7 +245,10 @@ if [ "$guard_stop" = 0 ]; then
   done
   for f in ${module_present[@]+"${module_present[@]}"}; do
     h="$module/$f"
-    if [ -f "$h" ] && [ ! -L "$h" ] && cmp -s "$h" "$here/.agents/claude-guard/idle-compact/$f"; then
+    # Through a linked folder the "copy" can be this checkout's own file.
+    if [ "$h" -ef "$here/.agents/claude-guard/idle-compact/$f" ]; then
+      left "$h" "it is this checkout's own file, reached through a link; remove the link by hand"
+    elif [ -f "$h" ] && [ ! -L "$h" ] && cmp -s "$h" "$here/.agents/claude-guard/idle-compact/$f"; then
       do_rm "$h" "module file copied by apply-claude-guard.sh, identical to this checkout's"
     else
       left "$h" "not byte-identical to this checkout's idle-compact/$f (edited, or a link); delete it by hand if you want it gone"
