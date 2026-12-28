@@ -105,7 +105,7 @@ check "fresh: command runs the copy with -I and --codex" q '.hooks.PreToolUse[0]
 check "fresh: says to trust it in /hooks" grep -q 'trusted in /hooks' "$dir/out"
 check "fresh: the switch is off in the hook command" bash -c "grep -q 'agent-identity switch is off' '$dir/out'"
 check "fresh: reports UNTRUSTED with the fix" bash -c "grep -q 'trust: UNTRUSTED' '$dir/out' && grep -q 'open /hooks in Codex and trust the Jarvis guard (until then Codex skips it)' '$dir/out'"
-check "fresh: no stray error output" bash -c "! grep -qi 'no such file\\|error' '$dir/out'"
+check "fresh: no error output, and no backup named that was not made" bash -c "! grep -qiE 'no such file|error|previous copy' '$dir/out'"
 
 # 2. A second apply changes nothing and says nothing about trust.
 snapshot >"$dir/snap.before"
@@ -298,6 +298,7 @@ check "merge: every other entry unchanged" cmp -s "$dir/others.before" "$dir/oth
 check "merge: other PreToolUse groups keep their order, the guard is last" q '(.hooks.PreToolUse | length) == 3 and (.hooks.PreToolUse[0].hooks[0].command | startswith(": orca-agent-hook-form=1")) and .hooks.PreToolUse[1].matcher == "^apply_patch$" and .hooks.PreToolUse[2].matcher == "^(Bash|apply_patch)$"'
 check "merge: exactly one guard group" q "$own_count == 1"
 check "merge: backup is the previous file" cmp -s "$dir/before" "$h.guard-backup"
+check "merge: the backup is named" grep -qF "(previous copy: $h.guard-backup)" "$dir/out"
 trust_hook
 run --check; rc=$?
 check "merge: --check exit 0 after" test "$rc" = 0

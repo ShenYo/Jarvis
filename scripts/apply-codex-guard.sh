@@ -412,9 +412,13 @@ else
     rm -f "$tmp"
     die "$hooks_json changed while this ran, so it was not written (the hook file $hook_dst already was, and does nothing without its entry); run it again"
   fi
-  if [ -e "$hooks_json" ]; then cp -p "$hooks_json" "$hooks_json.guard-backup"; fi
+  wrote="wrote $hooks_json"
+  if [ -e "$hooks_json" ]; then
+    cp -p "$hooks_json" "$hooks_json.guard-backup"
+    wrote="$wrote (previous copy: $hooks_json.guard-backup)"
+  fi
   mv "$tmp" "$hooks_json"
-  echo "apply-codex-guard: wrote $hooks_json (previous copy: $hooks_json.guard-backup)"
+  echo "apply-codex-guard: $wrote"
 fi
 
 if [ "$hook_same" = 0 ] || [ "$same" = 0 ]; then

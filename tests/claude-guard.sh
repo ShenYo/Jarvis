@@ -77,6 +77,7 @@ sandbox
 run; rc=$?
 check "fresh: exit 0" test "$rc" = 0
 check "fresh: every deny rule present" q "(.permissions.deny | sort) == ($(jq -c '.permissions.deny | sort' "$guard"))"
+check "fresh: no error output, and no backup named that was not made" bash -c "! grep -qiE 'no such file|error|previous copy' '$dir/out'"
 check "fresh: bypass mode disabled" q '.permissions.disableBypassPermissionsMode == "disable"'
 check "fresh: hook installed" cmp -s "$repo/.agents/claude-guard/bash-guard.py" "$dir/hooks/claude-guard.py"
 check "fresh: hook entry fails closed" q '.hooks.PreToolUse[-1].matcher == "Bash" and .hooks.PreToolUse[-1].hooks[0].onFailure == "block"'
@@ -226,6 +227,7 @@ check "keep: autoMode environment untouched" q '.autoMode.environment == ["Sourc
 check "keep: \$defaults leads hard_deny" q '.autoMode.hard_deny[0] == "$defaults"'
 check "keep: unset key removed" q 'has("skipDangerousModePermissionPrompt") | not'
 check "keep: backup written" test -f "$s.guard-backup"
+check "keep: the backup is named" grep -qF "(previous copy: $s.guard-backup)" "$dir/out"
 
 # 3. A second run changes nothing, and --check agrees and writes nothing.
 cp "$s" "$dir/before"

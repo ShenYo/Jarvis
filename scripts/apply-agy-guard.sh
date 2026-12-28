@@ -188,7 +188,11 @@ else
     rm -f "$tmp"
     die "$hooks_json changed while this ran, so it was not written (the hook copies in $agy_home/hooks already were); run it again"
   fi
-  if [ -e "$hooks_json" ]; then cp -p "$hooks_json" "$hooks_json.guard-backup"; fi
+  wrote="wrote $hooks_json"
+  if [ -e "$hooks_json" ]; then
+    cp -p "$hooks_json" "$hooks_json.guard-backup"
+    wrote="$wrote (previous copy: $hooks_json.guard-backup)"
+  fi
   mv "$tmp" "$hooks_json"
-  echo "apply-agy-guard: wrote $hooks_json (previous copy: $hooks_json.guard-backup)"
+  echo "apply-agy-guard: $wrote"
 fi

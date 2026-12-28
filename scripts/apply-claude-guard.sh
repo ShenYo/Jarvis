@@ -80,10 +80,11 @@ if [ -e "$settings" ]; then
   jq -e 'type == "object"' "$settings" >/dev/null 2>&1 ||
     die "$settings is not a JSON object; fix it by hand first, nothing was changed"
   current=$(cat "$settings")
+  read_sum=$(cksum <"$settings")
 else
   current='{}'
+  read_sum=absent
 fi
-read_sum=$(cksum <"$settings" 2>/dev/null || echo absent)
 
 if [ -e "$record" ]; then
   jq -e 'type == "object"' "$record" >/dev/null 2>&1 ||
@@ -287,13 +288,18 @@ tmp=$(mktemp "$settings.XXXXXX")
 jq . <<<"$merged" >"$tmp"
 # Someone may have saved the file since it was read; writing now would drop
 # their change.
-if [ "$(cksum <"$settings" 2>/dev/null || echo absent)" != "$read_sum" ]; then
+if [ -e "$settings" ]; then now=$(cksum <"$settings"); else now=absent; fi
+if [ "$now" != "$read_sum" ]; then
   rm -f "$tmp"
   die "$settings changed while this ran; nothing was written, run it again"
 fi
-if [ -e "$settings" ]; then cp -p "$settings" "$settings.guard-backup"; fi
+wrote="wrote $settings"
+if [ -e "$settings" ]; then
+  cp -p "$settings" "$settings.guard-backup"
+  wrote="$wrote (previous copy: $settings.guard-backup)"
+fi
 write_record "$pending_record"
 mv "$tmp" "$settings"
 write_record "$new_record"
-echo "apply-claude-guard: wrote $settings (previous copy: $settings.guard-backup)"
+echo "apply-claude-guard: $wrote"
 install_module
