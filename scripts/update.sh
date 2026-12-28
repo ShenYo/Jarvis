@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Bring a machine that already uses Jarvis up to date: pull main, run the setup steps again (bootstrap.sh
+# changes only what is out of date) and check the result (doctor.sh).
+#
+# Run it in your own terminal: it can re-apply the guards, which an agent must not do.
+#
+# Usage: update.sh
+#   Exit: 0 up to date; 3 stopped at a person-only step (do it, then run again);
+#         1 a step failed, the checkout is not on main, or doctor.sh found a problem; 2 usage or internal error.
+set -uo pipefail
+
+usage() { sed -n '/^# Usage:/,/2 usage or internal error/s/^# \{0,1\}//p' "$0"; }
+
+# A function, read whole before it runs: the pull may replace this file.
+main() {
+  case "${1-}" in
+    "") ;;
+    -h|--help) usage; return 0 ;;
+    *) usage >&2; return 2 ;;
+  esac
+  local here branch
+  here=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P) || return 2
+  branch=$(git -C "$here" symbolic-ref --short -q HEAD)
+  if [ "$branch" != main ]; then
+    echo "update: $here is on '${branch:-a detached HEAD}', not main; switch to main, then run this again" >&2
+    return 1
+  fi
+  if ! git -C "$here" pull --ff-only; then
+    echo "update: could not pull; look at this checkout's local commits and edits before anything else" >&2
+    return 1
+  fi
+  bash "$here/scripts/bootstrap.sh" || return $?
+  bash "$here/scripts/doctor.sh" || return $?
+  echo "update: done. Start new agent sessions, so that they load what changed."
+}
+
+main "$@"; exit

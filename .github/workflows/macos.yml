@@ -93,6 +93,8 @@ jobs:
         run: bash tests/bootstrap.sh
       - name: The vault setup never overwrites, and its commit check refuses secrets and machine/
         run: bash tests/setup-vault.sh
+      - name: The update pulls main, runs the setup again and the doctor, and stops off main
+        run: bash tests/update.sh
       - name: The two READMEs agree
         run: python3 scripts/check-readme-parity.py README.md README.zh-TW.md scripts/readme-stale-terms.txt
       - name: The two setup guides agree

@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+# Tests for scripts/update.sh. Each case clones a local origin whose bootstrap.sh and doctor.sh are
+# stand-ins that record that they ran, so nothing of this machine is read or written.
+#
+# UPDATE=<path> runs another copy of the script, e.g. a mutant.
+# The sandbox is removed on exit; set JARVIS_TEST_KEEP=1 to keep it.
+set -uo pipefail
+
+# Hermetic: no caller's Git environment or identity reaches the sandbox.
+for v in $(compgen -e | grep -E '^GIT_'); do unset "$v"; done
+unset XDG_CONFIG_HOME
+
+repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+root=
+cleanup() {
+  local rc=$?
+  if [ -n "${root:-}" ]; then
+    if [ "${JARVIS_TEST_KEEP:-0}" = 1 ]; then
+      echo "kept sandbox: $root" >&2
+    else
+      chmod -R -- u+rwx "$root" 2>/dev/null || true
+      if ! rm -rf -- "$root"; then
+        echo "FAIL could not remove the sandbox $root" >&2
+        [ "$rc" -eq 0 ] && exit 1
+      fi
+    fi
+  fi
+  return "$rc"
+}
+trap cleanup EXIT
+for sig in HUP INT TERM; do trap "trap - $sig; kill -$sig \$\$" "$sig"; done
+root=$(mktemp -d "${TMPDIR:-/tmp}/update-test.XXXXXX") && [ -n "$root" ] || exit 1
+root=$(cd -P "$root" && pwd -P) || exit 1
+echo "sandbox: $root"
+
+export HOME="$root/home" GIT_CONFIG_NOSYSTEM=1 RAN="$root/ran"
+mkdir -p "$HOME"
+printf '[user]\n\tname = Test\n\temail = test@example.invalid\n[init]\n\tdefaultBranch = main\n' >"$HOME/.gitconfig"
+
+fails=0
+total=0
+log="$root/log"
+ok()  { total=$((total + 1)); echo "ok   $1"; }
+bad() { total=$((total + 1)); fails=$((fails + 1)); echo "FAIL $1"; [ -f "$log" ] && sed 's/^/     /' "$log" | head -14; }
+expect() { local name=$1; shift; if "$@"; then ok "$name"; else bad "$name"; fi; }
+
+# stubs <label>: the origin's bootstrap.sh and doctor.sh, committed.
+stubs() {
+  printf 'echo "bootstrap %s" >>"$RAN"\nexit "${BOOTSTRAP_RC:-0}"\n' "$1" >"$seed/scripts/bootstrap.sh"
+  printf 'echo "doctor %s" >>"$RAN"\nexit "${DOCTOR_RC:-0}"\n' "$1" >"$seed/scripts/doctor.sh"
+  git -C "$seed" add -A && git -C "$seed" commit -q -m "chore: $1" && git -C "$seed" push -q origin main
+}
+
+# fresh <name>: an origin, and a clone of it at $m that is one commit behind.
+fresh() {
+  seed="$root/$1-seed"; m="$root/$1"
+  git init -q --bare "$root/$1-origin"
+  git clone -q "$root/$1-origin" "$seed" 2>/dev/null
+  mkdir -p "$seed/scripts"
+  cp "${UPDATE:-$repo/scripts/update.sh}" "$seed/scripts/update.sh"
+  stubs old
+  git clone -q "$root/$1-origin" "$m"
+  stubs new
+  : >"$RAN"
+}
+run() { bash "$m/scripts/update.sh" "$@" >"$log" 2>&1 </dev/null; code=$?; }
+ran() { [ "$(tr '\n' ';' <"$RAN")" = "$1" ]; }
+
+fresh pull
+run
+expect "a machine that is behind: exit 0" [ "$code" = 0 ]
+expect "it runs the pulled bootstrap, then the pulled doctor" ran "bootstrap new;doctor new;"
+
+fresh branch
+git -C "$m" switch -q -c other
+run
+expect "off main: exit 1" [ "$code" = 1 ]
+expect "off main: nothing runs" ran ""
+expect "off main: the branch is left as it is" [ "$(git -C "$m" symbolic-ref --short HEAD)" = other ]
+
+fresh diverged
+git -C "$m" commit -q --allow-empty -m "chore: local"
+run
+expect "local commits: exit 1" [ "$code" = 1 ]
+expect "local commits: nothing runs" ran ""
+
+fresh stop
+BOOTSTRAP_RC=3 run
+expect "a person-only step: exit 3" [ "$code" = 3 ]
+expect "a person-only step: the doctor does not run" ran "bootstrap new;"
+
+fresh problem
+DOCTOR_RC=1 run
+expect "a doctor problem: exit 1" [ "$code" = 1 ]
+expect "a doctor problem: it does not say done" [ "$(grep -c '^update: done' "$log")" = 0 ]
+
+fresh usage
+run --nope
+expect "an unknown argument: exit 2" [ "$code" = 2 ]
+expect "an unknown argument: nothing runs" ran ""
+
+echo
+if [ "$fails" -gt 0 ]; then echo "$fails of $total failed"; exit 1; fi
+echo "all $total passed"
