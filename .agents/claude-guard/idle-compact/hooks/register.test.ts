@@ -5,7 +5,7 @@ const MINUTE = 60_000
 const SUMMARY = [{ role: 'user', text: 'summary', toolUses: [] }] as any
 
 // The engine beneath the module: judge is what session-notes.py --idle-compact prints.
-function engine(on: any, judge: string, slow: { judge?: number; compact?: number } = {}) {
+function engine(on: any, judge: string, slow: { judge?: number; compact?: number; skipFirst?: boolean } = {}) {
   const clock = mock.clock(on)
   const seen = { judged: [] as any[], compacted: 0 }
   on('session.info', () => ({ value: { transcriptPath: '/t.jsonl' } }))
@@ -20,6 +20,7 @@ function engine(on: any, judge: string, slow: { judge?: number; compact?: number
   on('session.compact', async () => {
     seen.compacted += 1
     if (slow.compact) await clock.sleep(slow.compact)
+    if (slow.skipFirst && seen.compacted === 1) return { skip: 'held' }
     return { messages: SUMMARY }
   })
   on('ui.log', () => ({ value: undefined }))
@@ -85,6 +86,15 @@ test('a compaction still running at 56 minutes gets no second one', async ($, on
   await clock.advance(10 * MINUTE)
   await running
   expect(seen.compacted).toBe(1)
+})
+
+test('a compaction that was skipped leaves the module its turn', async ($, on) => {
+  const { clock, seen } = engine(on, 'compact', { skipFirst: true })
+  await $.turn.complete(done())
+  await clock.advance(54 * MINUTE)
+  await $.session.compact({ trigger: 'auto', messages: SUMMARY } as any)
+  await clock.advance(3 * MINUTE)
+  expect(seen.compacted).toBe(2)
 })
 
 test('a turn that began and ended while the judge ran stops the compaction', async ($, on) => {

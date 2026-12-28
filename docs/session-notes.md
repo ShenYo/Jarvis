@@ -217,7 +217,7 @@ the limit is used up. Where Claude Code does not compact, a hooks module of ours
 [`idle-compact`](../.agents/claude-guard/idle-compact/hooks/register.ts), which
 `apply-claude-guard.sh` installs as `~/.claude/skills/jarvis-idle-compact/`, where every session
 loads it by itself. Where that skills folder is a link into this checkout or to nothing, the
-installer says so and leaves the module out. 56 minutes after a turn of the main session, with no newer turn and no
+installer says so and leaves the module out; it installs the guard first in any case. 56 minutes after a turn of the main session, with no newer turn and no
 compaction, it runs `session-notes.py --idle-compact`, and compacts when that answers yes:
 
 - the last request is 55 to 59 minutes old, and wrote to the one-hour cache;

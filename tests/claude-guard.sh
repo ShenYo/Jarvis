@@ -290,6 +290,25 @@ no_module() { # name; $1's sandbox is ready
 sandbox; ln -s "$root/nowhere" "$dir/skills"; no_module "skills is a link to nothing"
 sandbox; echo x >"$dir/skills"; no_module "skills is a file"
 sandbox; mkdir "$dir/skills"; ln -s "$root/nowhere" "$dir/skills/jarvis-idle-compact"; no_module "the module folder is a link to nothing"
+sandbox; mkdir -p "$dir/skills/jarvis-idle-compact"; echo x >"$dir/skills/jarvis-idle-compact/hooks"; no_module "the module's hooks is a file"
+# States that are no layout to respect: said, and still drift for --check.
+unwritable() { # name
+  run; rc=$?
+  check "$1: the guard is installed all the same" test "$rc:$(q '.hooks.PreToolUse | length > 0' && [ -f "$dir/hooks/claude-guard.py" ] && [ -f "$r" ] && echo y)" = 0:y
+  check "$1: ...and it is said" grep -q 'idle-compact module not installed' "$dir/out"
+  run; rc=$?
+  check "$1: a second run says it too, exit 0" test "$rc:$(grep -c 'module not installed' "$dir/out")" = 0:1
+  run --check; rc=$?
+  check "$1: --check exit 1" test "$rc" = 1
+}
+sandbox; mkdir "$dir/skills"; chmod 555 "$dir/skills"; unwritable "a read-only skills folder"; chmod 755 "$dir/skills"
+run
+check "a read-only skills folder: once writable, a run adds the module though the settings are current" test -f "$dir/skills/jarvis-idle-compact/.claude-plugin/plugin.json"
+sandbox; mkdir -p "$dir/skills/jarvis-idle-compact"; chmod 555 "$dir/skills/jarvis-idle-compact"; unwritable "a read-only module folder"; chmod 755 "$dir/skills/jarvis-idle-compact"
+sandbox; mkdir -p "$dir/skills/jarvis-idle-compact/hooks/register.ts"; unwritable "a module file that is a folder"
+sandbox; script=$(alt_guard .); co=${script%/scripts/*}; mkdir -p "$co/inside" "$dir/skills/jarvis-idle-compact"; ln -s "$co/inside" "$dir/skills/jarvis-idle-compact/hooks"
+run_with "$script"; rc=$?
+check "the module's hooks linked into the checkout: guard installed, nothing written there" test "$rc:$([ -f "$s" ] && echo y):$(ls -A "$co/inside")" = 0:y:
 sandbox; script=$(alt_guard .); co=${script%/scripts/*}; mkdir -p "$co/.agents/skills"; ln -s "$co/.agents/skills" "$dir/skills"
 run_with "$script"; rc=$?
 check "skills linked into the checkout: the guard is installed all the same" test "$rc:$([ -f "$dir/hooks/claude-guard.py" ] && [ -f "$s" ] && echo y)" = 0:y
