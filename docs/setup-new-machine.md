@@ -227,6 +227,16 @@ Check: each script exits 0 with `--check`, and `--trust` prints
 **Person-only:** trusting the hook in Codex's `/hooks`. `bootstrap.sh` applies
 the guards (including agy when `~/.gemini/config` exists), then stops here until `--trust` succeeds.
 
+Then install the [status line](./statusline.md):
+
+```sh
+bash ~/.Jarvis/scripts/apply-statusline.sh
+```
+
+It copies the status line scripts and sets the status line settings for each of
+Claude Code, Codex and agy whose config directory exists. Check:
+`bash ~/.Jarvis/scripts/apply-statusline.sh --check` exits 0.
+
 Optional, and person-only: tell Claude Code's auto-mode classifier which repositories this
 machine trusts. Run `/auto-mode-setup` in Claude Code from inside the Jarvis
 checkout (`~/.Jarvis`); run from the home directory, it describes a directory
@@ -480,6 +490,7 @@ stage a row belongs to; skip the rows of a stage you did not do.
 | `git -C ~/.Jarvis config --get core.hooksPath` | `.githooks` | 1 |
 | `bash ~/.Jarvis/scripts/apply-claude-guard.sh --check` | `already carry the guard` | 2 |
 | `bash ~/.Jarvis/scripts/apply-codex-guard.sh --check` | `already carry the guard`, then `trust: OK - Codex trusts the Jarvis guard entry` | 2 |
+| `bash ~/.Jarvis/scripts/apply-statusline.sh --check` | `all installed statusline scripts and settings match the repository` | 2 |
 | `bash ~/.Jarvis/scripts/apply-agent-identity.sh --check` | `state: applied`, `Next: nothing — the identity is already applied; a new Claude Code session uses it`, `all checks passed` | 3 only |
 | `bash ~/.Jarvis/scripts/apply-agent-identity.sh --check --codex` | `state: applied`, `Next: nothing — the identity is already applied; a new Codex session uses it`, `all checks passed` | 3 only |
 | `bash ~/.Jarvis/scripts/apply-agent-identity.sh --check --agy` | `state: applied`, `Next: nothing — the identity is already applied; launch agy through ~/.gemini/config/bin/agy`, `all checks passed` | 3 only |
