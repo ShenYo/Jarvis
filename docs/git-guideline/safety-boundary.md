@@ -52,6 +52,32 @@ and the person runs it.
 Skipping the hooks is never the agent's either: `--no-verify` in any
 abbreviation, `commit -n`, a one-off `-c core.hooksPath`, or unsetting it.
 
+## Deletions
+
+This holds in every repository, for any deletion, whether the agent runs it or
+hands it to the person to run. Which of the two is in
+[the tables above](#whose-call-an-operation-is).
+
+Check the command first, and say what the check found:
+
+- each target exists and is what it should be: tracked or not, a file or a
+  link, with no uncommitted edit the command would lose;
+- nothing still uses it: code, CI, hooks, configuration, or a document that
+  links to it;
+- the command reaches only what is meant: quoted paths, no stray glob, the
+  right repository and branch.
+
+Name any risk before the command. When it removes many files or a whole
+directory tree, say so plainly, list or count what goes, and ask the person to
+double-check before running it.
+
+When the command needs `sudo`, or cannot be undone, open with a warning line
+above the check and the command: **Needs sudo** says what the elevated command
+reaches beyond the user's own files; **Irreversible** says what nothing will
+bring back. Irreversible means neither Git history nor a backup can recover it:
+an untracked or ignored file, a remote branch or tag, a force push, data
+outside any repository.
+
 ## Asked or refused
 
 The guard asks only where there is something to decide. A command it merely
