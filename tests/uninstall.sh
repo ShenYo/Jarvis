@@ -20,7 +20,7 @@ real_home=$(cd -P "$HOME" 2>/dev/null && pwd -P) || real_home=$HOME
 for v in $(compgen -e | grep -E '^(GIT_CONFIG_|GIT_AUTHOR_|GIT_COMMITTER_)'); do unset "$v"; done
 unset GIT_SSH_COMMAND GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GH_CONFIG_DIR GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN \
   GITHUB_ENTERPRISE_TOKEN GH_HOST JARVIS_AGENT_IDENTITY JARVIS_REQUIRE_AGENT_IDENTITY CODEX_HOME CLAUDE_CONFIG_DIR \
-  XDG_CONFIG_HOME JARVIS_AGENT_IDENTITY_FILE
+  XDG_CONFIG_HOME JARVIS_AGENT_IDENTITY_FILE AGY_CLI_DIR
 
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 uninstall="${UNINSTALL:-$repo/scripts/uninstall.sh}"
@@ -547,6 +547,82 @@ chmod 700 "$H/.gemini/config/bin/agy"
 mrun --remove
 { [ "$rc" = 0 ] && [ -f "$H/.gemini/config/bin/agy" ] && [ "$(cat "$H/.gemini/config/bin/agy")" = $'#!/bin/sh\necho keep' ]; } &&
   ok "agy identity no record: wrapper untouched" || bad "agy identity no record" "$log"
+
+# --- the status line (apply-statusline.sh), and what bootstrap.sh leaves behind -----------------
+# A machine set up by bootstrap.sh itself, which runs in a throwaway clone: it sets core.hooksPath
+# there. Claude Code's directory is the default ~/.claude; Codex is absent, because bootstrap stops
+# for its /hooks trust before it reaches the status line.
+MN=boot; MI=0; H="$root/boot/home"; CFG="$H/.claude"; CX="$H/.codex"; IDENT="$H/no-identity"
+mkdir -p "$CFG" "$H/.gemini/config" "$H/.gemini/antigravity-cli"
+git clone -q --local "$repo" "$H/.Jarvis" || { echo "FAIL boot: clone"; exit 1; }
+co="$H/.Jarvis"
+# the checkout's working files, which may not be committed yet
+cp -R "$repo/scripts/." "$co/scripts/"; cp "$uninstall" "$co/scripts/uninstall.sh"
+sbx bash "$co/scripts/bootstrap.sh" >"$root/boot.setup" 2>&1; rc=$?
+log="$root/boot.setup"
+CS="$CFG/statusline-command.sh"; AS="$H/.gemini/antigravity-cli/statusline-command.sh"
+AJ="$H/.gemini/antigravity-cli/settings.json"
+expect "statusline fixture: bootstrap.sh installed it for Claude Code and agy" bash -c "
+  [ $rc = 0 ] && [ -x '$CS' ] && [ -x '$AS' ] && jq -e '.statusLine' '$CFG/settings.json' '$AJ' >/dev/null"
+boot_before=$(cd "$H" && find . -path ./.Jarvis -prune -o \( -type f -o -type l \) -print | sort | while IFS= read -r f; do
+  printf '%s %s\n' "$f" "$(shasum -a 256 <"$f" 2>/dev/null | cut -d' ' -f1)"; done)
+log="$root/boot.dry"; sbx bash "$co/scripts/uninstall.sh" >"$log" 2>&1; rc=$?
+expect "statusline dry run: names both entries and both scripts" bash -c "
+  [ $rc = 0 ] && grep -q '^would edit  $CFG/settings.json  (take out .*statusLine entry' '$log' &&
+  grep -q '^would edit  $AJ  (take out the statusLine entry' '$log' &&
+  grep -q '^would remove  $CS ' '$log' && grep -q '^would remove  $AS ' '$log'"
+expect "dry run: the idle-compact folder, which the real run removes, is not called left" bash -c "
+  grep -q '^would remove  $CFG/skills/jarvis-idle-compact ' '$log' && ! grep -q '^left     $CFG/skills/jarvis-idle-compact ' '$log'"
+boot_dry=$(cd "$H" && find . -path ./.Jarvis -prune -o \( -type f -o -type l \) -print | sort | while IFS= read -r f; do
+  printf '%s %s\n' "$f" "$(shasum -a 256 <"$f" 2>/dev/null | cut -d' ' -f1)"; done)
+expect "statusline dry run: changes nothing" test "$boot_dry" = "$boot_before"
+log="$root/boot.remove"; sbx bash "$co/scripts/uninstall.sh" --remove >"$log" 2>&1; rc=$?
+expect "statusline remove: entries and scripts are gone" bash -c "
+  [ $rc = 0 ] && [ ! -e '$CS' ] && [ ! -e '$AS' ] &&
+  jq -e 'has(\"statusLine\") | not' '$CFG/settings.json' >/dev/null && jq -e 'has(\"statusLine\") | not' '$AJ' >/dev/null"
+unnamed=$(find "$H" -path "$co" -prune -o \( -type f -o -type l \) -print | while IFS= read -r f; do
+  grep -qF -- "$f" "$log" || printf '%s\n' "$f"; done)
+[ -z "$unnamed" ] || printf 'left and not named: %s\n' "$unnamed" >>"$log"
+expect "bootstrap then uninstall: every file left in the home is named in the report" test -z "$unnamed"
+
+# What is not exactly ours stays and is named, and so does the Codex status line.
+statusline_mini() { # <name>
+  mini "$1" nobridge; mkdir -p "$H/.gemini/antigravity-cli"
+  sbx bash "$repo/scripts/apply-statusline.sh" >>"$root/$1.setup" 2>&1 || echo "FAIL $1: statusline"
+  CS="$CFG/statusline-command.sh"; AS="$H/.gemini/antigravity-cli/statusline-command.sh"
+  AJ="$H/.gemini/antigravity-cli/settings.json"
+}
+statusline_mini sl-edited
+echo '# mine' >>"$CS"; echo '# mine' >>"$AS"
+for f in "$CFG/settings.json" "$AJ"; do jq '.statusLine.padding = 1' "$f" >"$f.new" && mv "$f.new" "$f"; done
+mrun --remove
+{ [ "$rc" = 0 ] && [ -e "$CS" ] && [ -e "$AS" ] && jq -e '.statusLine.padding == 1' "$CFG/settings.json" "$AJ" >/dev/null &&
+  logg "^left     $CFG/settings.json statusLine  (not the entry" && logg "^left     $AJ statusLine  (not the entry" &&
+  logg "^left     $CS  (an entry in" && logg "^left     $AS  (an entry in" &&
+  logg "^left     $CX/config.toml status_line, status_line_use_colors" &&
+  grep -q '^status_line' "$CX/config.toml"; } &&
+  ok "statusline edited: entry and script stay and are named, Codex's keys are named" || bad "statusline edited" "$log"
+statusline_mini sl-script
+echo '# mine' >>"$CS"; cp "$CFG/settings.json" "$CFG/settings.json.statusline-backup"; echo old >"$CS.statusline-backup"
+mrun --remove
+{ [ "$rc" = 0 ] && [ -e "$CS" ] && [ ! -e "$AS" ] && jq -e 'has("statusLine") | not' "$CFG/settings.json" >/dev/null &&
+  logg "^left     $CS  (not byte-identical" && logg "^left     $CFG/settings.json.statusline-backup  (backup kept" &&
+  logg "^left     $CS.statusline-backup  (backup kept"; } &&
+  ok "statusline script edited: the entry goes, the script stays; the backups are named" || bad "statusline script edited" "$log"
+statusline_mini sl-noguard
+rm "$CFG/claude-guard.applied.json" "$CFG/hooks/"*.py "$CFG/skills/jarvis-idle-compact/.claude-plugin/plugin.json" \
+  "$CFG/skills/jarvis-idle-compact/hooks/hooks.json" "$CFG/skills/jarvis-idle-compact/hooks/register.ts"
+jq '{theme: "dark", statusLine}' "$CFG/settings.json" >"$CFG/s.new" && mv "$CFG/s.new" "$CFG/settings.json"
+mrun --remove
+{ [ "$rc" = 0 ] && jq -e '. == {theme: "dark"}' "$CFG/settings.json" >/dev/null && [ ! -e "$CS" ] &&
+  [ -e "$CFG/settings.json.uninstall-backup" ]; } &&
+  ok "statusline without the guard: the entry and the script go" || bad "statusline without the guard" "$log"
+statusline_mini sl-blocked
+printf '{}' >"$AJ.uninstall-backup"; before=$(fsum "$AJ")
+mrun --remove
+{ [ "$rc" = 1 ] && logg "^PROBLEM  $AJ.uninstall-backup already exists" && [ "$(fsum "$AJ")" = "$before" ] && [ -e "$AS" ] &&
+  logg "^left     $AS  ($AJ is left whole"; } &&
+  ok "agy statusline, backup path taken: PROBLEM, settings and script left" || bad "agy statusline backup taken" "$log"
 
 echo
 if [ "$fails" = 0 ]; then echo "uninstall: all passed"; else echo "uninstall: $fails FAILED"; exit 1; fi
