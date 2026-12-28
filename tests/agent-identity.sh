@@ -2101,7 +2101,8 @@ rsandbox() { # a machine where every check passes, the identity is applied on bo
 script_pid() { # the apply-agent-identity.sh process above the held process: the highest ancestor that is the script
   local p pp found=""
   p=$(cat "$1" 2>/dev/null) || return 0
-  while pp=$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' ') && [ -n "$pp" ] && [ "$pp" != 1 ]; do
+  # It stops at the suite's own process ($$): a caller whose command line names the script is not it (#156).
+  while pp=$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' ') && [ -n "$pp" ] && [ "$pp" != 1 ] && [ "$pp" != "$$" ]; do
     case $(ps -o command= -p "$pp" 2>/dev/null) in *scripts/apply-agent-identity.sh*) found=$pp ;; esac
     p=$pp
   done
@@ -2114,6 +2115,25 @@ hook_off() { jq -e '.hooks.PreToolUse[0].hooks[0].command | endswith(" --codex")
 settings_orig() { jq -S . "$settings" | cmp -s - <(jq -S . "$dir/settings.orig"); }
 
 if in_part 2; then
+echo "== the interrupt helpers"
+# A caller, whose command line names the script, runs a stand-in suite that holds a stand-in script and
+# signals what script_pid names: the script dies, the caller goes on.
+walk="$root/walk"; mkdir -p "$walk/scripts"
+printf 'sleep 30 & echo $! >"$1"; wait\n' >"$walk/scripts/apply-agent-identity.sh"
+{ declare -f script_pid; cat <<'EOF'
+bash "$1" "$2" & p=$!
+for _ in $(seq 1 60); do [ -s "$2" ] && break; sleep 0.5; done
+sp=$(script_pid "$2"); echo "${sp:-none} $p" >"$3"
+[ -z "$sp" ] || kill -TERM "$sp" 2>/dev/null
+kill -TERM "$(cat "$2")" 2>/dev/null; wait "$p"
+EOF
+} >"$walk/suite.sh"
+bash -c 'bash "$1" "$2" "$3" "$4"; echo alive >"$5"' _ "$walk/suite.sh" "$walk/scripts/apply-agent-identity.sh" \
+  "$walk/held" "$walk/pids" "$walk/alive" 2>/dev/null
+read -r got want <"$walk/pids"
+check "script_pid: names the script above the held process" test "$got" = "$want"
+check "script_pid: a caller whose command line names the script survives the kill" test -s "$walk/alive"
+
 echo "== --require / --unrequire: the guard's agent-identity switch, for both runtimes"
 # --- --require, a success
 rsandbox
