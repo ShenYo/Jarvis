@@ -127,8 +127,8 @@ API, pull request, commit and hook, in English. Commit messages, pull request
 bodies and code comments follow the language the repository already uses.
 ````
 
-Built in a temporary copy, it gives an 11,146-byte output that mentions neither
-the vault, Orca nor Chinese.
+Built in a temporary copy, it gives an output that mentions neither the vault,
+Orca nor Chinese.
 
 ### Leaving a rule out
 
@@ -240,6 +240,9 @@ upstream:
   twin, which checks your tag against upstream's.
 - [`docs/git-guideline/safety-boundary.md`](./git-guideline/safety-boundary.md),
   which names the owner in its CODEOWNERS setting.
+- [`docs/if-the-owner-cannot.md`](./if-the-owner-cannot.md), whose takeover
+  steps check access with `gh api repos/ShenYo/Jarvis`, and the same for
+  `ShenYo/Friday`.
 
 History, which records what happened upstream and can stay:
 [`docs/history.md`](./history.md), the changelog, the Codex evidence in

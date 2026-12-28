@@ -187,6 +187,7 @@ expect "remove: the guard record and the five copied hooks are gone" bash -c "
   [ ! -e '$CFG/claude-guard.applied.json' ] && [ ! -e '$CFG/hooks/claude-guard.py' ] &&
   [ ! -e '$CFG/hooks/jarvis-session-notes.py' ] && [ ! -e '$CFG/hooks/jarvis-shell-syntax.py' ] && [ ! -e '$CFG/hooks/jarvis-review-round.py' ] && [ ! -e '$CFG/hooks/jarvis-doctor.py' ]"
 expect "remove: the idle-compact module is gone, its folder too" test ! -e "$CFG/skills/jarvis-idle-compact"
+expect "remove: says the idle-compact folder was removed" grep -q "^removed  $CFG/skills/jarvis-idle-compact  " "$log"
 expect "remove: the identity records are gone (both runtimes)" bash -c "
   [ ! -e '$CFG/agent-identity.applied.json' ] && [ ! -e '$CX/agent-identity.applied.json' ]"
 expect "remove: bridge links into the checkout are gone" bash -c "
@@ -310,7 +311,7 @@ mrun --remove
 mini module; M="$CFG/skills/jarvis-idle-compact"; echo '// mine' >>"$M/hooks/register.ts"; echo note >"$M/note.txt"
 mrun --remove
 { [ "$rc" = 0 ] && [ -e "$M/hooks/register.ts" ] && [ -e "$M/note.txt" ] && [ ! -e "$M/hooks/hooks.json" ] && [ ! -e "$M/.claude-plugin" ] &&
-  logg "^left     $M/hooks/register.ts  (not byte-identical" && logg "^left     $M  (still holds files"; } &&
+  logg "^left     $M/hooks/register.ts  (not byte-identical" && logg "^left     $M  (still holds files" && ! logg "^removed  $M  "; } &&
   ok "module: an edited file and a foreign one stay, the rest goes" || bad "module: edited file" "$log"
 # Linked to the checkout, the module's files are the checkout's own. A copy of the checkout stands in.
 for link in . hooks; do
