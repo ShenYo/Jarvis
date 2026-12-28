@@ -624,5 +624,35 @@ mrun --remove
   logg "^left     $AS  ($AJ is left whole"; } &&
   ok "agy statusline, backup path taken: PROBLEM, settings and script left" || bad "agy statusline backup taken" "$log"
 
+statusline_mini sl-bare
+jq '.statusLine.command = "cd ~/.claude && bash statusline-command.sh"' "$CFG/settings.json" >"$CFG/s.new" && mv "$CFG/s.new" "$CFG/settings.json"
+mrun --remove
+{ [ "$rc" = 0 ] && [ -e "$CS" ] && logg "^left     $CS  (an entry in $CFG/settings.json still names it"; } &&
+  ok "statusline named without a folder: the script stays" || bad "statusline named without a folder" "$log"
+statusline_mini sl-agy-names
+jq '.statusLine.command = "bash ~/.claude/statusline-command.sh"' "$AJ" >"$AJ.new" && mv "$AJ.new" "$AJ"
+mrun --remove
+{ [ "$rc" = 0 ] && [ -e "$CS" ] && logg "^left     $CS  (an entry in $AJ still names it"; } &&
+  ok "agy's settings run Claude's script: the script stays" || bad "agy runs Claude's script" "$log"
+statusline_mini sl-agy-invalid
+echo '{ // not JSON' >"$AJ"
+mrun --remove
+{ [ "$rc" = 1 ] && [ -e "$CS" ] && [ -e "$AS" ] && logg "^PROBLEM  $AJ is not a JSON object" && logg "^left     $CS  ($AJ cannot be read"; } &&
+  ok "agy's settings not JSON: both scripts stay, with the reason" || bad "agy settings not JSON" "$log"
+statusline_mini sl-agy-loop
+rm "$AJ"; ln -s settings.json "$AJ"
+mrun --remove
+{ [ "$rc" = 1 ] && [ -e "$CS" ] && [ -e "$AS" ] && logg "^PROBLEM  $AJ has too many levels of links" &&
+  logg "^left     $CS  ($AJ cannot be read" && logg '^== bridge =='; } &&
+  ok "agy's settings a link loop: PROBLEM, scripts stay, the run goes on" || bad "agy settings link loop" "$log"
+# A file of the person's in the idle-compact folder keeps the folder: the dry run must not say it goes.
+MN=drymod; MI=0; H="$root/drymod/home"; CFG="$H/.claude"; CX="$H/.codex"; IDENT="$H/no-identity"
+mkdir -p "$CFG"; ln -s "$repo" "$H/.Jarvis"
+sbx bash "$repo/scripts/apply-claude-guard.sh" >"$root/drymod.setup" 2>&1 || echo "FAIL drymod: guard"
+M="$CFG/skills/jarvis-idle-compact"; echo note >"$M/note.txt"
+mrun --dry-run
+{ [ "$rc" = 0 ] && ! logg "^would remove  $M  " && logg "^left     $M  (not a link"; } &&
+  ok "dry run: an idle-compact folder with a file of the person's is not said to go" || bad "dry run: module folder with a foreign file" "$log"
+
 echo
 if [ "$fails" = 0 ]; then echo "uninstall: all passed"; else echo "uninstall: $fails FAILED"; exit 1; fi

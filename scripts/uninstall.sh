@@ -233,7 +233,7 @@ if [ "$guard_stop" = 0 ] && [ -n "$cur" ] && is_entry "$cur" "$claude_sl"; then
 fi
 if [ "$guard_edit" = 1 ] || [ "$sl_edit" = 1 ]; then edit=1; fi
 if [ "$edit" = 1 ] && { [ -e "$backup" ] || [ -L "$backup" ]; }; then
-  guard_problem "$backup already exists; this run would overwrite it (or write through it). Move it away, then run this again. The guard's record, hooks and settings entries are left in place."
+  guard_problem "$backup already exists; this run would overwrite it (or write through it). Move it away, then run this again. The guard's record, hooks and settings entries, the status line among them, are left in place."
 fi
 
 guard_leave_all() {
@@ -255,7 +255,7 @@ if [ "$guard_stop" = 0 ] && [ "$edit" = 1 ]; then
   elif replace_json "$real_settings" "$new" "$read_sum" "$backup"; then
     printf 'edited   %s  (taken out: %s; previous copy: %s)\n' "$real_settings" "$what" "$backup"
   else
-    guard_problem "$real_settings changed while this ran; nothing was written. Run it again. The guard's record, hooks and settings entries are left in place."
+    guard_problem "$real_settings changed while this ran; nothing was written. Run it again. The guard's record, hooks and settings entries, the status line among them, are left in place."
   fi
 fi
 if [ "$guard_stop" = 0 ]; then
@@ -383,12 +383,19 @@ backups_kept "$agy_hooks.guard-backup" "$real_agy_hooks.guard-backup" "$agy_hook
 # --- 1c. the status line ---------------------------------------------------------
 echo ""
 echo "== status line =="
-# sl_script <copy> <source in statusline/> <settings after the edit> <settings file>
+# sl_names <settings>: whether an entry runs a statusline-command.sh, with or without a folder
+sl_names() { [ -n "$1" ] && jq -e '[.. | strings | select(contains("statusline-command.sh"))] | length > 0' <<<"$1" >/dev/null; }
+# sl_script <copy> <source in statusline/> <its settings after the edit> <their file>
+#   <the other CLI's settings> <their file> <1 when those cannot be read>
 sl_script() {
   local h=$1
   [ -e "$h" ] || [ -L "$h" ] || return 0
-  if [ -n "$3" ] && jq -e '[.. | strings | select(contains("/statusline-command.sh"))] | length > 0' <<<"$3" >/dev/null; then
+  if sl_names "$3"; then
     left "$h" "an entry in $4 still names it; removing it would break that entry"
+  elif sl_names "$5"; then
+    left "$h" "an entry in $6 still names it; removing it would break that entry"
+  elif [ "$7" = 1 ]; then
+    left "$h" "$6 cannot be read as a JSON object, and an entry there may name it"
   elif [ -f "$h" ] && [ ! -L "$h" ] && cmp -s "$h" "$here/statusline/$2"; then
     do_rm "$h" "script copied by apply-statusline.sh, identical to this checkout's $2"
   else
@@ -401,27 +408,46 @@ sl_other() { # <settings after the edit> <settings file>: name an entry that sta
   fi
 }
 
+agy_cli="${AGY_CLI_DIR:-$HOME/.gemini/antigravity-cli}"
+agy_script="$agy_cli/statusline-command.sh"
+agy_set='' agy_set_sum='' agy_set_bad='' agy_other=''
+# A link loop makes follow die; in the substitution that ends only the subshell.
+if ! agy_settings=$(follow "$agy_cli/settings.json" 2>/dev/null); then
+  agy_settings="$agy_cli/settings.json" agy_set_bad="has too many levels of links"
+elif [ -e "$agy_settings" ]; then
+  if jq -e 'type == "object"' "$agy_settings" >/dev/null 2>&1; then
+    agy_set=$(cat "$agy_settings"); agy_set_sum=$(cksum <"$agy_settings"); agy_other=$agy_set
+    # The entry apply-statusline.sh installs there runs agy's own script, not Claude Code's.
+    ! is_entry "$agy_set" "$agy_sl" || agy_other=$(jq 'del(.statusLine)' <<<"$agy_set")
+  else
+    agy_set_bad="is not a JSON object"
+  fi
+fi
+# The same view of Claude Code's settings, for agy's script.
+claude_other='' claude_bad=0
+if [ -n "$cur" ]; then
+  claude_other=$cur
+  ! is_entry "$cur" "$claude_sl" || claude_other=$(jq 'del(.statusLine)' <<<"$cur")
+  [ "$guard_stop" = 1 ] || claude_other=$new
+elif [ -e "$real_settings" ]; then
+  claude_bad=1
+fi
+
 claude_script="$claude_home/statusline-command.sh"
 if [ "$guard_stop" = 0 ]; then
   sl_other "$new" "$real_settings"
-  sl_script "$claude_script" claude-statusline.sh "$new" "$real_settings"
+  sl_script "$claude_script" claude-statusline.sh "$new" "$real_settings" \
+    "$agy_other" "$agy_settings" "${agy_set_bad:+1}"
 elif [ -e "$claude_script" ] || [ -L "$claude_script" ]; then
   left "$claude_script" "$real_settings is left whole, see PROBLEM above"
 fi
 backups_kept "$real_settings.statusline-backup" "$claude_script.statusline-backup"
 
-agy_cli="${AGY_CLI_DIR:-$HOME/.gemini/antigravity-cli}"
-agy_script="$agy_cli/statusline-command.sh"
-agy_settings=$(follow "$agy_cli/settings.json")
-agy_set='' agy_set_sum='' agy_set_stop=0
+agy_set_stop=0
 agy_set_backup="$agy_settings.uninstall-backup"
-if [ -e "$agy_settings" ]; then
-  if jq -e 'type == "object"' "$agy_settings" >/dev/null 2>&1; then
-    agy_set=$(cat "$agy_settings"); agy_set_sum=$(cksum <"$agy_settings")
-  else
-    printf 'PROBLEM  %s is not a JSON object; fix it by hand. The agy status line is left in place.\n' "$agy_settings" >&2
-    fail=1; agy_set_stop=1
-  fi
+if [ -n "$agy_set_bad" ]; then
+  printf 'PROBLEM  %s %s; fix it by hand. The agy status line is left in place.\n' "$agy_settings" "$agy_set_bad" >&2
+  fail=1; agy_set_stop=1
 fi
 if [ "$agy_set_stop" = 0 ] && [ -n "$agy_set" ] && is_entry "$agy_set" "$agy_sl"; then
   agy_set_new=$(jq 'del(.statusLine)' <<<"$agy_set")
@@ -441,7 +467,8 @@ if [ "$agy_set_stop" = 0 ] && [ -n "$agy_set" ] && is_entry "$agy_set" "$agy_sl"
 fi
 if [ "$agy_set_stop" = 0 ]; then
   sl_other "$agy_set" "$agy_settings"
-  sl_script "$agy_script" agy-statusline.sh "$agy_set" "$agy_settings"
+  sl_script "$agy_script" agy-statusline.sh "$agy_set" "$agy_settings" \
+    "$claude_other" "$real_settings" "$claude_bad"
 elif [ -e "$agy_script" ] || [ -L "$agy_script" ]; then
   left "$agy_script" "$agy_settings is left whole, see PROBLEM above"
 fi
