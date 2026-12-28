@@ -5,9 +5,10 @@
 #   build-instructions.sh                  write the output; warn if too large
 #   build-instructions.sh --check          exit 1 if the output differs or is
 #                                          too large
-#   build-instructions.sh --check-staged   the same for the index of the
-#                                          repository in the current directory,
-#                                          which is what pre-commit asks
+#   build-instructions.sh --check-staged   exit 1 if the output differs in the
+#                                          index of the repository in the
+#                                          current directory, which is what
+#                                          pre-commit asks; CI checks the size
 #
 # A failure leaves the old output whole.
 set -uo pipefail

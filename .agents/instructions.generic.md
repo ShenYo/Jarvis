@@ -144,7 +144,7 @@ temporary-directory default. It copies from the notes and never links them.
 Before writing one, read
 [`~/.Jarvis/docs/session-notes.md`](../docs/session-notes.md#notes-and-handoffs).
 
-### A deletion the user runs
+### Deletions
 
 Before any deletion, read "Deletions" in
 [`~/.Jarvis/docs/git-guideline/safety-boundary.md`](../docs/git-guideline/safety-boundary.md#deletions).
