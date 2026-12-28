@@ -11,6 +11,8 @@
 # shell-syntax.py, which tells it when a shell script it edited does not parse,
 # as jarvis-shell-syntax.py, and review-round.py, which puts the round check in
 # front of it when it dispatches a review round, as jarvis-review-round.py.
+# The folder idle-compact, a Claude Code module that compacts an idle session, goes to
+# ~/.claude/skills/jarvis-idle-compact, where every session loads it by itself.
 # All are copied, never linked, so a Claude session keeps its guard on a
 # machine where this repository is absent or broken.
 #
@@ -52,6 +54,10 @@ hook_srcs=("$here/.agents/claude-guard/bash-guard.py" "$here/.agents/claude-guar
 hook_dsts=("$claude_home/hooks/claude-guard.py" "$claude_home/hooks/jarvis-session-notes.py"
            "$claude_home/hooks/jarvis-shell-syntax.py" "$claude_home/hooks/jarvis-review-round.py"
            "$claude_home/hooks/jarvis-doctor.py")
+for f in .claude-plugin/plugin.json hooks/hooks.json hooks/register.ts; do
+  hook_srcs+=("$here/.agents/claude-guard/idle-compact/$f")
+  hook_dsts+=("$claude_home/skills/jarvis-idle-compact/$f")
+done
 
 jq -e 'type == "object"' "$guard" >/dev/null 2>&1 || die "$guard is not a JSON object"
 for src in "${hook_srcs[@]}"; do

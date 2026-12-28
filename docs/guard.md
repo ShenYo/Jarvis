@@ -41,7 +41,9 @@ Apply it, or check whether the settings already carry it:
 The script copies the rules into the settings file, and the hooks to
 `~/.claude/hooks/` (`claude-guard.py`, `jarvis-doctor.py`,
 `jarvis-session-notes.py`, `jarvis-shell-syntax.py` and `jarvis-review-round.py`), rather
-than linking them here, so a
+than linking them here, and the module that
+[compacts an idle session](./session-notes.md#near-the-usage-limit) to
+`~/.claude/skills/jarvis-idle-compact/`, so a
 session keeps its guard on a machine where this repository is missing. It
 keeps every rule the person wrote, including one that equals a guard rule,
 and records in `~/.claude/claude-guard.applied.json` only the entries it
@@ -503,6 +505,7 @@ one line per row:
 | `pretooluse-failclosed` | a `PreToolUse` command that fails makes Claude Code refuse the call (`blocking because onFailure is "block"`), and a harmless command did not run. It fails when the entry in `guard.json` has no `onFailure: block`, or Claude Code stops honouring it |
 | `posttooluse-syntax` | the `PostToolUse` hook exited 2, and bash's message for a written `.sh` file that does not parse reached the agent |
 | `precompact-hold` | with a small compaction window and no notes saved, `PreCompact` held the automatic compaction, and at the end of the turn the `Stop` hook gave its [owner line and request](./session-notes.md#holding-an-automatic-compaction), which the agent received. This run keeps its session, since the hook reads the context size from the transcript |
+| `idle-module-tests`, `idle-module-loaded` | the idle-compact module's own tests pass, against a mocked clock, and a session loaded the installed module by itself. That it compacts needs an interactive session left alone for 56 minutes: not checked here |
 | `posttoolbatch-usage` | the `PostToolBatch` hook ran after a tool call, exited 0, and its [usage-limit warning](./session-notes.md#the-usage-limit-hint) reached the agent within the same turn. The sandbox has its own usage file, which the tool call itself puts in place, so that the prompt hook has nothing to say first |
 | `round-over-agent` | the `PreToolUse` hook on `Agent` refused a brief for a `safety` round 4, and Claude Code attributes the refusal to the hook |
 | `round-last-agent` | the same hook let a brief for round 3, the last, through, and the round check reached the agent |

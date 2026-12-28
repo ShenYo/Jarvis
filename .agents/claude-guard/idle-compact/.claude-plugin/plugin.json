@@ -1,0 +1,5 @@
+{
+  "name": "jarvis-idle-compact",
+  "version": "1.0.0",
+  "description": "Compacts an idle session before its prompt cache expires, when Claude Code has not"
+}

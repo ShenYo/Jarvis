@@ -186,6 +186,7 @@ expect "remove: identity env is gone" q '(.env | keys) == ["MY_VAR"]'
 expect "remove: the guard record and the five copied hooks are gone" bash -c "
   [ ! -e '$CFG/claude-guard.applied.json' ] && [ ! -e '$CFG/hooks/claude-guard.py' ] &&
   [ ! -e '$CFG/hooks/jarvis-session-notes.py' ] && [ ! -e '$CFG/hooks/jarvis-shell-syntax.py' ] && [ ! -e '$CFG/hooks/jarvis-review-round.py' ] && [ ! -e '$CFG/hooks/jarvis-doctor.py' ]"
+expect "remove: the idle-compact module is gone, its folder too" test ! -e "$CFG/skills/jarvis-idle-compact"
 expect "remove: the identity records are gone (both runtimes)" bash -c "
   [ ! -e '$CFG/agent-identity.applied.json' ] && [ ! -e '$CX/agent-identity.applied.json' ]"
 expect "remove: bridge links into the checkout are gone" bash -c "
@@ -304,6 +305,17 @@ mrun --remove
   logg "^left     $CFG/hooks/claude-guard.py  (not byte-identical" && logg "^left     $CFG/hooks/jarvis-session-notes.py  (an entry in .* still names it" &&
   grep -q -- '--mine' "$CFG/settings.json"; } &&
   ok "S6/B1 an edited hook and a hook the person's entry names stay; the other two go" || bad "S6/B1 hooks" "$log"
+
+# The idle-compact module: an edited file and a file of someone else's stay, and are named.
+mini module; M="$CFG/skills/jarvis-idle-compact"; echo '// mine' >>"$M/hooks/register.ts"; echo note >"$M/note.txt"
+mrun --remove
+{ [ "$rc" = 0 ] && [ -e "$M/hooks/register.ts" ] && [ -e "$M/note.txt" ] && [ ! -e "$M/hooks/hooks.json" ] && [ ! -e "$M/.claude-plugin" ] &&
+  logg "^left     $M/hooks/register.ts  (not byte-identical" && logg "^left     $M  (still holds files"; } &&
+  ok "module: an edited file and a foreign one stay, the rest goes" || bad "module: edited file" "$log"
+mini modrec; rm -f "$CFG/claude-guard.applied.json" "$CFG/settings.json" "$CFG/hooks/"*.py
+mrun --remove
+{ [ "$rc" = 1 ] && logg "^PROBLEM  no $CFG/claude-guard.applied.json" && [ -e "$CFG/skills/jarvis-idle-compact/hooks/register.ts" ]; } &&
+  ok "module: without a record it is left and reported" || bad "module: no record" "$log"
 
 # S10: a skills directory that is itself a link.
 mini s10 nobridge; mkdir -p "$H/.claude" "$H/realskills"; ln -s "$H/realskills" "$H/.claude/skills"

@@ -1431,19 +1431,54 @@ check "idle: its parent gone: leaves quietly" orphaned
 # When the time has come.
 big; idle "$(idle_json i40)" 1,0.5,0.2
 check "idle: too late, the computer slept: no wake" quiet
-printf '{"five_hour":{"utilization":95,"resets_at":%d}}' $(($(date +%s) + 3600)) >"$CLAUDE_USAGE_CACHE_FILE"
-idle "$(idle_json i41)"
-check "idle: 5-hour usage at 95%: no wake" quiet
-printf '{"five_hour":{"utilization":94,"resets_at":%d}}' $(($(date +%s) + 3600)) >"$CLAUDE_USAGE_CACHE_FILE"
-idle "$(idle_json i42)"
-check "idle: ...at 94%: wakes" woke
-for used in 95 94; do
-  printf '{"seven_day":{"utilization":%d,"resets_at":%d}}' "$used" $(($(date +%s) + 3600)) >"$CLAUDE_USAGE_CACHE_FILE"
-  idle "$(idle_json "i43$used")"
-  if [ "$used" = 95 ]; then check "idle: weekly usage at 95%: no wake" quiet
-  else check "idle: ...weekly at 94%: wakes" woke; fi
+used_file() { # window, percent
+  printf '{"%s":{"utilization":%d,"resets_at":%d}}' "$1" "$2" $(($(date +%s) + 3600)) >"$CLAUDE_USAGE_CACHE_FILE"; }
+for window in five_hour seven_day; do
+  used_file $window 100; idle "$(idle_json "i41$window")"
+  check "idle: $window used up: no wake" quiet
+  used_file $window 99; idle "$(idle_json "i42$window")"
+  check "idle: ...at 99%: wakes, a save and a compaction are no new work" woke
 done
 rm -f "$CLAUDE_USAGE_CACHE_FILE"
+
+# Whether the idle-compact module compacts in Claude Code's place (--idle-compact).
+due() { out=$(idle_json "$1" false "" "${2:-$proj}" | python3 -I "$hook" --idle-compact 2>&1); rc=$?; }
+yes_due() { test "$rc:$out" = 0:compact; }
+not_due() { test "$rc:$out" = 0:; }
+# A turn that ended $1 seconds ago with $2 tokens, its notes saved within it for session $3.
+idle_for() {
+  transcript < <({ asked_at $((-$1 - 60)); req "$2" $((-$1 - 30)); req "$2" "-$1"; })
+  old_notes "$3" $(($1 + 10)); }
+idle_for 3360 300000 d1; due d1
+check "due: 56 minutes idle, notes saved, warm cache: compact" yes_due
+idle_for 3240 300000 d2; due d2
+check "due: 54 minutes: Claude Code's own turn, no" not_due
+idle_for 3570 300000 d3; due d3
+check "due: past 59 minutes: the cache is as good as gone, no" not_due
+idle_for 3360 199999 d4; due d4
+check "due: under 200k: no" not_due
+idle_for 3360 300000 d5; rm "$proj/docs/temp/session-notes/d5.md"; due d5
+check "due: no notes: no" not_due
+idle_for 3360 300000 d6; old_notes d6 9000; due d6
+check "due: notes older than the last turn: no" not_due
+idle_for 3360 300000 d7; due d7 "$open"
+check "due: a repository that cannot hold notes: no" not_due
+idle_for 3360 300000 d8; boundary_at -10 >>"$tpath"; due d8
+check "due: compacted already: no" not_due
+idle_for 3360 300000 d9; echo '{"idleCompaction": false}' >"$CLAUDE_CONFIG_DIR/settings.json"; due d9
+check "due: idle compaction off: no" not_due
+rm "$CLAUDE_CONFIG_DIR/settings.json"
+for window in five_hour seven_day; do
+  used_file $window 99; due d9
+  check "due: $window at 99%: compact" yes_due
+  used_file $window 100; due d9
+  check "due: ...used up: no" not_due
+done
+rm -f "$CLAUDE_USAGE_CACHE_FILE"
+transcript < <({ asked_at -3420; wrote 0 1000 -3360; }); old_notes d10 3370; due d10
+check "due: a five-minute cache: no" not_due
+rm -f "$tpath"; due d1
+check "due: no transcript: no, and quietly" not_due
 
 # Only the one-hour cache is still warm at the wake.
 ttl() { # session; the transcript's requests on stdin

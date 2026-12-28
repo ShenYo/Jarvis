@@ -60,6 +60,7 @@ alt_guard() {
   cp "$repo/.agents/claude-guard/bash-guard.py" "$repo/.agents/claude-guard/session-notes.py" \
      "$repo/.agents/claude-guard/shell-syntax.py" "$repo/.agents/claude-guard/review-round.py" \
      "$repo/.agents/claude-guard/doctor-check.py" "$alt/.agents/claude-guard/"
+  cp -R "$repo/.agents/claude-guard/idle-compact" "$alt/.agents/claude-guard/"
   jq "$1" "$guard" >"$alt/.agents/claude-guard/guard.json"
   echo "$alt/scripts/apply-claude-guard.sh"
 }
@@ -176,6 +177,9 @@ check "missing doctor hook file: exit 0 and one line saying nothing was checked"
 mkdir -p "$dir/nohome"
 out=$(echo '{}' | HOME="$dir/nohome" CLAUDE_CONFIG_DIR="$dir" bash -c "$cmd" 2>/dev/null); rc=$?
 check "installed doctor command runs the hook, which reports a missing checkout" jq -e '.hookSpecificOutput.additionalContext | contains("scripts/doctor.sh is missing")' <<<"$out"
+module="$dir/skills/jarvis-idle-compact"
+check "fresh: idle-compact module installed, without its test" test "$(cd "$module" && find . -type f | sort | tr '\n' ' ')" = "./.claude-plugin/plugin.json ./hooks/hooks.json ./hooks/register.ts "
+check "fresh: idle-compact module is this checkout's" cmp -s "$repo/.agents/claude-guard/idle-compact/hooks/register.ts" "$module/hooks/register.ts"
 check "fresh: record lists the guard's deny rules as its own" q_file "(.owned[\"permissions.deny\"] | sort) == ($(jq -c '.permissions.deny | sort' "$guard"))" "$r"
 
 installed SessionEnd '{"reason":"clear"}'
@@ -269,6 +273,11 @@ run --check; rc=$?
 check "doctor hook drift: --check exit 1" test "$rc" = 1
 run
 check "doctor hook drift: run restores it" cmp -s "$repo/.agents/claude-guard/doctor-check.py" "$dir/hooks/jarvis-doctor.py"
+echo "// edited" >>"$dir/skills/jarvis-idle-compact/hooks/register.ts"
+run --check; rc=$?
+check "idle-compact module drift: --check exit 1" test "$rc" = 1
+run
+check "idle-compact module drift: run restores it" cmp -s "$repo/.agents/claude-guard/idle-compact/hooks/register.ts" "$dir/skills/jarvis-idle-compact/hooks/register.ts"
 
 # 3c. A destination that is a link, even to an identical file, is not a copy.
 for pair in claude-guard.py:bash-guard.py jarvis-session-notes.py:session-notes.py jarvis-shell-syntax.py:shell-syntax.py jarvis-review-round.py:review-round.py jarvis-doctor.py:doctor-check.py; do

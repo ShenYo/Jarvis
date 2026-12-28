@@ -21,6 +21,9 @@
 #   posttoolbatch-usage PostToolBatch hook warned the agent, mid-turn, that the usage limit is close
 #   precompact-hold     PreCompact held an automatic compaction with no session notes saved, and at the end
 #                       of the turn the Stop hook told the owner and the agent received its request for them
+#   idle-module-tests   the idle-compact module's own tests pass (claude plugin test, a mocked clock)
+#   idle-module-loaded  a session loaded the installed module from the skills folder by itself. That it
+#                       compacts takes 56 idle minutes in an interactive session: not checked here
 #   real-config         the real config is untouched and the sandbox kept its own
 #
 # No model and no credential is involved. The runs talk to a mock of the
@@ -107,7 +110,8 @@ fake_key=live-hooks-mock-fake-key-not-a-credential
 real_cfg="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 unset CLAUDE_CONFIG_DIR
 managed=(settings.json claude-guard.applied.json hooks/claude-guard.py hooks/jarvis-session-notes.py
-         hooks/jarvis-shell-syntax.py hooks/jarvis-review-round.py hooks/jarvis-doctor.py)
+         hooks/jarvis-shell-syntax.py hooks/jarvis-review-round.py hooks/jarvis-doctor.py
+         skills/jarvis-idle-compact/hooks/register.ts)
 fingerprint() {
   local f
   for f in "${managed[@]}"; do
@@ -240,7 +244,7 @@ run_claude() {
     CLAUDE_USAGE_CACHE_FILE="$work/usage.json" TMPDIR="$root/tmp" \
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 DISABLE_AUTOUPDATER=1 \
     CLAUDE_CODE_AUTO_COMPACT_WINDOW=100000 claude -p "$prompt" \
-    --output-format stream-json --verbose --include-hook-events ${drop:+"$drop"} \
+    --output-format stream-json --verbose --include-hook-events ${drop:+"$drop"} ${extra:-} \
     --setting-sources user --tools "$tools" --permission-mode "$mode" \
     </dev/null >"$root/$name.jsonl" 2>"$root/$name.err")
   local rc=$?
@@ -453,6 +457,7 @@ round_row() {
 # --- the runs ------------------------------------------------------------------
 run_claude deny Bash default "live-hooks case: deny"
 run_claude ask Bash default "live-hooks case: ask"
+extra="--debug-file $root/module.log" run_claude module Bash default "live-hooks case: ask"
 run_claude write Write acceptEdits "live-hooks case: write"
 run_claude batch Bash default "live-hooks case: batch"
 persist=1 run_claude hold Bash default "live-hooks case: hold"
@@ -477,6 +482,16 @@ round_row round-over-agent roundover Agent deny
 round_row round-last-agent roundlast Agent context
 round_row round-over-message roundsend SendMessage deny
 hold_row "$root/hold.jsonl"
+if sb claude plugin test "$repo/.agents/claude-guard/idle-compact" >"$root/module-tests.out" 2>&1; then
+  row_ok idle-module-tests "$(grep -E '^ *[0-9]+ pass' "$root/module-tests.out" | tr -s ' ')"
+else
+  row_fail idle-module-tests "$(grep -m1 '(fail)' "$root/module-tests.out" || tail -1 "$root/module-tests.out")"
+fi
+if grep -q 'hooks module.*jarvis-idle-compact.*loaded' "$root/module.log" 2>/dev/null; then
+  row_ok idle-module-loaded "the session loaded skills/jarvis-idle-compact by itself"
+else
+  row_fail idle-module-loaded "no line in the debug log says the module loaded"
+fi
 
 # --- the real config is untouched, and the sandbox kept its own -----------------
 after=$(fingerprint)
