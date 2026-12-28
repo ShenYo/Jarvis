@@ -81,7 +81,7 @@ front_matter_error() {
 
 # Every Skill written here is named in the list; the per-Skill cases below read
 # that list, so one missing from it would otherwise drop out of them silently.
-for name in session-notes-sync ship-pr pick-up session-notes session-notes-compact session-notes-wrap-up project-recap; do
+for name in session-notes-sync ship-pr pick-up session-notes session-notes-compact session-notes-wrap-up project-recap jarvis-update; do
   case " $maintained " in
     *" $name "*) ok "$name: is in the maintained list" ;;
     *) bad "$name: is in the maintained list" ;;
@@ -114,6 +114,14 @@ if grep -q '^disable-model-invocation:' "$skills/project-recap/SKILL.md"; then
   bad "project-recap: the model may call it, so agy lists it"
 else
   ok "project-recap: the model may call it, so agy lists it"
+fi
+
+# A pull that changes the machine is the owner's to start.
+if grep -q '^disable-model-invocation: true$' "$skills/jarvis-update/SKILL.md" &&
+  grep -q 'allow_implicit_invocation: false' "$skills/jarvis-update/agents/openai.yaml"; then
+  ok "jarvis-update: only the owner starts it"
+else
+  bad "jarvis-update: only the owner starts it"
 fi
 
 # ship-pr only points at documents, so each ~/.Jarvis path it names must be a

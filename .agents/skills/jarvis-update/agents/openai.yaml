@@ -1,0 +1,5 @@
+interface:
+  display_name: "Update Jarvis"
+  short_description: "Pull Jarvis and check this machine's setup"
+policy:
+  allow_implicit_invocation: false
