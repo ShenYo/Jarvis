@@ -9,7 +9,8 @@
 #      copied hooks (claude-guard.py, jarvis-session-notes.py,
 #      jarvis-shell-syntax.py, jarvis-review-round.py, jarvis-doctor.py), each
 #      hook only if it is byte-identical to the copy this checkout installs and
-#      no settings entry still names it. When the
+#      no settings entry still names it; and the idle-compact module's files in
+#      skills/jarvis-idle-compact, by the same comparison. When the
 #      record is missing or unreadable, settings.json is not JSON, or the backup
 #      path is taken, none of the guard is removed: every piece is reported as
 #      "left" and the run exits 1
@@ -141,6 +142,13 @@ if [ -e "$real_settings" ]; then
     guard_problem "$real_settings is not a JSON object; fix it by hand. The guard's record, hooks and settings entries are left in place."
   fi
 fi
+# The idle-compact module's files, which no settings entry names.
+module="$claude_home/skills/jarvis-idle-compact"
+module_files=(.claude-plugin/plugin.json hooks/hooks.json hooks/register.ts)
+module_present=()
+for f in "${module_files[@]}"; do
+  if [ -e "$module/$f" ] || [ -L "$module/$f" ]; then module_present+=("$f"); fi
+done
 present=()
 for i in "${!hook_names[@]}"; do
   if [ -e "$claude_home/hooks/${hook_names[$i]}" ] || [ -L "$claude_home/hooks/${hook_names[$i]}" ]; then present+=("$i"); fi
@@ -165,7 +173,7 @@ if [ "$guard_stop" = 0 ]; then
              | map(select(.value | type == "array" and length > 0)) | from_entries end' "$record" 2>/dev/null); then
       guard_problem "$record cannot be read as a guard record (it must be a JSON object whose owned map is an object of arrays under the lists apply-claude-guard.sh manages); fix it by hand. The guard's record, hooks and settings entries are left in place."
     fi
-  elif [ "${#present[@]}" -gt 0 ] || [ "$refs_now" -gt 0 ]; then
+  elif [ "${#present[@]}" -gt 0 ] || [ "${#module_present[@]}" -gt 0 ] || [ "$refs_now" -gt 0 ]; then
     guard_problem "no $record, but the guard's hooks or settings entries are here: nothing shows Jarvis added them, so they are left in place."
   else
     echo "no $record: the guard was not applied here (or already removed)"
@@ -195,6 +203,7 @@ guard_leave_all() {
   [ ! -e "$record" ] && [ ! -L "$record" ] || left "$record" "guard left whole, see PROBLEM above"
   [ ! -e "$real_settings" ] || left "$real_settings" "guard left whole, see PROBLEM above"
   for i in ${present[@]+"${present[@]}"}; do left "$claude_home/hooks/${hook_names[$i]}" "guard left whole, see PROBLEM above"; done
+  for f in ${module_present[@]+"${module_present[@]}"}; do left "$module/$f" "guard left whole, see PROBLEM above"; done
 }
 if [ "$guard_stop" = 0 ] && [ "$have_record" = 1 ] && [ "$edit" = 1 ]; then
   if [ "$act" = 1 ]; then
@@ -234,6 +243,21 @@ if [ "$guard_stop" = 0 ]; then
       left "$h" "not byte-identical to this checkout's ${hook_srcs[$i]} (edited, a link, or not copied by the installer); delete it by hand if you want it gone. doctor.sh reports the machine as installed until you do"
     fi
   done
+  for f in ${module_present[@]+"${module_present[@]}"}; do
+    h="$module/$f"
+    # Through a linked folder the "copy" can be this checkout's own file.
+    if [ "$h" -ef "$here/.agents/claude-guard/idle-compact/$f" ]; then
+      left "$h" "it is this checkout's own file, reached through a link; remove the link by hand"
+    elif [ -f "$h" ] && [ ! -L "$h" ] && cmp -s "$h" "$here/.agents/claude-guard/idle-compact/$f"; then
+      do_rm "$h" "module file copied by apply-claude-guard.sh, identical to this checkout's"
+    else
+      left "$h" "not byte-identical to this checkout's idle-compact/$f (edited, or a link); delete it by hand if you want it gone"
+    fi
+  done
+  if [ "$act" = 1 ] && [ -d "$module" ] && [ ! -L "$module" ]; then
+    rmdir "$module/.claude-plugin" "$module/hooks" "$module" 2>/dev/null || true
+    [ ! -d "$module" ] || left "$module" "still holds files this script did not put there: Claude Code itself writes .claude-plugin/types and tsconfig.json there; look, and delete it by hand"
+  fi
 else
   guard_leave_all
 fi

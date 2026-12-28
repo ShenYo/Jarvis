@@ -2,7 +2,7 @@
 
 > **中文摘要**：context 越大，每次 request 讀 cache 的成本越高；離開超過 cache 的存活時間再回來，還要把整段 context 重寫一次。所以在自然段落壓縮比較划算，但壓縮會丟掉細節。
 >
-> `session-notes-sync` skill 會在壓縮前把 session 的工作狀態寫進專案的 `docs/temp/session-notes/<session id>.md`，每次都改寫同一個檔案。Claude Code 的一個 hook 讓這件事自動：context 超過 300k 時提醒 agent 在段落點自己更新筆記（auto compact 沒開才建議 `/compact`），壓縮後再提醒 agent 先讀筆記。開啟 auto compact 後，筆記過期時它會先擋下壓縮並請 agent 存檔；擋滿 20 次或 context 約 450k 時放行，不會卡住。開啟 auto compact 是 owner 自己做。開啟後，session 閒置 30 分鐘時，背景的 Stop hook 會叫醒 agent 存一次筆記（同時刷新一小時的 cache），之後 Claude Code 內建的 idle compaction 就能在 cache 過期前壓縮。同一個 hook 也讀 status line 寫出的用量檔：5 小時額度用掉 90%、95%（每週額度只有 95%）時各提醒一次，turn 進行中也會提醒，讓 agent 在額度用完前停手、存筆記；沒有那個檔就不出聲。
+> `session-notes-sync` skill 會在壓縮前把 session 的工作狀態寫進專案的 `docs/temp/session-notes/<session id>.md`，每次都改寫同一個檔案。Claude Code 的一個 hook 讓這件事自動：context 超過 300k 時提醒 agent 在段落點自己更新筆記（auto compact 沒開才建議 `/compact`），壓縮後再提醒 agent 先讀筆記。開啟 auto compact 後，筆記過期時它會先擋下壓縮並請 agent 存檔；擋滿 20 次或 context 約 450k 時放行，不會卡住。開啟 auto compact 是 owner 自己做。開啟後，session 閒置 30 分鐘時，背景的 Stop hook 會叫醒 agent 存一次筆記（同時刷新一小時的 cache），之後 Claude Code 內建的 idle compaction 就能在 cache 過期前壓縮；用量接近上限而它沒有執行時，由我們的 module 在約 56 分鐘時補上。同一個 hook 也讀 status line 寫出的用量檔：5 小時額度用掉 90%、95%（每週額度只有 95%）時各提醒一次，turn 進行中也會提醒，讓 agent 在額度用完前停手、存筆記；沒有那個檔就不出聲。
 >
 > 筆記只給同一個 session 在壓縮後讀，不是新 session 的入口；跨 session 的接手另寫以 task 命名的 handoff：每個 task 一個檔案（main worktree 的 `docs/temp/handoff/<task>.md`），每天一個 `## YYYY-MM-DD` section，標頭有 `Status`（`active` 或 `done`）、`Tracks`、`Worktree`；task 完成的 session 把它改成 `done`，刪檔要 owner 授權。複製所需內容而不連結筆記，決策與待辦則留在 GitHub issue 與 PR；repository 自己的 handoff 規則優先。
 >
@@ -189,7 +189,8 @@ made when:
   `CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS`, not under 100k), the session is a
   subagent, or the repository does not ignore `docs/temp/`;
 - the computer slept, so that more than 55 minutes have passed: the cache is gone;
-- the five-hour or the weekly usage limit is at 95% or more;
+- the five-hour or the weekly usage limit is used up (100%): a request would be refused, or
+  billed as extra usage;
 - the notes were already saved during the last turn, with less than 30k tokens
   added after: they count for the idle compaction as they are.
 
@@ -203,11 +204,32 @@ except after a tool call or subagent that ran that long.
 
 Claude Code decides when to compact. On 2.1.358 Sonnet 5.6 tried it 54 minutes after
 its last request (2026-12-24), while Haiku 5.5 with the same context, in four tries,
-never did. Near the weekly usage limit it seems to be skipped: users report it from about 75%
+never did; on 2026-12-28 Haiku 5.5 was compacted at 54 minutes too. Near the weekly usage limit it seems to be skipped: users report it from about 75%
 used ([claude-code #118380](https://github.com/anthropics/claude-code/issues/118380)),
 and at 84% three idle sessions of ours were woken and saved, but never compacted
-([#256](https://github.com/ShenYo/Jarvis/issues/256)). The notes are still
-saved, up to 95% used; run `/compact` yourself before a long pause then.
+([#256](https://github.com/ShenYo/Jarvis/issues/256)). The module below then compacts instead.
+
+#### Near the usage limit
+
+"Start nothing new" near the limit does not cover the idle save and compaction: they read the
+context from a warm cache, and save writing all of it again at your return. So both go on until
+the limit is used up. Where Claude Code does not compact, a hooks module of ours does:
+[`idle-compact`](../.agents/claude-guard/idle-compact/hooks/register.ts), which
+`apply-claude-guard.sh` installs as `~/.claude/skills/jarvis-idle-compact/`, where every session
+loads it by itself. Where that skills folder is a link into this checkout or to nothing, the
+installer says so and leaves the module out; it installs the guard first in any case. 56 minutes after a turn of the main session, with no newer turn and no
+compaction, it runs `session-notes.py --idle-compact`, and compacts when that answers yes:
+
+- the last request is 55 to 59 minutes old, and wrote to the one-hour cache;
+- the context, and the settings that switch idle compaction off, are as for the wake;
+- the notes were saved during the last turn, with less than 30k tokens added since: the measure
+  the idle compaction has to pass. Without a notes file it never compacts;
+- no usage limit is used up.
+
+Its compaction is recorded as `manual`, with no `/compact` typed before it, so the `PreCompact`
+hold does not see it.
+Loading a module this way was checked on 2.1.358; an older Claude Code that knows no modules
+ignores the folder.
 
 With a `/goal`, a session is idle once Claude Code pauses the goal, or while the goal
 waits for background work. In the second case its check-ins start a turn and the count
@@ -218,7 +240,7 @@ A compaction that comes after more work than that is held as any other. Any erro
 leaves the session as it would be without the hook.
 
 **Turning it off:** set `"idleCompaction": false` in `~/.claude/settings.json`
-(or switch auto-compact off; `DISABLE_AUTO_COMPACT` and `DISABLE_COMPACT` count too). Both the wake and the idle compaction stop. The
+(or switch auto-compact off; `DISABLE_AUTO_COMPACT` and `DISABLE_COMPACT` count too). The wake and both idle compactions stop. The
 hook reads that file only, so a project or managed setting does not stop the wake.
 
 ### The usage-limit hint

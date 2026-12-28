@@ -16,6 +16,8 @@ and registers it for these events:
   Stop with --idle   (asyncRewake) wait in the background, and after IDLE_SECONDS with
                      no newer request wake the agent, exit 2, to save the notes, so the
                      compaction Claude Code runs on an idle session finds them; see idle();
+  --idle-compact     no hook: the idle-compact module asks, about 56 minutes after the last
+                     request, whether to compact the session itself; see idle_due();
   SessionEnd         end that wait: after /clear the waiter would wake the new session;
   SessionStart       after a compaction, point the agent at the notes;
                      at startup or resume, list the repository's handoffs.
@@ -102,10 +104,14 @@ RESET_SLACK = 3600
 
 # The idle save (#250). IDLE: run as the second Stop hook, which only waits.
 IDLE = "--idle" in sys.argv[1:]
+IDLE_COMPACT = "--idle-compact" in sys.argv[1:]
 # How long to wait after the last request, the age past which the prompt cache's hour
 # is as good as gone (the computer slept), and how often to see whether to go on.
 IDLE_SECONDS, IDLE_LATE_SECONDS, IDLE_POLL_SECONDS = 30 * 60, 55 * 60, 30
-# The tests shorten those three. An argument, not an environment variable: only the
+# When the module may compact in Claude Code's place: after the 54 minutes at which that
+# compacts by itself, and before the cache's hour is over.
+DUE_SECONDS, DUE_LATE_SECONDS = 55 * 60, 59 * 60
+# The tests shorten the three above. An argument, not an environment variable: only the
 # command in guard.json reaches it, so nothing a session inherits can.
 for _arg in sys.argv[1:]:
     if _arg.startswith("--idle-test="):
@@ -807,6 +813,27 @@ def one_hour_cache(transcript):
     return False
 
 
+def limit_used_up(now):
+    """Whether a usage window is at 100%: a request is refused then, or billed as extra
+    usage. Below that, saving and compacting cost less than writing the context again."""
+    return any(used >= 100 for used, _ in usage_windows(now).values())
+
+
+def idle_due(event, now):
+    """Whether the idle-compact module should compact this session, which Claude Code left
+    alone. Its own compaction would pass the PreCompact hold by the same measure of the
+    notes; the module's is a manual one, which that hook does not see."""
+    transcript = event.get("transcript_path") or ""
+    if idle_compaction_off() or limit_used_up(now) or not one_hour_cache(transcript):
+        return False
+    tokens, notes = context_tokens(transcript), notes_path(event)
+    if not tokens or tokens < idle_threshold() or not notes:
+        return False
+    last = next(stamp(e) for e in main_entries(transcript) if usage_tokens(e))
+    return (DUE_SECONDS <= now - last <= DUE_LATE_SECONDS
+            and saved_in_last_turn(transcript, notes, tokens))
+
+
 def idle(event):
     """The Stop hook's exit code with --idle: 2 wakes the agent to save its notes.
 
@@ -846,7 +873,7 @@ def idle(event):
     # The wall clock runs on while the computer sleeps.
     if now - start > IDLE_LATE_SECONDS:
         return 0
-    if any(used >= USAGE_LEVEL_STOP for used, _ in usage_windows(now).values()):
+    if limit_used_up(now):
         return 0
     tokens = due()
     if not tokens or moved_on(transcript, start + SETTLE_SECONDS) or not one_hour_cache(transcript):
@@ -887,6 +914,10 @@ def main():
         return
     if IDLE:
         return idle(event)
+    if IDLE_COMPACT:
+        if idle_due(event, time.time()):
+            print("compact")
+        return
     name = event.get("hook_event_name")
     if name in ("UserPromptSubmit", "PostToolBatch", "PreCompact", "SessionStart", "SessionEnd"):
         attempt(supersede, event)

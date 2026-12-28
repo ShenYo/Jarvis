@@ -11,6 +11,8 @@
 # shell-syntax.py, which tells it when a shell script it edited does not parse,
 # as jarvis-shell-syntax.py, and review-round.py, which puts the round check in
 # front of it when it dispatches a review round, as jarvis-review-round.py.
+# The folder idle-compact, a Claude Code module that compacts an idle session, goes to
+# ~/.claude/skills/jarvis-idle-compact, where every session loads it by itself.
 # All are copied, never linked, so a Claude session keeps its guard on a
 # machine where this repository is absent or broken.
 #
@@ -53,8 +55,13 @@ hook_dsts=("$claude_home/hooks/claude-guard.py" "$claude_home/hooks/jarvis-sessi
            "$claude_home/hooks/jarvis-shell-syntax.py" "$claude_home/hooks/jarvis-review-round.py"
            "$claude_home/hooks/jarvis-doctor.py")
 
+module_src="$here/.agents/claude-guard/idle-compact"
+module="$claude_home/skills/jarvis-idle-compact"
+# plugin.json last: without it the folder is no module, so half a copy does nothing.
+module_files=(hooks/register.ts hooks/hooks.json .claude-plugin/plugin.json)
+
 jq -e 'type == "object"' "$guard" >/dev/null 2>&1 || die "$guard is not a JSON object"
-for src in "${hook_srcs[@]}"; do
+for src in "${hook_srcs[@]}" "${module_files[@]/#/$module_src/}"; do
   [ -f "$src" ] || die "$src is missing"
 done
 
@@ -167,6 +174,44 @@ in_checkout() { # destination
   case "$d/" in "$top"/*) printf '%s\n' "$d" ;; *) return 1 ;; esac
 }
 
+# The module is a convenience, the guard is not. So it is no part of the lists above: it
+# is installed last, and whatever goes wrong with it is only said.
+module_blocked() { # prints why the module cannot be here, a layout to respect, not drift
+  local d f at
+  for d in "$claude_home/skills" "$module" "$module/hooks" "$module/.claude-plugin"; do
+    if [ ! -d "$d" ] && { [ -e "$d" ] || [ -L "$d" ]; }; then
+      echo "$d is not a folder, or a link to nothing"
+      return
+    fi
+  done
+  for f in "${module_files[@]}"; do
+    if at=$(in_checkout "$module/$f"); then echo "$module/$f resolves inside this checkout ($at)"; return; fi
+  done
+  return 1
+}
+module_current() { # file
+  [ ! -L "$module/$1" ] && cmp -s "$module_src/$1" "$module/$1" 2>/dev/null
+}
+install_module() {
+  local f why tmp
+  if why=$(module_blocked); then
+    echo "apply-claude-guard: idle-compact module left out: $why"
+    return 0
+  fi
+  for f in "${module_files[@]}"; do
+    module_current "$f" && continue
+    tmp=
+    if [ ! -d "$module/$f" ] && mkdir -p "$(dirname "$module/$f")" 2>/dev/null &&
+       tmp=$(mktemp "$module/$f.XXXXXX" 2>/dev/null) && cp "$module_src/$f" "$tmp" && mv "$tmp" "$module/$f"; then
+      echo "apply-claude-guard: wrote $module/$f"
+    else
+      [ -z "$tmp" ] || rm -f "$tmp"
+      echo "apply-claude-guard: idle-compact module not installed: cannot write $module/$f. The guard is in place."
+      return 0
+    fi
+  done
+}
+
 settings_same=0
 [ "$(jq -S . <<<"$current")" = "$(jq -S . <<<"$merged")" ] && settings_same=1
 stale_hooks=()
@@ -178,7 +223,13 @@ for i in "${!hook_srcs[@]}"; do
 done
 
 if [ "$check" = 1 ]; then
-  if [ "$settings_same" = 1 ] && [ "${#stale_hooks[@]}" = 0 ]; then
+  module_stale=()
+  if why=$(module_blocked); then
+    echo "apply-claude-guard: idle-compact module left out: $why"
+  else
+    for f in "${module_files[@]}"; do module_current "$f" || module_stale+=("$f"); done
+  fi
+  if [ "$settings_same" = 1 ] && [ "${#stale_hooks[@]}" = 0 ] && [ "${#module_stale[@]}" = 0 ]; then
     echo "apply-claude-guard: $settings and the hooks in $claude_home/hooks already carry the guard"
     exit 0
   fi
@@ -196,6 +247,9 @@ if [ "$check" = 1 ]; then
     else
       echo "apply-claude-guard: ${hook_dsts[$i]} differs from ${hook_srcs[$i]}"
     fi
+  done
+  for f in ${module_stale[@]+"${module_stale[@]}"}; do
+    echo "apply-claude-guard: $module/$f differs from $module_src/$f"
   done
   exit 1
 fi
@@ -224,6 +278,7 @@ done
 if [ "$settings_same" = 1 ]; then
   echo "apply-claude-guard: $settings already carries the guard"
   write_record
+  install_module
   exit 0
 fi
 
@@ -241,3 +296,4 @@ write_record "$pending_record"
 mv "$tmp" "$settings"
 write_record "$new_record"
 echo "apply-claude-guard: wrote $settings (previous copy: $settings.guard-backup)"
+install_module
