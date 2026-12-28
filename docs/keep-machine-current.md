@@ -37,7 +37,7 @@ repeat.
 The short way, in your own terminal: `bash ~/.Jarvis/scripts/update.sh` pulls,
 applies only what is out of date and runs `doctor.sh`. It stops at a step only
 you can do, such as trusting the Codex hook. In Claude Code or Codex,
-`/jarvis-update` does everything that does not write a guard, and asks you to
+`/jarvis-update` does everything that does not write a guard or the statusline, and asks you to
 run that command when one is stale. Then do steps 5 and 6 below. The steps one
 by one:
 

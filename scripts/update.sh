@@ -29,7 +29,15 @@ main() {
     echo "update: could not pull; look at this checkout's local commits and edits before anything else" >&2
     return 1
   fi
-  bash "$here/scripts/bootstrap.sh" || return $?
+  if [ -n "$(git -C "$here" rev-list -n 1 origin/main..HEAD)" ]; then
+    echo "update: note: main has local commits that origin/main does not have" >&2
+  fi
+  bash "$here/scripts/bootstrap.sh"
+  local rc=$?
+  if [ "$rc" = 3 ]; then
+    echo "update: after that step, run this again, not only bootstrap.sh: bash $here/scripts/update.sh" >&2
+  fi
+  [ "$rc" = 0 ] || return "$rc"
   bash "$here/scripts/doctor.sh" || return $?
   echo "update: done. Start new agent sessions, so that they load what changed."
 }

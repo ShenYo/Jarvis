@@ -14,14 +14,17 @@ Jarvis only, no other project.
 
 ## 1. Pull
 
-Note `git -C ~/.Jarvis rev-parse HEAD`, then:
+First see that `git -C ~/.Jarvis symbolic-ref --short HEAD` prints `main`,
+and note `git -C ~/.Jarvis rev-parse HEAD`. Then:
 
 ```sh
 git -C ~/.Jarvis pull --ff-only
 ```
 
-Where the checkout is not on `main`, or the pull is refused, stop and tell the
-owner what `git -C ~/.Jarvis status -sb` shows. Do not switch, stash or reset.
+Where the checkout is not on `main`, do not pull. There, or where the pull is
+refused, stop and tell the owner what `git -C ~/.Jarvis status -sb` shows. Do
+not switch, stash or reset. Where that shows `main` ahead of `origin/main`, say
+so in the report.
 
 ## 2. Relink and check
 

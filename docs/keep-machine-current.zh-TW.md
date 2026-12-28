@@ -25,7 +25,7 @@ Jarvis 安裝的東西分成兩類。個人規則和每個 Skill 都是連結，
 
 Jarvis 的 `main` 有變動後，每台機器都做一次。每一步重複執行都沒關係。
 
-簡短做法，在你自己的終端機執行：`bash ~/.Jarvis/scripts/update.sh` 會 pull、只套用過期的部分，再執行 `doctor.sh`；遇到只有你能做的步驟（例如 trust Codex hook）會停下來。在 Claude Code 或 Codex 裡，`/jarvis-update` 會做所有不寫入 guard 的步驟，guard 過期時請你執行上面那行。之後再做下面的步驟 5 與 6。逐步做法：
+簡短做法，在你自己的終端機執行：`bash ~/.Jarvis/scripts/update.sh` 會 pull、只套用過期的部分，再執行 `doctor.sh`；遇到只有你能做的步驟（例如 trust Codex hook）會停下來。在 Claude Code 或 Codex 裡，`/jarvis-update` 會做所有不寫入 guard 或 statusline 的步驟，guard 過期時請你執行上面那行。之後再做下面的步驟 5 與 6。逐步做法：
 
 1. 更新 clone：
 

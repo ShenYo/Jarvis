@@ -72,22 +72,33 @@ expect "a machine that is behind: exit 0" [ "$code" = 0 ]
 expect "it runs the pulled bootstrap, then the pulled doctor" ran "bootstrap new;doctor new;"
 
 fresh branch
-git -C "$m" switch -q -c other
+git -C "$m" switch -q -c other --track origin/main
 run
 expect "off main: exit 1" [ "$code" = 1 ]
+expect "off main: it says so" grep -q 'not main' "$log"
 expect "off main: nothing runs" ran ""
 expect "off main: the branch is left as it is" [ "$(git -C "$m" symbolic-ref --short HEAD)" = other ]
 
 fresh diverged
+git -C "$m" config pull.rebase true
+git -C "$m" commit -q --allow-empty -m "chore: local"
+head=$(git -C "$m" rev-parse HEAD)
+run
+expect "diverged: exit 1" [ "$code" = 1 ]
+expect "diverged: nothing runs" ran ""
+expect "diverged: HEAD is left as it is" [ "$(git -C "$m" rev-parse HEAD)" = "$head" ]
+
+fresh ahead
+git -C "$m" pull -q
 git -C "$m" commit -q --allow-empty -m "chore: local"
 run
-expect "local commits: exit 1" [ "$code" = 1 ]
-expect "local commits: nothing runs" ran ""
+expect "only ahead: it says so" grep -q 'note: main has local commits' "$log"
 
 fresh stop
 BOOTSTRAP_RC=3 run
 expect "a person-only step: exit 3" [ "$code" = 3 ]
 expect "a person-only step: the doctor does not run" ran "bootstrap new;"
+expect "a person-only step: it says to run update.sh again" grep -q 'scripts/update.sh$' "$log"
 
 fresh problem
 DOCTOR_RC=1 run
