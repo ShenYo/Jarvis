@@ -151,10 +151,12 @@ comm -23 \
 
 ## 快速開始
 
+你不是 owner？請先 fork Jarvis 並讀 [fork 清單](./docs/fork-checklist.md)，然後改成 clone 你的 fork。
+
 在一台有 Git、能連到 Jarvis remote、而且還沒有 `~/.Jarvis` 的機器上：
 
 ```sh
-git clone git@github.com:ShenYo/Jarvis.git ~/.Jarvis
+git clone https://github.com/ShenYo/Jarvis.git ~/.Jarvis
 git -C ~/.Jarvis config core.hooksPath .githooks
 ~/.Jarvis/sync-personal-skills.sh
 ```
