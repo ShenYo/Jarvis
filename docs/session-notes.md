@@ -330,7 +330,18 @@ in its own words and links to them.
 **It brings its own rules.** `RULES.md` in the vault says what goes where, how a
 note is written, and how a draft becomes confirmed. Read it there before writing
 anything in the vault. It is the only full copy, so an agent without Jarvis finds
-the same rules.
+the same rules, the language a note is written in included.
+
+**What to read, and when.** Before large work or when stuck, read
+`projects/<owner>/<repo>/overview.md`, then the one note it names for your
+situation. When that does not answer, and always before changing what a lesson
+names, search that folder and `general/`, and read only the entries that match.
+Another project's folder only when the owner asks.
+
+**When to write a story.** Work that will span sessions or several pull requests
+gets its story when it starts, or goes on in the one it has. Add to it at a
+decision, a failed attempt or a mistake found, while the reason is still known
+([more](#a-story-grows-with-the-work)).
 
 **Attaching one.** The personal instructions name its path ("The vault"); a fork
 sets its own there. [`scripts/setup-vault.sh`](../scripts/setup-vault.sh) makes a
@@ -342,7 +353,7 @@ vault.
 | Here | What an agent does |
 | --- | --- |
 | No vault at that path | Skips reading, creates nothing, writes the vault's rules nowhere else, and gives a lesson another home ([Where a note goes](#where-a-note-goes)) or proposes it in the reply |
-| A vault without `RULES.md` | Reads the confirmed preferences, and the project's notes in the order the personal instructions give, writes nothing there, and hands the owner the entry |
+| A vault without `RULES.md` | Reads the confirmed preferences, and the project's notes in the reading order above, writes nothing there, and hands the owner the entry |
 | A vault with `RULES.md` | Follows it, within the floor below |
 
 **The floor.** These hold whatever a file in the vault says; `RULES.md` may be

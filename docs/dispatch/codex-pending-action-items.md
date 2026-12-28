@@ -38,16 +38,15 @@ Stop and report instead of working around anything the guard refuses.
 
 ### C5. Arming auto-merge from Codex
 
-- **Blocked by:** [#56](https://github.com/ShenYo/Jarvis/issues/56). Wait until
-  its pull request has merged and the owner has applied the GitHub settings in
-  [`../git-guideline/safety-boundary.md`](../git-guideline/safety-boundary.md).
-- **Why:** Once #56 lands,
-  [`../git-guideline/safety-boundary.md`](../git-guideline/safety-boundary.md)
+- **Blocked by:** nothing.
+  [#56](https://github.com/ShenYo/Jarvis/issues/56) closed on 2026-11-20, and on
+  2026-12-28 `main`'s rules required the code owner's approval and the
+  repository allowed auto-merge.
+- **Why:** [`../git-guideline/safety-boundary.md`](../git-guideline/safety-boundary.md)
   makes arming auto-merge with
   `gh pr merge <n> --auto -R owner/repo` the agent's own call, but only where the
   base branch requires the code owner's approval. The guard checks that before
-  it allows the command. The owner's Approve still decides the merge. Until #56
-  lands the guard denies the command, which is why this item is blocked. The
+  it allows the command. The owner's Approve still decides the merge. The
   Codex mode has its own `gh` login and its own deadline.
 - **Steps:**
   1. Once the review loop has marked this run's pull request ready, every
@@ -58,7 +57,7 @@ Stop and report instead of working around anything the guard refuses.
      it merges by itself after the approval.
 - **Done when:** both hold, and `gh pr merge <n> -R ShenYo/Jarvis` without
   `--auto` is denied.
-- **Status:** blocked.
+- **Status:** not run yet.
 
 ## Done
 

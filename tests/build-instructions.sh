@@ -113,6 +113,19 @@ check "a failure while writing fails the build" not env PATH="$root/bin:$PATH" b
 check "and leaves the old output whole" cmp -s "$w/$out" "$root/before"
 check "and removes the temporary file" not leftovers
 
+new oversize
+printf '%020000d\n' 0 >>"$w/$gen"
+says() { # pattern, then the build's arguments
+  local want=$1; shift
+  local said
+  said=$(build "$@" 2>&1)  # --check exits 1 here; only the words matter
+  grep -q "$want" <<<"$said"
+}
+check "an output over the limit is still built" build
+check "with a warning" says "warning: .*over the limit.*behind a pointer"
+check "and --check refuses it" not build --check
+check "saying what to do" says "over the limit of .*behind a pointer" --check
+
 echo "== a fork replaces the personal file"
 new fork
 printf '## The owner\n\nReply in French.\n' >"$w/$per"
