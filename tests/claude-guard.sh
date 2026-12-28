@@ -77,6 +77,7 @@ sandbox
 run; rc=$?
 check "fresh: exit 0" test "$rc" = 0
 check "fresh: every deny rule present" q "(.permissions.deny | sort) == ($(jq -c '.permissions.deny | sort' "$guard"))"
+check "fresh: no error output, and no backup named that was not made" bash -c "! grep -qiE 'no such file|error|previous copy' '$dir/out'"
 check "fresh: bypass mode disabled" q '.permissions.disableBypassPermissionsMode == "disable"'
 check "fresh: hook installed" cmp -s "$repo/.agents/claude-guard/bash-guard.py" "$dir/hooks/claude-guard.py"
 check "fresh: hook entry fails closed" q '.hooks.PreToolUse[-1].matcher == "Bash" and .hooks.PreToolUse[-1].hooks[0].onFailure == "block"'
@@ -201,6 +202,31 @@ check "upgrade: the SessionEnd entry is added" q '.hooks.SessionEnd | length == 
 run_with "$old"
 check "removal: the idle save and its SessionEnd entry leave the settings" q '(.hooks.Stop | length == 1) and ((.hooks.SessionEnd // []) == [])'
 
+# 1c. A change to settings.json between the read and the write is caught, also
+#     when the file appears or cannot be read any more: a jq shim makes the
+#     change when the script is about to write.
+real_jq=$(command -v jq)
+for change in saved appears directory; do
+  sandbox
+  mkdir -p "$dir/shim"
+  cat >"$dir/shim/jq" <<EOF
+#!/bin/sh
+if [ "\$#" = 1 ] && [ "\$1" = . ] && [ ! -e "$dir/shim/done" ]; then
+  : >"$dir/shim/done"
+  if [ $change = directory ]; then mv "$s" "$dir/moved"; mkdir "$s"
+  else echo '{"saved": "meanwhile"}' >"$s"; fi
+fi
+exec "$real_jq" "\$@"
+EOF
+  chmod +x "$dir/shim/jq"
+  [ "$change" = appears ] || echo '{"model": "opus"}' >"$s"
+  PATH="$dir/shim:$PATH" run; rc=$?
+  check "concurrent, $change: exit 2, and says so" test "$rc" = 2 -a "$(grep -c 'changed while this ran' "$dir/out")" = 1
+  check "concurrent, $change: no backup, no stray temp file" test ! -e "$s.guard-backup" -a "$(ls "$dir" | grep -c 'settings.json\.')" = 0
+  if [ "$change" = directory ]; then check "concurrent, $change: the directory is empty" test -z "$(ls -A "$s")"
+  else check "concurrent, $change: the other writer's file is intact" q '. == {"saved": "meanwhile"}'; fi
+done
+
 # 2. Existing settings: everything the person wrote survives.
 sandbox
 cat >"$s" <<'EOF'
@@ -226,6 +252,7 @@ check "keep: autoMode environment untouched" q '.autoMode.environment == ["Sourc
 check "keep: \$defaults leads hard_deny" q '.autoMode.hard_deny[0] == "$defaults"'
 check "keep: unset key removed" q 'has("skipDangerousModePermissionPrompt") | not'
 check "keep: backup written" test -f "$s.guard-backup"
+check "keep: the backup is named" grep -qF "(previous copy: $s.guard-backup)" "$dir/out"
 
 # 3. A second run changes nothing, and --check agrees and writes nothing.
 cp "$s" "$dir/before"

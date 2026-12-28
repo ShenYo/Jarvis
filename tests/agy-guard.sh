@@ -67,6 +67,7 @@ others() { jq -S 'del(."jarvis-guard")' "$1"; }
 sandbox
 run; rc=$?
 check "fresh: exit 0" test "$rc" = 0
+check "fresh: no error output, and no backup named that was not made" bash -c "! grep -qiE 'no such file|error|previous copy' '$dir/out'"
 check "fresh: hook copied, not linked" test -f "$cfg/hooks/jarvis-guard.py" -a ! -L "$cfg/hooks/jarvis-guard.py"
 check "fresh: hook is the repository's" cmp -s "$src" "$cfg/hooks/jarvis-guard.py"
 check "fresh: session-notes hook copied, not linked" test -f "$cfg/hooks/jarvis-session-notes.py" -a ! -L "$cfg/hooks/jarvis-session-notes.py"
@@ -256,6 +257,7 @@ others "$h" >"$dir/others.after"
 check "merge: exit 0" test "$rc" = 0
 check "merge: herdr and orca-status unchanged" cmp -s "$dir/others.before" "$dir/others.after"
 check "merge: backup equals previous file" cmp -s "$dir/before" "$h.guard-backup"
+check "merge: the backup is named" grep -qF "(previous copy: $h.guard-backup)" "$dir/out"
 run --check; rc=$?
 check "merge: --check exit 0 after" test "$rc" = 0
 
