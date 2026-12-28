@@ -51,7 +51,8 @@ The ruleset is the file [`.github/rulesets/main.json`](../.github/rulesets/main.
 The commands that apply it, the repository settings (`allow_auto_merge`,
 `delete_branch_on_merge`) and how to update an existing ruleset are in
 [Applying the ruleset and settings](./git-guideline/safety-boundary.md#applying-the-ruleset-and-settings)
-in `docs/git-guideline/safety-boundary.md`.
+in `docs/git-guideline/safety-boundary.md`. Apply it after you have published
+your edits, not now ([Publish your edits](#publish-your-edits-then-apply-the-ruleset)).
 
 Enable GitHub Actions on your fork, or the required checks never report and
 nothing can merge.
@@ -103,6 +104,11 @@ taste as its own rules. The file is built from two others:
    old text, and ask it: "Quote the headings under The owner's preferences in
    your personal instructions." It should name yours. In Claude Code, `/memory`
    also lists the instruction files the session loaded.
+5. Put your own models in the table in section 2 of
+   [`dispatch/model-routing.md`](./dispatch/model-routing.md#2-tier--model),
+   marked `PERSONAL`. Keep the four tiers and the two `routing-table` marker
+   lines. Then run `python3 scripts/check-model-routing.py`: exit 1 means a row
+   needs an edit.
 
 ### An example to copy
 
@@ -195,7 +201,12 @@ merge.
   [`dispatch/`](./dispatch/policy.md) and the setup guides Orca.
 - The model table in
   [`dispatch/model-routing.md`](./dispatch/model-routing.md) is the owner's
-  too. It carries a `PERSONAL` marker: replace it there.
+  too. It carries a `PERSONAL` marker: replace it there (step 5 of
+  [Set it](#set-it)).
+- The template in the
+  [`session-notes-sync` Skill](../.agents/skills/session-notes-sync/SKILL.md)
+  puts a `> **中文摘要**：` line in each session-notes file, whatever language you
+  chose. Change that line there.
 - `CODEOWNERS` and the GitHub settings (section 2).
 - The guard and the Git hooks have no switches, by decision. If you change a
   rule that [`docs/git.md`](./git.md) or a hook also states, change them
@@ -210,6 +221,8 @@ Live references, which a fork must change or its agents keep acting on
 upstream:
 
 - [`.github/CODEOWNERS`](../.github/CODEOWNERS), section 2.
+- [`AGENTS.md`](../AGENTS.md), whose paragraph on the macOS job gives agents
+  `gh run cancel` and `gh workflow run` with `-R ShenYo/Jarvis`.
 - The clone URL in the [setup guide](./setup-new-machine.md#2-clone-jarvis)
   and in the Quick start of the [README](../README.md#quick-start), and in
   the zh-TW twin of each.
@@ -229,6 +242,42 @@ History, which records what happened upstream and can stay:
 `docs/dispatch/codex-verification.md`, and `tests/`. Links to upstream's issues, pull requests and
 commits elsewhere are references, not instructions, and can stay too. The
 `LICENSE` holds the upstream copyright line.
+
+### Publish your edits, then apply the ruleset
+
+Publish before you apply the ruleset (section 2). The code-owner rule reads
+`CODEOWNERS` from `main`, and until your pull request is merged, that file
+names the upstream owner.
+
+The pre-push hook refuses a push of `main`, so use a branch and a pull request.
+In your own terminal, add each file you changed by name. `git status` lists
+them; the two in the `git add` line are only the start:
+
+```sh
+cd ~/.Jarvis
+git switch -c my-fork-settings
+git status
+git add .github/CODEOWNERS AGENTS.md
+git commit -m "chore: make this fork my own" -m "Point the owner references and personal settings at me."
+git push -u origin my-fork-settings
+gh pr create -R YOU/Jarvis --base main --head my-fork-settings --title "chore: make this fork my own" --body "My own settings for this fork."
+```
+
+Replace `YOU` with your login. Keep `-R`: in a fork, `gh` can open the pull
+request against upstream. Without `gh`, open it on GitHub and set the base
+repository to your fork. Merge it yourself in the browser with **Create a merge
+commit**, so that your local `main`, with the commit from section 3, can
+fast-forward:
+
+```sh
+git switch main
+git pull --ff-only
+```
+
+Now [apply the ruleset](./git-guideline/safety-boundary.md#applying-the-ruleset-and-settings).
+From then on you cannot approve your own pull request. You can still merge it
+by hand as the repository admin, the ruleset's bypass actor
+([section 5](#5-what-a-fork-does-not-get)).
 
 ## 5. What a fork does not get
 

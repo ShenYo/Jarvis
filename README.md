@@ -180,10 +180,13 @@ comm -23 \
 
 ## Quick start
 
+Not the owner? Fork Jarvis and read the [fork checklist](./docs/fork-checklist.md)
+first, then clone your fork instead.
+
 On a machine that has Git and access to the Jarvis remote, and no `~/.Jarvis` yet:
 
 ```sh
-git clone git@github.com:ShenYo/Jarvis.git ~/.Jarvis
+git clone https://github.com/ShenYo/Jarvis.git ~/.Jarvis
 git -C ~/.Jarvis config core.hooksPath .githooks
 ~/.Jarvis/sync-personal-skills.sh
 ```
