@@ -2108,6 +2108,12 @@ script_pid() { # the apply-agent-identity.sh process above the held process: the
   done
   echo "$found"
 }
+held() { # <the hold's mark> <case>: wait for it; without it there was nothing to interrupt, which is its own failure (#146)
+  local _
+  for _ in $(seq 1 "${HOLD_TRIES:-240}"); do [ -s "$1" ] && return 0; sleep 0.5; done
+  fail "$2: the hold was never reached, so nothing was interrupted"
+  return 1
+}
 jqset() { local t; t=$(jq "$1" "$settings") && printf '%s\n' "$t" >"$settings"; }
 sw_claude='.env.JARVIS_REQUIRE_AGENT_IDENTITY == "1"'
 hook_on() { jq -e '.hooks.PreToolUse[0].hooks[0].command | endswith(" --codex --require-identity")' "$hooks" >/dev/null; }
@@ -2116,6 +2122,8 @@ settings_orig() { jq -S . "$settings" | cmp -s - <(jq -S . "$dir/settings.orig")
 
 if in_part 2; then
 echo "== the interrupt helpers"
+got=$(HOLD_TRIES=1; held "$root/no-such-hold" "a case")
+check "a hold never reached: a failure of its own, naming the case" grep -qx 'FAIL a case: the hold was never reached, so nothing was interrupted' <<<"$got"
 # A caller, whose command line names the script, runs a stand-in suite that holds a stand-in script and
 # signals what script_pid names: the script dies, the caller goes on.
 walk="$root/walk"; mkdir -p "$walk/scripts"
@@ -2333,13 +2341,16 @@ if [ "$(id -u)" != 0 ]; then
   XENV="HOLD_FILE=$dir/hold REAL_JQ=$real_jq"
   (cd "$dir" && TEST_PATH="$root/shim:$root/bin:$orig_path" base_env bash "$apply" --require </dev/null >"$dir/out" 2>&1) &
   pid=$!
-  for _ in $(seq 1 240); do [ -f "$dir/hold.held" ] && break; sleep 0.5; done
-  kill -TERM "$(script_pid "$dir/hold.held")" 2>/dev/null; kill -TERM "$(cat "$dir/hold.held" 2>/dev/null)" 2>/dev/null
-  wait "$pid"; rc=$?
-  check "interrupt during --require, after settings.json was written: exit 143" test "$rc" = 143
-  check "interrupt during --require: says it was interrupted" has "interrupted (TERM)"
-  check "interrupt during --require: settings.json is as it was, no record" bash -c "jq -S . '$settings' | cmp -s - <(jq -S . '$dir/settings.orig') && test ! -e '$swrec'"
-  check "interrupt during --require: the Codex hook is unchanged" cmp -s "$hooks" "$dir/hooks.orig"
+  if held "$dir/hold.held" "interrupt during --require"; then
+    kill -TERM "$(script_pid "$dir/hold.held")" 2>/dev/null; kill -TERM "$(cat "$dir/hold.held" 2>/dev/null)" 2>/dev/null
+    wait "$pid"; rc=$?
+    check "interrupt during --require, after settings.json was written: exit 143" test "$rc" = 143
+    check "interrupt during --require: says it was interrupted" has "interrupted (TERM)"
+    check "interrupt during --require: settings.json is as it was, no record" bash -c "jq -S . '$settings' | cmp -s - <(jq -S . '$dir/settings.orig') && test ! -e '$swrec'"
+    check "interrupt during --require: the Codex hook is unchanged" cmp -s "$hooks" "$dir/hooks.orig"
+  else
+    wait "$pid"
+  fi
 
   # after apply-codex-guard.sh has written hooks.json: both sides go back to where they were
   rsandbox
@@ -2347,14 +2358,17 @@ if [ "$(id -u)" != 0 ]; then
   XENV="HOLD_FILE=$dir/hold REAL_JQ=$real_jq HOOKS_FILE=$hooks"
   (cd "$dir" && TEST_PATH="$root/shim:$root/bin:$orig_path" base_env bash "$apply" --require </dev/null >"$dir/out" 2>&1) &
   pid=$!
-  for _ in $(seq 1 240); do [ -f "$dir/hold.held" ] && break; sleep 0.5; done
-  check "interrupt after apply-codex-guard.sh wrote hooks.json: the hook carries the switch while held" hook_on
-  kill -TERM "$(script_pid "$dir/hold.held")" 2>/dev/null; kill -TERM "$(cat "$dir/hold.held" 2>/dev/null)" 2>/dev/null
-  wait "$pid"; rc=$?
-  check "interrupt after the Codex write: exit 143" test "$rc" = 143
-  check "interrupt after the Codex write: settings.json is as it was, no record" bash -c "jq -S . '$settings' | cmp -s - <(jq -S . '$dir/settings.orig') && test ! -e '$swrec'"
-  check "interrupt after the Codex write: the Codex hook is back to the earlier command" bash -c "jq -S . '$hooks' | cmp -s - <(jq -S . '$dir/hooks.orig')"
-  check "interrupt after the Codex write: and says it put things back" has "interrupted (TERM)"
+  if held "$dir/hold.held" "interrupt after the Codex write"; then
+    check "interrupt after apply-codex-guard.sh wrote hooks.json: the hook carries the switch while held" hook_on
+    kill -TERM "$(script_pid "$dir/hold.held")" 2>/dev/null; kill -TERM "$(cat "$dir/hold.held" 2>/dev/null)" 2>/dev/null
+    wait "$pid"; rc=$?
+    check "interrupt after the Codex write: exit 143" test "$rc" = 143
+    check "interrupt after the Codex write: settings.json is as it was, no record" bash -c "jq -S . '$settings' | cmp -s - <(jq -S . '$dir/settings.orig') && test ! -e '$swrec'"
+    check "interrupt after the Codex write: the Codex hook is back to the earlier command" bash -c "jq -S . '$hooks' | cmp -s - <(jq -S . '$dir/hooks.orig')"
+    check "interrupt after the Codex write: and says it put things back" has "interrupted (TERM)"
+  else
+    wait "$pid"
+  fi
 
   rsandbox
   run --require >/dev/null 2>&1
@@ -2364,12 +2378,15 @@ if [ "$(id -u)" != 0 ]; then
   XENV="HOLD_FILE=$dir/hold REAL_JQ=$real_jq"
   (cd "$dir" && TEST_PATH="$root/shim:$root/bin:$orig_path" base_env bash "$apply" --unrequire </dev/null >"$dir/out" 2>&1) &
   pid=$!
-  for _ in $(seq 1 240); do [ -f "$dir/hold.held" ] && break; sleep 0.5; done
-  kill -TERM "$(script_pid "$dir/hold.held")" 2>/dev/null; kill -TERM "$(cat "$dir/hold.held" 2>/dev/null)" 2>/dev/null
-  wait "$pid"; rc=$?
-  check "interrupt during --unrequire, after settings.json was written: exit 143" test "$rc" = 143
-  check "interrupt during --unrequire: the Claude Code side is put back" bash -c "grep -q 'interrupted (TERM)' '$dir/out' && jq -e '$sw_claude' '$settings' >/dev/null && test -e '$swrec'"
-  check "interrupt during --unrequire: the Codex hook is unchanged" cmp -s "$hooks" "$dir/hooks.on"
+  if held "$dir/hold.held" "interrupt during --unrequire"; then
+    kill -TERM "$(script_pid "$dir/hold.held")" 2>/dev/null; kill -TERM "$(cat "$dir/hold.held" 2>/dev/null)" 2>/dev/null
+    wait "$pid"; rc=$?
+    check "interrupt during --unrequire, after settings.json was written: exit 143" test "$rc" = 143
+    check "interrupt during --unrequire: the Claude Code side is put back" bash -c "grep -q 'interrupted (TERM)' '$dir/out' && jq -e '$sw_claude' '$settings' >/dev/null && test -e '$swrec'"
+    check "interrupt during --unrequire: the Codex hook is unchanged" cmp -s "$hooks" "$dir/hooks.on"
+  else
+    wait "$pid"
+  fi
 
   # held-HUP: HUP during --require / --unrequire triggers abort_switch and leaves a consistent end state
   rsandbox
@@ -2952,7 +2969,7 @@ held_term() { # sandbox kind, the HOLD_N to hold, then the arguments for the scr
   XENV="TMPDIR=$t HOLD_STATE=$dir/hold$tn HOLD_N=$hn HOLD_ARG=$1"
   (cd "$dir" && TEST_PATH="$dir/cpshim:$root/bin:$orig_path" base_env ${DET[@]+"${DET[@]}"} bash "$apply" "$@" </dev/null >"$dir/out" 2>&1) &
   pid=$!
-  for _ in $(seq 1 240); do [ -f "$dir/hold$tn/held.pid" ] && break; sleep 0.5; done
+  local reached=0; held "$dir/hold$tn/held.pid" "temp files: TERM, $*" || reached=1
   XENV=""
   sp=$(cat "$dir/hold$tn/script.pid" 2>/dev/null); hp=$(cat "$dir/hold$tn/held.pid" 2>/dev/null)
   held_snap=$(find "$t" -name 'apply-agent-identity.*' -print | tr '\n' ' ')
@@ -2960,17 +2977,20 @@ held_term() { # sandbox kind, the HOLD_N to hold, then the arguments for the scr
   wait "$pid"; rc=$?
   [ -z "$hp" ] || kill -KILL "$hp" 2>/dev/null
   left=$(find "$t" -name 'apply-agent-identity.*' -print | tr '\n' ' ')
+  return "$reached"
 }
 if [ "$(id -u)" != 0 ]; then
-  held_term sandbox 1 --check
-  check "temp files: TERM during the snapshot copy of --check: the copy was held" test -n "$held_snap"
-  check "temp files: TERM during the snapshot copy of --check: exits by TERM (143, or 241 through detach.py)" test "$rc" = 143 -o "$rc" = 241
-  check "temp files: TERM during the snapshot copy of --check: leaves nothing in TMPDIR${left:+ (left: $left)}" test -z "$left"
-  held_term rsandbox 2 --require
-  check "temp files: TERM during --require's own snapshot: the copy was held" test -n "$held_snap"
-  check "temp files: TERM during --require's own snapshot: exits 143: the abort handler ran" test "$rc" = 143
-  check "temp files: TERM during --require's own snapshot: says it was interrupted" has "interrupted (TERM)"
-  check "temp files: TERM during --require's own snapshot: leaves nothing in TMPDIR${left:+ (left: $left)}" test -z "$left"
+  if held_term sandbox 1 --check; then
+    check "temp files: TERM during the snapshot copy of --check: the copy was held" test -n "$held_snap"
+    check "temp files: TERM during the snapshot copy of --check: exits by TERM (143, or 241 through detach.py)" test "$rc" = 143 -o "$rc" = 241
+    check "temp files: TERM during the snapshot copy of --check: leaves nothing in TMPDIR${left:+ (left: $left)}" test -z "$left"
+  fi
+  if held_term rsandbox 2 --require; then
+    check "temp files: TERM during --require's own snapshot: the copy was held" test -n "$held_snap"
+    check "temp files: TERM during --require's own snapshot: exits 143: the abort handler ran" test "$rc" = 143
+    check "temp files: TERM during --require's own snapshot: says it was interrupted" has "interrupted (TERM)"
+    check "temp files: TERM during --require's own snapshot: leaves nothing in TMPDIR${left:+ (left: $left)}" test -z "$left"
+  fi
 fi
 
 fi
