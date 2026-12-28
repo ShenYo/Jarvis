@@ -290,7 +290,8 @@ if [ "$guard_stop" = 0 ]; then
   if [ -d "$module" ] && [ ! -L "$module" ]; then
     if [ "$act" = 1 ]; then
       rmdir "$module/.claude-plugin" "$module/hooks" "$module" 2>/dev/null || true
-      [ ! -d "$module" ] || left "$module" "still holds files this script did not put there: Claude Code itself writes .claude-plugin/types and tsconfig.json there; look, and delete it by hand"
+      if [ -d "$module" ]; then left "$module" "still holds files this script did not put there: Claude Code itself writes .claude-plugin/types and tsconfig.json there; look, and delete it by hand"
+      else printf 'removed  %s  (the folder, empty once its files were gone)\n' "$module"; fi
     else
       # The folder goes if it holds nothing but its two subfolders and the files above; the bridge
       # step, which finds it under ~/.claude/skills, must not call it left then.
