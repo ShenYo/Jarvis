@@ -37,7 +37,7 @@ The vault is optional. What a missing piece means depends on the view:
 | Missing | The overview | The introduction | The outline |
 | --- | --- | --- | --- |
 | Vault, or the project's folder in it | Goes on from the repository and GitHub, and says so in its sources line | Say which it is and the folder you looked for; offer one from the repository's own records, named as such | No vault: say so and stop. The project's folder is not needed |
-| GitHub remote | Goes on from the local files and `git log`; issues and pull requests are unchecked | As above | Not needed |
+| GitHub remote, or `gh` cannot read it (no login, no network) | Goes on from the local files and `git log`; the sources line says issues and pull requests are unchecked | As above | Not needed |
 
 Change nothing.
 
@@ -51,12 +51,16 @@ Read enough to fill the template, not everything. Open one more document, issue
 or pull request only when a line cannot be written without it.
 
 1. **The repository:** the README, and the list of files under `docs/`.
-2. **GitHub**, with `gh` and `url` among the `--json` fields: open issues, and
-   open pull requests with their draft state, titles first. Then the body of
-   each open issue that groups others (an epic). For a line with a date, read
-   that issue's comments too: a later one may have moved it. Without the
-   project's folder in a vault, also the pull requests merged in the last 30
-   days.
+2. **GitHub**, with `gh`. Give every list `--limit 200`, since the default
+   stops at 30 without saying so; a list that comes back with 200 was cut, and
+   the sources line says so.
+   - Open issues, with `number,title,url,updatedAt,body`. The bodies show which
+     issues group others (epics) and which name a date or a condition to come
+     back to. For each of those dates read the issue's comments too: a later
+     one may have moved it.
+   - Open pull requests, with `number,title,url,isDraft,body`.
+   - Where the vault gives no epics, the pull requests merged in the last 30
+     days, with `number,title,url`.
 3. **The vault's folder for the project:** `overview.md`, the epic pages and
    `lessons.md`. Link the stories; do not read them.
 

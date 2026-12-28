@@ -1,7 +1,8 @@
 # Template: the overview
 
 Fill in what is between `<` and `>`. Write in the owner's language, headings,
-column names and bold labels included. Everything from "Checklist" on is for you and stays out of the reply.
+column names and bold labels included. Everything after the block is for you and
+stays out of the reply.
 
 ```markdown
 # <Project>
@@ -42,18 +43,19 @@ column names and bold labels included. Everything from "Checklist" on is for you
 | Section | At most |
 | --- | --- |
 | How it fits together | 7 rows |
-| Big items | 6 rows, closed ones last |
+| Big items | 6 rows: open ones first, then the most recently changed; leave out the rest |
 | In progress | 5 lines; group related pull requests in one, and mark paused work as paused |
 | Coming up | the 4 nearest, only what has a date or a named condition |
 | Watch out for | 3 lines, from the vault's `lessons.md` or the repository's documents |
 
 ## Filling it in
 
-- **Big items** are the vault's epics where it has them, plus an epic issue on
-  GitHub that they do not cover. Without them, start from GitHub's epic issues,
-  and group the documents, issues and merged pull requests that those leave out
-  yourself. Mark each row you grouped "(inferred)". Name an item by the goal it
-  serves, not by an issue's title, and put issues with one goal in one row.
+- **Big items** are the vault's epics, each story in `overview.md` that belongs
+  to none, and each epic issue on GitHub that these do not cover. Where the
+  vault gives no epics, also group the documents, issues and merged pull
+  requests that are left over, and mark each row you grouped "(inferred)".
+- **An item's name** is the goal it serves, not an issue's title. Stories and
+  issues with one goal share a row.
 - **Dig in** puts the GitHub link first, since it opens on any machine. A vault
   link is the note's absolute path on this machine.
 - **Figures** stay out, except one that is the point of the item.

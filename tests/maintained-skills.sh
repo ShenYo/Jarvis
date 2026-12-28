@@ -116,14 +116,24 @@ else
   ok "project-recap: the model may call it, so agy lists it"
 fi
 
-# The overview's shape is in a file beside the Skill; without it each run makes
-# up its own.
-if grep -q '](\./template\.md)' "$skills/project-recap/SKILL.md" &&
-  [ -s "$skills/project-recap/template.md" ]; then
-  ok "project-recap: the template it fills in is there"
+# The overview's shape is in a file beside the Skill; without it, or without one
+# of its sections, each run makes up its own.
+template="$skills/project-recap/template.md"
+if grep -q '^Fill in \[`template\.md`\](\./template\.md)' "$skills/project-recap/SKILL.md" &&
+  [ -s "$template" ]; then
+  ok "project-recap: it fills in the template beside it"
 else
-  bad "project-recap: the template it fills in is there"
+  bad "project-recap: it fills in the template beside it"
 fi
+for section in '# <Project>' '**Why it exists:**' '## How it fits together' '## Big items' \
+  '## In progress' '## Coming up' '## Watch out for' '**Sources:**'; do
+  if awk '/^```/ { inside = !inside; next } inside' "$template" 2>/dev/null |
+    awk -v s="$section" 'index($0, s) == 1 { found = 1 } END { exit !found }'; then
+    ok "project-recap: the template has $section"
+  else
+    bad "project-recap: the template has $section"
+  fi
+done
 
 # A pull that changes the machine is the owner's to start.
 if grep -q '^disable-model-invocation: true$' "$skills/jarvis-update/SKILL.md" &&
