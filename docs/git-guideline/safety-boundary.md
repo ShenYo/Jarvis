@@ -195,6 +195,21 @@ gh api --method PUT repos/OWNER/REPO/rulesets/ID --input .github/rulesets/main.j
 
 The file's `bypass_actors` entry is the admin role in `pull_request` mode.
 
+Release tags have a ruleset of their own,
+[`.github/rulesets/release-tags.json`](../../.github/rulesets/release-tags.json):
+it blocks moving and deleting a `v*` tag, and leaves creating one free. Run the
+first command once; the second lists the rulesets with their IDs, and the third
+reads this one back:
+
+```sh
+gh api --method POST repos/OWNER/REPO/rulesets --input .github/rulesets/release-tags.json
+gh api repos/OWNER/REPO/rulesets
+gh api repos/OWNER/REPO/rulesets/ID
+```
+
+A wrong tag then needs a new version, or the owner's bypass (the admin role, in
+`always` mode).
+
 ## Limits
 
 `core.hooksPath` is per-clone configuration that a clone does not carry, so a

@@ -17,7 +17,7 @@ includes thinking. A request written to the transcript in several entries is
 counted once, from its last entry. Run it after the sub-agent has finished: a
 running one is counted only as far as its transcript goes.
 
-Prints a Markdown table for docs/temp/dispatch/<id>/usage.md. Exit 1 when a
+Prints a Markdown table. Exit 1 when a
 transcript or an --agent cannot be found, 2 on bad usage.
 """
 import json

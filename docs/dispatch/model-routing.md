@@ -227,28 +227,23 @@ neither, since that worktree is removed after integration.
 | --- | --- |
 | Brief | `docs/temp/dispatch/<id>/brief.md` |
 | Report | `docs/temp/dispatch/<id>/report.md` |
-| Usage | `docs/temp/dispatch/<id>/usage.md` |
 | Handoff | `docs/temp/handoff/<task>.md` |
 
-Once a Claude Code assignee has finished, the Commander saves its token use
-as `usage.md`, so the tier and effort choices above can be measured by cost
-per completed task:
+To see what a Claude Code dispatch cost, run this once its assignee has finished.
+Claude Code keeps a transcript for about 30 days:
 
 ```sh
 # Claude Code subagent: its agentId from the Agent tool's result
 ~/.Jarvis/scripts/dispatch-usage.py --agent <agentId> \
-  ~/.claude/projects/<project>/"$CLAUDE_CODE_SESSION_ID".jsonl \
-  > docs/temp/dispatch/<id>/usage.md
+  ~/.claude/projects/<project>/"$CLAUDE_CODE_SESSION_ID".jsonl
 # Headless `claude -p` run: that run's own transcript
 ~/.Jarvis/scripts/dispatch-usage.py \
-  ~/.claude/projects/<project>/<run session id>.jsonl \
-  > docs/temp/dispatch/<id>/usage.md
+  ~/.claude/projects/<project>/<run session id>.jsonl
 ```
 
 It counts requests and tokens by billing class: uncached input, cache writes,
 cache reads and output, thinking included, with the sub-agents an assignee
-started itself. A Codex or agy assignee has no
-such script yet; its `usage.md` says `UNVERIFIED: not recorded`.
+started itself. There is no such script for Codex or agy.
 
 ## 8. Keeping models current
 

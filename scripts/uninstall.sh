@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Remove what the Jarvis installers added to this machine, and nothing else.
 #
-# It is the inverse of apply-claude-guard.sh, sync-personal-skills.sh and
-# apply-agent-identity.sh, in this order:
+# It is the inverse of apply-claude-guard.sh, apply-agy-guard.sh, apply-statusline.sh,
+# sync-personal-skills.sh and apply-agent-identity.sh, in this order:
 #   1  the guard: the entries the record claude-guard.applied.json lists leave
 #      settings.json (rules the person wrote stay, even one equal to a guard
 #      rule: one occurrence of each listed entry goes), then the record and the
@@ -19,6 +19,10 @@
 #      hooks/jarvis-guard.py, jarvis-session-notes.py and jarvis-agy-idle.py if byte-identical
 #      to this checkout's bash-guard.py, session-notes.py and agy-idle.py and no hooks.json
 #      entry still names them
+#   1c the status line: the "statusLine" entry of Claude Code's and agy's settings.json, only when it
+#      is exactly the one apply-statusline.sh installs (Claude Code's goes in the same write as the
+#      guard's entries), and each statusline-command.sh, only if byte-identical to this checkout's and
+#      no settings entry still names it. Codex's [tui] keys are named, not removed
 #   2  the bridge: ~/.claude/skills/<name>, ~/.claude/CLAUDE.md, under
 #      $CODEX_HOME (default ~/.codex) skills/<name> and AGENTS.md,
 #      ~/.gemini/config/AGENTS.md, then ~/.agents
@@ -70,6 +74,33 @@ do_rm() {
   else printf 'would remove  %s  (%s)\n' "$1" "$2"; fi
 }
 left() { printf 'left     %s  (%s)\n' "$1" "$2"; }
+
+backups_kept() { # <path>...: name each backup that is there; the same path twice in a row once
+  local b prev=''
+  for b in "$@"; do
+    [ "$b" = "$prev" ] && continue
+    prev=$b
+    if [ -e "$b" ] || [ -L "$b" ]; then left "$b" "backup kept; delete it yourself when you no longer need it"; fi
+  done
+}
+
+# replace_json <file> <new content> <cksum when read> <backup>: copy the file to the backup, then
+# replace it. Returns 1, with nothing written, when someone saved the file since it was read;
+# replacing it then would drop their change (apply-claude-guard.sh makes the same check).
+replace_json() {
+  local tmp
+  tmp=$(mktemp "$1.XXXXXX") || exit 1
+  jq . <<<"$2" >"$tmp" || exit 1
+  if [ "$(cksum <"$1" 2>/dev/null || echo absent)" != "$3" ]; then rm -f "$tmp"; return 1; fi
+  cp -p "$1" "$4" || exit 1
+  mv "$tmp" "$1" || exit 1
+}
+
+# The statusLine entries apply-statusline.sh installs, read from it so the two cannot drift.
+sl_entry() { sed -n "s/^$1_sl_json='\(.*\)'\$/\1/p" "$here/scripts/apply-statusline.sh"; }
+claude_sl=$(sl_entry claude); agy_sl=$(sl_entry agy)
+[ -n "$claude_sl" ] && [ -n "$agy_sl" ] || die "cannot read the statusLine entries from $here/scripts/apply-statusline.sh"
+is_entry() { jq -e --argjson sl "$2" '.statusLine == $sl' <<<"$1" >/dev/null; }
 
 # resolve <path>: where a link finally leads, physically; nothing if it dangles.
 resolve() {
@@ -146,6 +177,7 @@ fi
 module="$claude_home/skills/jarvis-idle-compact"
 module_files=(.claude-plugin/plugin.json hooks/hooks.json hooks/register.ts)
 module_present=()
+module_going=$'\n' module_goes=''   # files removed from it; set when the dry run finds the folder would go
 for f in "${module_files[@]}"; do
   if [ -e "$module/$f" ] || [ -L "$module/$f" ]; then module_present+=("$f"); fi
 done
@@ -180,7 +212,7 @@ if [ "$guard_stop" = 0 ]; then
   fi
 fi
 
-new="$cur" backup="$real_settings.uninstall-backup" edit=0
+new="$cur" backup="$real_settings.uninstall-backup" edit=0 guard_edit=0 sl_edit=0
 if [ "$guard_stop" = 0 ] && [ "$have_record" = 1 ] && [ -n "$cur" ]; then
   new=$(jq --argjson o "$owned" '
     def drop_last($e): (to_entries | map(select(.value == $e)) | last | .key) as $i
@@ -193,10 +225,15 @@ if [ "$guard_stop" = 0 ] && [ "$have_record" = 1 ] && [ -n "$cur" ]; then
              then delpaths([$p]) else . end
       else . end)
     | reduce ["hooks","autoMode","permissions"][] as $k (.; if .[$k] == {} then del(.[$k]) else . end)' <<<"$cur")
-  [ "$(jq -S . <<<"$cur")" = "$(jq -S . <<<"$new")" ] || edit=1
-  if [ "$edit" = 1 ] && { [ -e "$backup" ] || [ -L "$backup" ]; }; then
-    guard_problem "$backup already exists; this run would overwrite it (or write through it). Move it away, then run this again. The guard's record, hooks and settings entries are left in place."
-  fi
+  [ "$(jq -S . <<<"$cur")" = "$(jq -S . <<<"$new")" ] || guard_edit=1
+fi
+# The status line's entry goes in the same write: one edit of settings.json, one backup.
+if [ "$guard_stop" = 0 ] && [ -n "$cur" ] && is_entry "$cur" "$claude_sl"; then
+  new=$(jq 'del(.statusLine)' <<<"$new"); sl_edit=1
+fi
+if [ "$guard_edit" = 1 ] || [ "$sl_edit" = 1 ]; then edit=1; fi
+if [ "$edit" = 1 ] && { [ -e "$backup" ] || [ -L "$backup" ]; }; then
+  guard_problem "$backup already exists; this run would overwrite it (or write through it). Move it away, then run this again. The guard's record, hooks and settings entries, the status line among them, are left in place."
 fi
 
 guard_leave_all() {
@@ -205,26 +242,21 @@ guard_leave_all() {
   for i in ${present[@]+"${present[@]}"}; do left "$claude_home/hooks/${hook_names[$i]}" "guard left whole, see PROBLEM above"; done
   for f in ${module_present[@]+"${module_present[@]}"}; do left "$module/$f" "guard left whole, see PROBLEM above"; done
 }
-if [ "$guard_stop" = 0 ] && [ "$have_record" = 1 ] && [ "$edit" = 1 ]; then
-  if [ "$act" = 1 ]; then
-    tmp=$(mktemp "$real_settings.XXXXXX")
-    jq . <<<"$new" >"$tmp"
-    # Someone may have saved the file since it was read; replacing it now would drop their change
-    # (apply-claude-guard.sh makes the same check).
-    if [ "$(cksum <"$real_settings" 2>/dev/null || echo absent)" != "$read_sum" ]; then
-      rm -f "$tmp"
-      guard_problem "$real_settings changed while this ran; nothing was written. Run it again. The guard's record, hooks and settings entries are left in place."
-    else
-      cp -p "$real_settings" "$backup"
-      mv "$tmp" "$real_settings"
-      printf 'edited   %s  (guard entries from %s taken out; previous copy: %s)\n' "$real_settings" "$record" "$backup"
-    fi
-  else
-    printf 'would edit  %s  (take out the guard entries listed in %s, one occurrence of each; every other entry stays; previous copy would go to %s)\n' "$real_settings" "$record" "$backup"
-  fi
-elif [ "$guard_stop" = 0 ] && [ "$have_record" = 1 ]; then
+if [ "$guard_stop" = 0 ] && [ "$have_record" = 1 ] && [ "$guard_edit" = 0 ]; then
   if [ -n "$cur" ]; then echo "no guard entry from the record is in $real_settings; nothing to take out"
   else echo "no $settings: nothing to take entries out of"; fi
+fi
+if [ "$guard_stop" = 0 ] && [ "$edit" = 1 ]; then
+  what=''
+  [ "$guard_edit" = 0 ] || what="the guard entries listed in $record, one occurrence of each"
+  [ "$sl_edit" = 0 ] || what="${what:+$what, and }the statusLine entry apply-statusline.sh installs"
+  if [ "$act" = 0 ]; then
+    printf 'would edit  %s  (take out %s; every other entry stays; previous copy would go to %s)\n' "$real_settings" "$what" "$backup"
+  elif replace_json "$real_settings" "$new" "$read_sum" "$backup"; then
+    printf 'edited   %s  (taken out: %s; previous copy: %s)\n' "$real_settings" "$what" "$backup"
+  else
+    guard_problem "$real_settings changed while this ran; nothing was written. Run it again. The guard's record, hooks and settings entries, the status line among them, are left in place."
+  fi
 fi
 if [ "$guard_stop" = 0 ]; then
   if [ "$have_record" = 1 ]; then
@@ -250,24 +282,38 @@ if [ "$guard_stop" = 0 ]; then
       left "$h" "it is this checkout's own file, reached through a link; remove the link by hand"
     elif [ -f "$h" ] && [ ! -L "$h" ] && cmp -s "$h" "$here/.agents/claude-guard/idle-compact/$f"; then
       do_rm "$h" "module file copied by apply-claude-guard.sh, identical to this checkout's"
+      module_going+="$h"$'\n'
     else
       left "$h" "not byte-identical to this checkout's idle-compact/$f (edited, or a link); delete it by hand if you want it gone"
     fi
   done
-  if [ "$act" = 1 ] && [ -d "$module" ] && [ ! -L "$module" ]; then
-    rmdir "$module/.claude-plugin" "$module/hooks" "$module" 2>/dev/null || true
-    [ ! -d "$module" ] || left "$module" "still holds files this script did not put there: Claude Code itself writes .claude-plugin/types and tsconfig.json there; look, and delete it by hand"
+  if [ -d "$module" ] && [ ! -L "$module" ]; then
+    if [ "$act" = 1 ]; then
+      rmdir "$module/.claude-plugin" "$module/hooks" "$module" 2>/dev/null || true
+      [ ! -d "$module" ] || left "$module" "still holds files this script did not put there: Claude Code itself writes .claude-plugin/types and tsconfig.json there; look, and delete it by hand"
+    else
+      # The folder goes if it holds nothing but its two subfolders and the files above; the bridge
+      # step, which finds it under ~/.claude/skills, must not call it left then.
+      stays=0
+      listing=$(find "$module" -mindepth 1 2>/dev/null) || stays=1
+      while IFS= read -r p; do
+        case $p in
+          '') ;;
+          "$module/.claude-plugin"|"$module/hooks") { [ -d "$p" ] && [ ! -L "$p" ]; } || stays=1 ;;
+          *) case $module_going in *$'\n'"$p"$'\n'*) ;; *) stays=1 ;; esac ;;
+        esac
+      done <<<"$listing"
+      if [ "$stays" = 0 ]; then
+        module_goes=$module
+        printf 'would remove  %s  (the folder, empty once its files are gone)\n' "$module"
+      fi
+    fi
   fi
 else
   guard_leave_all
 fi
-prev_b=''
 # (settings.json.agent-identity-backup is not listed: step 3's --unapply overwrites it.)
-for b in "$settings.guard-backup" "$real_settings.guard-backup" "$settings.uninstall-backup" "$backup"; do
-  [ "$b" = "$prev_b" ] && continue
-  prev_b=$b
-  if [ -e "$b" ] || [ -L "$b" ]; then left "$b" "backup kept; delete it yourself when you no longer need it"; fi
-done
+backups_kept "$settings.guard-backup" "$real_settings.guard-backup" "$settings.uninstall-backup" "$backup"
 
 # --- 1b. agy guard ---------------------------------------------------------------
 agy_home="$HOME/.gemini/config"
@@ -302,15 +348,10 @@ fi
 if [ "$agy_stop" = 0 ]; then
   if [ "$agy_edit" = 1 ]; then
     if [ "$act" = 1 ]; then
-      tmp=$(mktemp "$real_agy_hooks.XXXXXX")
-      jq . <<<"$agy_new" >"$tmp"
-      if [ "$(cksum <"$real_agy_hooks" 2>/dev/null || echo absent)" != "$agy_sum" ]; then
-        rm -f "$tmp"
+      if ! replace_json "$real_agy_hooks" "$agy_new" "$agy_sum" "$agy_backup"; then
         printf 'PROBLEM  %s changed while this ran; nothing was written. Run it again. The agy guard is left in place.\n' "$real_agy_hooks" >&2
         fail=1; agy_stop=1
       else
-        cp -p "$real_agy_hooks" "$agy_backup"
-        mv "$tmp" "$real_agy_hooks"
         printf 'edited   %s  (jarvis-guard group taken out; previous copy: %s)\n' "$real_agy_hooks" "$agy_backup"
       fi
     else
@@ -337,12 +378,107 @@ else
     left "$agy_home/hooks/${agy_hook_names[$i]}" "agy guard left whole, see PROBLEM above"
   done
 fi
-prev_b=''
-for b in "$agy_hooks.guard-backup" "$real_agy_hooks.guard-backup" "$agy_hooks.uninstall-backup" "$agy_backup"; do
-  [ "$b" = "$prev_b" ] && continue
-  prev_b=$b
-  if [ -e "$b" ] || [ -L "$b" ]; then left "$b" "backup kept; delete it yourself when you no longer need it"; fi
-done
+backups_kept "$agy_hooks.guard-backup" "$real_agy_hooks.guard-backup" "$agy_hooks.uninstall-backup" "$agy_backup"
+
+# --- 1c. the status line ---------------------------------------------------------
+echo ""
+echo "== status line =="
+# sl_names <settings>: whether an entry runs a statusline-command.sh, with or without a folder
+sl_names() { [ -n "$1" ] && jq -e '[.. | strings | select(contains("statusline-command.sh"))] | length > 0' <<<"$1" >/dev/null; }
+# sl_script <copy> <source in statusline/> <its settings after the edit> <their file>
+#   <the other CLI's settings> <their file> <1 when those cannot be read>
+sl_script() {
+  local h=$1
+  [ -e "$h" ] || [ -L "$h" ] || return 0
+  if sl_names "$3"; then
+    left "$h" "an entry in $4 still names it; removing it would break that entry"
+  elif sl_names "$5"; then
+    left "$h" "an entry in $6 still names it; removing it would break that entry"
+  elif [ "$7" = 1 ]; then
+    left "$h" "$6 cannot be read as a JSON object, and an entry there may name it"
+  elif [ -f "$h" ] && [ ! -L "$h" ] && cmp -s "$h" "$here/statusline/$2"; then
+    do_rm "$h" "script copied by apply-statusline.sh, identical to this checkout's $2"
+  else
+    left "$h" "not byte-identical to this checkout's $2 (edited, a link, or not copied by the installer); delete it by hand if you want it gone"
+  fi
+}
+sl_other() { # <settings after the edit> <settings file>: name an entry that stays
+  if [ -n "$1" ] && jq -e 'has("statusLine")' <<<"$1" >/dev/null; then
+    left "$2 statusLine" "not the entry apply-statusline.sh installs; take it out by hand if you want it gone"
+  fi
+}
+
+agy_cli="${AGY_CLI_DIR:-$HOME/.gemini/antigravity-cli}"
+agy_script="$agy_cli/statusline-command.sh"
+agy_set='' agy_set_sum='' agy_set_bad='' agy_other=''
+# A link loop makes follow die; in the substitution that ends only the subshell.
+if ! agy_settings=$(follow "$agy_cli/settings.json" 2>/dev/null); then
+  agy_settings="$agy_cli/settings.json" agy_set_bad="has too many levels of links"
+elif [ -e "$agy_settings" ]; then
+  if jq -e 'type == "object"' "$agy_settings" >/dev/null 2>&1; then
+    agy_set=$(cat "$agy_settings"); agy_set_sum=$(cksum <"$agy_settings"); agy_other=$agy_set
+    # The entry apply-statusline.sh installs there runs agy's own script, not Claude Code's.
+    ! is_entry "$agy_set" "$agy_sl" || agy_other=$(jq 'del(.statusLine)' <<<"$agy_set")
+  else
+    agy_set_bad="is not a JSON object"
+  fi
+fi
+# The same view of Claude Code's settings, for agy's script.
+claude_other='' claude_bad=0
+if [ -n "$cur" ]; then
+  claude_other=$cur
+  ! is_entry "$cur" "$claude_sl" || claude_other=$(jq 'del(.statusLine)' <<<"$cur")
+  [ "$guard_stop" = 1 ] || claude_other=$new
+elif [ -e "$real_settings" ]; then
+  claude_bad=1
+fi
+
+claude_script="$claude_home/statusline-command.sh"
+if [ "$guard_stop" = 0 ]; then
+  sl_other "$new" "$real_settings"
+  sl_script "$claude_script" claude-statusline.sh "$new" "$real_settings" \
+    "$agy_other" "$agy_settings" "${agy_set_bad:+1}"
+elif [ -e "$claude_script" ] || [ -L "$claude_script" ]; then
+  left "$claude_script" "$real_settings is left whole, see PROBLEM above"
+fi
+backups_kept "$real_settings.statusline-backup" "$claude_script.statusline-backup"
+
+agy_set_stop=0
+agy_set_backup="$agy_settings.uninstall-backup"
+if [ -n "$agy_set_bad" ]; then
+  printf 'PROBLEM  %s %s; fix it by hand. The agy status line is left in place.\n' "$agy_settings" "$agy_set_bad" >&2
+  fail=1; agy_set_stop=1
+fi
+if [ "$agy_set_stop" = 0 ] && [ -n "$agy_set" ] && is_entry "$agy_set" "$agy_sl"; then
+  agy_set_new=$(jq 'del(.statusLine)' <<<"$agy_set")
+  if [ -e "$agy_set_backup" ] || [ -L "$agy_set_backup" ]; then
+    printf 'PROBLEM  %s already exists; this run would overwrite it (or write through it). Move it away, then run this again. The agy status line is left in place.\n' "$agy_set_backup" >&2
+    fail=1; agy_set_stop=1
+  elif [ "$act" = 0 ]; then
+    printf 'would edit  %s  (take out the statusLine entry apply-statusline.sh installs; every other entry stays; previous copy would go to %s)\n' "$agy_settings" "$agy_set_backup"
+    agy_set=$agy_set_new
+  elif replace_json "$agy_settings" "$agy_set_new" "$agy_set_sum" "$agy_set_backup"; then
+    printf 'edited   %s  (statusLine entry taken out; previous copy: %s)\n' "$agy_settings" "$agy_set_backup"
+    agy_set=$agy_set_new
+  else
+    printf 'PROBLEM  %s changed while this ran; nothing was written. Run it again. The agy status line is left in place.\n' "$agy_settings" >&2
+    fail=1; agy_set_stop=1
+  fi
+fi
+if [ "$agy_set_stop" = 0 ]; then
+  sl_other "$agy_set" "$agy_settings"
+  sl_script "$agy_script" agy-statusline.sh "$agy_set" "$agy_settings" \
+    "$claude_other" "$real_settings" "$claude_bad"
+elif [ -e "$agy_script" ] || [ -L "$agy_script" ]; then
+  left "$agy_script" "$agy_settings is left whole, see PROBLEM above"
+fi
+backups_kept "$agy_settings.statusline-backup" "$agy_set_backup" "$agy_script.statusline-backup"
+
+codex_toml=$(follow "$codex_home/config.toml")
+if [ -f "$codex_toml" ] && grep -Eq '^[[:space:]]*status_line(_use_colors)?[[:space:]]*=' "$codex_toml"; then
+  left "$codex_toml status_line, status_line_use_colors" "Codex's status line, which apply-statusline.sh sets under [tui]; delete those two keys by hand for Codex's default"
+fi
+backups_kept "$codex_toml.statusline-backup"
 
 # --- 2. the bridge ---------------------------------------------------------------
 echo ""
@@ -360,6 +496,8 @@ bridge_dir() { # <dir> <label>
   fi
   while IFS= read -r l; do
     [ -n "$l" ] || continue
+    # The dry run already said this folder goes with the guard's module.
+    if [ -n "$module_goes" ] && [ ! -L "$l" ] && [ "$l" -ef "$module_goes" ]; then continue; fi
     bridge_link "$l" "$skills_root"
   done <<<"$listing"
 }
