@@ -54,6 +54,9 @@ Read: "Open it as a draft".
 
 Skip this step for a PR that already exists: it keeps its state.
 
+For the second PR of one piece of work: where the vault the personal instructions
+name exists, see that the work has a story there, and open one if not.
+
 Done when the PR is a draft, or carries the `draft` label where GitHub refuses
 drafts, and the Sourcery comment is posted where that section asks for it.
 

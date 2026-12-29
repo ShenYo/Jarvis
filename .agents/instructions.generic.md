@@ -24,9 +24,9 @@ docs; long-term and useful only to the owner: auto memory; until a task ends:
 the task's handoff, decisions in its issue or pull request; only this session:
 its session notes. Record each thing once; link to it elsewhere. Propose at
 once, for memory or a rule, an owner's instruction that outlasts the session.
-When a mistake repeats, or a change's effect shows only later, read
-[`~/.Jarvis/docs/improvement-loop.md`](../docs/improvement-loop.md); a one-off
-or a small slip needs only its fix.
+When a mistake repeats or was serious, or a change's effect shows only later,
+read [`~/.Jarvis/docs/improvement-loop.md`](../docs/improvement-loop.md); a small
+one-off needs only its fix.
 
 ### Name the repository a command runs in
 

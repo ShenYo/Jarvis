@@ -1,6 +1,6 @@
 # Improvement loop
 
-> **中文摘要**：讓工作流程從每一輪的結果學習。小問題和個案修好就好，不展開檢討。值得追蹤的優化，在 issue 寫下現在的數字、目標和檢視日期，時間到就決定保留、調整或移除。同一個錯再發生時，先想能不能拿掉步驟或寫成 script，最後才加規則。實際怎麼做由負責的 agent 判斷。
+> **中文摘要**：讓工作流程從每一輪的結果學習。小問題和個案修好就好，不展開檢討；重複發生或後果嚴重時才往下做。值得追蹤的優化，在 issue 寫下現在的數字、目標和檢視日期，時間到就決定保留、調整或移除。同一個錯再發生，或後果嚴重時，先想能不能拿掉步驟或寫成 script，最後才加規則。實際怎麼做由負責的 agent 判斷。
 
 The workflow should learn from its own results: what a round shows changes how
 the next one is done. The agent in charge of the work decides how much of this
@@ -23,7 +23,8 @@ Go further only when one of these holds:
 1. **Before the change**, write in one issue: the figure now, the target, how it
    is measured, and the date to look again. Without a figure, write what you will
    look at. An issue that exists already will do.
-2. Give the issue the label `review-due` and put the date in its title:
+2. Give the issue the label `review-due`, which you create where it is missing,
+   and put the date in its title:
    `(review 2027-01-25)`.
 3. **On the date**, decide: keep, adjust or remove. Write the figures and the
    decision there. Too early to tell: set one new date. Still unclear then:
@@ -35,15 +36,15 @@ List what is due, in each repository you work in:
 gh issue list -R <owner/repo> --label review-due
 ```
 
-Look at the list when you take the monthly figures, or when the owner asks what
-is open. A reminder in a session is lost with it; the issue is the record.
+Look at the list when a round of work ends, and when the owner asks what is open
+or what comes next. A reminder in a session is lost with it; the issue is the record.
 
 ## A mistake
 
 1. Fix it.
 2. Look briefly where it would have left a trace: the lessons, the issues, the
    pull request. Minutes, not an audit.
-3. A one-off: stop. Record a lesson only if it would save someone time.
+3. A one-off that was not serious: stop. Record a lesson only if it would save someone time.
 4. It repeats, or it was serious: change the process, with the first of these
    that is enough:
    1. drop the step that goes wrong;
