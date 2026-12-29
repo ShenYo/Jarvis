@@ -311,9 +311,9 @@ cannot read Claude Code's.
 An instruction from the owner that holds only for this session goes to the
 session notes. One that outlasts the session is proposed at once for memory or
 a rule, and the notes link to it. When the same mistake happens a second time,
-propose a rule for its home (the personal instructions, a repository's
-`AGENTS.md`, or a Skill we own) rather than only recording a lesson or a
-memory.
+do not only record a lesson or a memory: change the process, as the
+[improvement loop](./improvement-loop.md#a-mistake) says. A rule's home is the
+personal instructions, a repository's `AGENTS.md`, or a Skill we own.
 
 ### The vault
 

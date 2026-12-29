@@ -215,6 +215,7 @@ step in order, with a check after each.
 | [Dispatch policy](./docs/dispatch/policy.md) | You are handing work to another model. |
 | [Model routing](./docs/dispatch/model-routing.md) | You are choosing a subagent's model, or a vendor shipped or retired one. |
 | [Session notes](./docs/session-notes.md) | You want to know when to compact a session, what the session-notes-sync Skill and its hooks do, or where a note for later belongs (including the owner's vault). |
+| [Improvement loop](./docs/improvement-loop.md) | An improvement needs a second look later, or a mistake repeats. |
 | [Statusline](./docs/statusline.md) | You want to know how Claude Code, Codex, and agy CLI statusline scripts and settings are managed and applied. |
 | [Changelog](./CHANGELOG.md) | You want to know what changed in a release and what to do on this machine. |
 
