@@ -272,6 +272,22 @@ check "idempotent: --check leaves an old record alone" cmp -s "$dir/snap.before"
 run
 check "idempotent: a run upgrades the old record" q_file '.version == 2' "$r"
 
+# 3a. Another tool may move its hook entry behind the guard's: no drift, and a run
+# leaves the file alone. A guard entry that is missing, changed or doubled still is.
+jq '.hooks |= map_values(reverse)' "$dir/before" >"$s"
+cp "$s" "$dir/moved"
+check "order: the entries did move" q '.hooks.PreToolUse[-1].hooks[0].command == "other-tool"'
+run --check; rc=$?
+check "order: --check exit 0" test "$rc" = 0
+run
+check "order: a run leaves the file as it is" cmp -s "$s" "$dir/moved"
+for change in 'del(.hooks.PreToolUse[0])' '.hooks.PreToolUse[0].hooks[0].timeout = 1' '.hooks.PreToolUse += [.hooks.PreToolUse[0]]'; do
+  jq "$change" "$dir/moved" >"$s"
+  run --check; rc=$?
+  check "order: still drift: $change" test "$rc" = 1
+done
+cp "$dir/before" "$s"
+
 # 3b. A hook edited in place is drift, and a run puts it back.
 cp "$s" "$dir/before"
 echo "# edited" >>"$dir/hooks/claude-guard.py"

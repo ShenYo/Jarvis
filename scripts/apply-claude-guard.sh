@@ -213,8 +213,14 @@ install_module() {
   done
 }
 
+# Another tool that writes its own hook entry, as Orca does, moves it behind the
+# guard's. Claude Code runs the hooks of an event in parallel, so their order is no drift.
+comparable() { # settings JSON
+  jq -S 'if (.hooks | type) == "object"
+         then .hooks |= map_values(if type == "array" then sort else . end) else . end' <<<"$1"
+}
 settings_same=0
-[ "$(jq -S . <<<"$current")" = "$(jq -S . <<<"$merged")" ] && settings_same=1
+[ "$(comparable "$current")" = "$(comparable "$merged")" ] && settings_same=1
 stale_hooks=()
 for i in "${!hook_srcs[@]}"; do
   # A link is never current, even to an identical file: cmp follows it, and the
@@ -236,7 +242,7 @@ if [ "$check" = 1 ]; then
   fi
   if [ "$settings_same" = 0 ]; then
     echo "apply-claude-guard: $settings differs from the guard:"
-    diff <(jq -S . <<<"$current") <(jq -S . <<<"$merged") || true
+    diff <(comparable "$current") <(comparable "$merged") || true
   fi
   for i in ${stale_hooks[@]+"${stale_hooks[@]}"}; do
     if [ -d "${hook_dsts[$i]}" ]; then
