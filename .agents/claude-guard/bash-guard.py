@@ -3298,6 +3298,13 @@ def git_config_key(key, res, persistent=False, unset=False):
         res.no("it rewrites Git remote URLs through insteadOf")
 
 
+# Read in the whole command's text: the variable reaches a `$(...)`, an eval or a program the
+# command starts, and following it to each of them misses one. git's --git-dir is read from
+# its arguments instead, in analyze_git.
+NAMES_REPOSITORY = re.compile(r"\bGIT_DIR\+?=")
+REPOSITORY_NAMED = False  # set for each command judged
+
+
 def run_git(directory, *args):
     left = DEADLINE - time.monotonic()
     if directory is None or left <= 0:
@@ -3401,6 +3408,7 @@ def judge_git_runs(sub, rest, ctx, res, depth):
 
 
 def analyze_git(args, ctx, res, depth, alias_depth=0, overrides=None):
+    global REPOSITORY_NAMED
     directory = ctx.cwd
     overrides = dict(overrides or {})  # -c settings, which aliases can come from
     k = 0
@@ -3410,6 +3418,8 @@ def analyze_git(args, ctx, res, depth, alias_depth=0, overrides=None):
         if name in GIT_GLOBAL_VALUE and not eq:
             val = args[k + 1] if k + 1 < len(args) else ""
             k += 1
+        if name == "--git-dir":
+            REPOSITORY_NAMED = True
         if name == "-C":
             directory = Ctx(directory).resolve(val)
         elif name == "-c":
@@ -3503,7 +3513,8 @@ def push_rule(o, directory, res):
     current = run_git(directory, "symbolic-ref", "--short", "-q", "HEAD")
     if remote is None:
         remote = push_remote(directory, current)
-    if sandbox_remote(directory, remote):
+    # a scratch remote here says nothing about a repository the command names
+    if not REPOSITORY_NAMED and sandbox_remote(directory, remote):
         return  # the checkpoint guards a shared remote, not a scratch repo
     res.github_write("git push")
     unread = push_unreadable(directory, o)
@@ -3540,6 +3551,9 @@ def push_unreadable(directory, o):
            for word in o.pos + [name for name, _ in o.long] + ["".join(o.short)]):
         return ("a remote, branch, refspec or option holds a `$` or a substitution, or is a value from "
                 "the program's own variables")
+    if REPOSITORY_NAMED:
+        return ("the command holds `GIT_DIR=`, or runs git with `--git-dir`, which names a repository "
+                "the guard does not follow. Send the push in a call of its own, without them")
     if run_git(directory, "rev-parse", "--git-dir") is None:
         return ("Git gave no answer for the directory it runs in, which is unknown, comes from a "
                 "variable, cannot be read, does not exist yet or is not a repository")
@@ -4591,6 +4605,8 @@ def _every_reading(command, cwd):
 
 
 def _judge(command, cwd):
+    global REPOSITORY_NAMED
+    REPOSITORY_NAMED = bool(NAMES_REPOSITORY.search(command))
     res = Result()
     res.command = command
     try:

@@ -1417,6 +1417,32 @@ for c in 'git -C "$d" push origin feat/x' 'cd "$d" && git push' 'git -C /nonexis
     "*Write the path and the branch out*push in a call of its own*cannot be sure what zsh will run*" "$c"
 done
 probe deny 'git push origin feat/x' "$root/nonexistent"
+echo "-- a command that holds GIT_DIR= or --git-dir: the repository is not followed, so its push is refused"
+for c in 'git --git-dir="$d" push origin feat/x' 'git --git-dir="$d" push' 'git --git-dir /r/.git push origin feat/x' \
+         'GIT_DIR=$d git push origin feat/x' 'env GIT_DIR=/r/.git git push origin feat/x' \
+         'export GIT_DIR=/r/.git; git push origin feat/x' 'GIT_DIR=/r/.git; export GIT_DIR; git push origin feat/x' \
+         'export GIT_DIR=/r/.git A=1; git push origin feat/x' 'set -a; GIT_DIR=/r/.git; git push origin feat/x' \
+         'export GIT_DIR=/r/.git; out=$(git push origin feat/x 2>&1)' 'export GIT_DIR=/r/.git; echo "$(git push origin feat/x)"' \
+         "GIT_DIR=/r/.git eval 'git push origin feat/x'" 'GIT_DIR=/r/.git bash -c "git push origin feat/x"' \
+         "export GIT_DIR=/r/.git; bash -c 'git push origin feat/x'" 'GIT_DIR=/r/.git git-push origin feat/x' \
+         "env -S 'GIT_DIR=/r/.git git push origin feat/x'" 'git -c alias.p=push --git-dir=/r/.git p origin feat/x' \
+         "git --git-dir=/r/.git -c 'alias.p=!git push origin feat/x' p" 'GIT_DIR=/r/.git git status; git push origin feat/x' \
+         $'git --git-dir \\\n  /r/.git push origin feat/x' 'git --git-dir `pwd`/.git push origin feat/x' \
+         "python3 -c \"import subprocess; subprocess.run(['git','--git-dir','/r/.git','push','origin','feat/x'])\""; do
+  probe deny "$c"
+  reason_is "the rewrite is named: $c" '*holds `GIT_DIR=`, or runs git with `--git-dir`*git -C <absolute path> push <remote> <branch>*' "$c"
+done
+probe deny 'git --git-dir=/r/.git push origin main' "$root/sandbox"
+probe allow 'git --git-dir="$d" push --dry-run origin feat/x'
+probe allow 'git --git-dir="$d" log --oneline'
+probe allow 'GIT_DIR=/r/.git git status'
+probe allow 'git rev-parse --git-dir && git push origin feat/x'
+probe allow 'git rev-parse --git-dir 2>/dev/null && git push origin feat/x'
+probe allow 'echo "see --git-dir above" && git push origin feat/x'
+probe allow 'MY_GIT_DIR=/x git push origin feat/x'
+probe allow 'd=$(git rev-parse --git-dir); git push origin feat/x'
+probe allow 'env -u GIT_DIR git push origin feat/x'
+probe allow 'unset GIT_DIR; git push origin feat/x'
 echo "-- where Git did answer, nothing changes"
 probe allow 'git push -u origin feat/x'
 probe ask 'git push' "$onmain"
@@ -1507,8 +1533,10 @@ echo "-- a directory that is not a repository, and a literal \$"
 mkdir -p "$root/plain"
 c="git --git-dir=$feat/.git push origin feat/x"
 probe deny "$c" "$root/plain"
+reason_is "a --git-dir push is refused for that, with the form that works" \
+  '*holds `GIT_DIR=`, or runs git with `--git-dir`*git -C <absolute path> push <remote> <branch>*' "$c" "$root/plain"
 reason_is "not a repository is said, with the form that works" \
-  '*is not a repository*git -C <absolute path> push <remote> <branch>*' "$c" "$root/plain"
+  '*is not a repository*git -C <absolute path> push <remote> <branch>*' 'git push origin feat/x' "$root/plain"
 reason_is "a literal \$ is only said to be held" '*holds a `$`*' "git push origin 'feat/\$x'"
 probe allow 'git push origin "$b"' "$root/sandbox"
 echo "-- with no agent identity, an unread command is still not called prohibited"
