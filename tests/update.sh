@@ -8,7 +8,7 @@ set -uo pipefail
 
 # Hermetic: no caller's Git environment or identity reaches the sandbox.
 for v in $(compgen -e | grep -E '^GIT_'); do unset "$v"; done
-unset XDG_CONFIG_HOME CLAUDECODE
+unset XDG_CONFIG_HOME CLAUDECODE CLAUDE_CONFIG_DIR
 
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 root=
@@ -34,7 +34,8 @@ root=$(cd -P "$root" && pwd -P) || exit 1
 echo "sandbox: $root"
 
 export HOME="$root/home" GIT_CONFIG_NOSYSTEM=1 RAN="$root/ran"
-mkdir -p "$HOME"
+mkdir -p "$HOME/.claude"
+jq '{permissions: {ask: .permissions.ask}}' "$repo/.agents/claude-guard/guard.json" >"$HOME/.claude/settings.json"
 printf '[user]\n\tname = Test\n\temail = test@example.invalid\n[init]\n\tdefaultBranch = main\n' >"$HOME/.gitconfig"
 
 fails=0
@@ -114,6 +115,16 @@ CLAUDECODE=1 run
 expect "agent, without --agent: exit 2" [ "$code" = 2 ]
 expect "agent, without --agent: nothing runs" ran ""
 expect "agent, without --agent: it gives the command" grep -q 'update.sh --agent' "$log"
+
+fresh unasked
+echo '{"permissions": {"ask": ["Bash(rm -r*)"]}}' >"$root/old.json"
+for s in "$root/old.json" "$root/none.json"; do
+  mkdir -p "$root/cfg"; rm -f "$root/cfg/settings.json"; [ ! -e "$s" ] || cp "$s" "$root/cfg/settings.json"
+  CLAUDE_CONFIG_DIR="$root/cfg" CLAUDECODE=1 run --agent
+  expect "agent, the ask rule not installed (${s##*/}): exit 1" [ "$code" = 1 ]
+  expect "agent, the ask rule not installed (${s##*/}): nothing runs" ran ""
+done
+expect "agent, the ask rule not installed: nothing is pulled" [ -n "$(git -C "$m" rev-list -n 1 "HEAD..$(git -C "$seed" rev-parse HEAD)" 2>/dev/null || echo behind)" ]
 
 fresh edited
 git -C "$m" pull -q

@@ -58,7 +58,8 @@ bash ~/.Jarvis/scripts/update.sh --agent
 ```
 
 Where it refuses because files differ from `origin/main`, show the owner its
-list and stop. In Codex and agy, which cannot ask, the owner runs it in their
+list and stop; where it says the rule that asks is not installed yet, ask the
+owner to run it once. In Codex and agy, which cannot ask, the owner runs it in their
 own terminal, without `--agent`. Then run step 2's check again.
 
 Report in a few lines: what was pulled, what `doctor.sh` says (its `PROBLEM`

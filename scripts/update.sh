@@ -25,6 +25,12 @@ main() {
     echo "update: from a Claude Code session, run: bash ~/.Jarvis/scripts/update.sh --agent (the owner is asked)" >&2
     return 2
   fi
+  # The question is only asked once guard.json's rule for it is installed.
+  if [ "${1-}" = --agent ] && ! jq -e '.permissions.ask | index("Bash(*update.sh*--agent*)")' \
+    "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" >/dev/null 2>&1; then
+    echo "update: the rule that asks the owner about --agent is not installed yet; the owner runs this once in their own terminal: bash ~/.Jarvis/scripts/update.sh" >&2
+    return 1
+  fi
   local here branch
   here=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P) || return 2
   branch=$(git -C "$here" symbolic-ref --short -q HEAD)
