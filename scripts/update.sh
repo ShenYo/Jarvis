@@ -2,11 +2,14 @@
 # Bring a machine that already uses Jarvis up to date: pull main, run the setup steps again (bootstrap.sh
 # changes only what is out of date) and check the result (doctor.sh).
 #
-# Run it in your own terminal: it can re-apply the guards, which an agent must not do.
+# Run it in your own terminal, or let a Claude Code session run it: guard.json asks you each time. It can
+# re-apply the guards that hold an agent back, so from such a session (CLAUDECODE is set) it installs only
+# what origin/main holds, and stops at any local change outside the Skills.
 #
 # Usage: update.sh
 #   Exit: 0 up to date; 3 stopped at a person-only step (do it, then run again);
-#         1 a step failed, the checkout is not on main, or doctor.sh found a problem; 2 usage or internal error.
+#         1 a step failed, the checkout is not on main or not what an agent may install, or doctor.sh found a
+#         problem; 2 usage or internal error.
 set -uo pipefail
 
 usage() { sed -n '/^# Usage:/,/2 usage or internal error/s/^# \{0,1\}//p' "$0"; }
@@ -31,6 +34,18 @@ main() {
   fi
   if [ -n "$(git -C "$here" rev-list -n 1 origin/main..HEAD)" ]; then
     echo "update: note: main has local commits that origin/main does not have" >&2
+  fi
+  # Skills are linked, not installed, and Orca edits its own there, so .agents/skills does not count.
+  if [ -n "${CLAUDECODE:-}" ]; then
+    local changed
+    changed=$(git -C "$here" diff --name-only origin/main -- . ':(exclude).agents/skills' &&
+      git -C "$here" ls-files --others --exclude-standard -- . ':(exclude).agents/skills') || return 2
+    if [ -n "$changed" ]; then
+      echo "update: an agent installs only what origin/main holds, and these files differ from it:" >&2
+      printf '%s\n' "$changed" | sed 's/^/  /' >&2
+      echo "update: nothing was installed; the owner can look at them and run this in their own terminal" >&2
+      return 1
+    fi
   fi
   bash "$here/scripts/bootstrap.sh"
   local rc=$?

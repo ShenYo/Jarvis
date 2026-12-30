@@ -8,7 +8,7 @@ set -uo pipefail
 
 # Hermetic: no caller's Git environment or identity reaches the sandbox.
 for v in $(compgen -e | grep -E '^GIT_'); do unset "$v"; done
-unset XDG_CONFIG_HOME
+unset XDG_CONFIG_HOME CLAUDECODE
 
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 root=
@@ -95,6 +95,41 @@ git -C "$m" commit -q --allow-empty -m "chore: local"
 run
 expect "only ahead: exit 0" [ "$code" = 0 ]
 expect "only ahead: it says so" grep -q 'note: main has local commits' "$log"
+
+# From a Claude Code session: only what origin/main holds is installed.
+fresh agent
+CLAUDECODE=1 run
+expect "agent, clean: exit 0" [ "$code" = 0 ]
+expect "agent, clean and behind: the pulled bootstrap and doctor run" ran "bootstrap new;doctor new;"
+
+# refused <what>: the agent's run stops before bootstrap and names the file.
+refused() {
+  CLAUDECODE=1 run
+  expect "agent, $1: exit 1" [ "$code" = 1 ]
+  expect "agent, $1: nothing runs" ran ""
+  expect "agent, $1: it names the file" grep -q "^  $2\$" "$log"
+}
+fresh edited
+git -C "$m" pull -q
+echo '# edit' >>"$m/scripts/doctor.sh"
+refused "an edited file" scripts/doctor.sh
+git -C "$m" add -A
+refused "a staged file" scripts/doctor.sh
+git -C "$m" commit -q -m "chore: local"
+refused "a local commit" scripts/doctor.sh
+: >"$RAN"
+run
+expect "a person, a local commit: exit 0" [ "$code" = 0 ]
+
+fresh untracked
+: >"$m/new-file"
+refused "an untracked file" new-file
+
+fresh skills
+mkdir -p "$m/.agents/skills/x"
+: >"$m/.agents/skills/x/SKILL.md"
+CLAUDECODE=1 run
+expect "agent, a change to a Skill only: exit 0" [ "$code" = 0 ]
 
 fresh stop
 BOOTSTRAP_RC=3 run

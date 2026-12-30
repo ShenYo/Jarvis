@@ -506,6 +506,7 @@ for rule in 'Bash(git branch -d*)' 'Bash(git tag -d*)' 'Bash(git worktree remove
   check "upgrade: $rule left deny" q "(.permissions.deny | index(\"$rule\")) == null"
   check "upgrade: $rule is ask" q "(.permissions.ask | index(\"$rule\")) != null"
 done
+check "running update.sh is ask" q '(.permissions.ask | index("Bash(bash *scripts/update.sh*)")) != null and (.permissions.ask | index("Bash(*/.Jarvis/scripts/update.sh*)")) != null'
 check "upgrade: worktree remove --f (Git's --force) still denied" q '(.permissions.deny | index("Bash(git worktree remove --f*)")) != null'
 
 # 4b. A rule the person already had is theirs, even when the guard has it

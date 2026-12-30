@@ -34,12 +34,13 @@ this machine. No update touches it.
 Do this on each machine after Jarvis's `main` moves. Every step is safe to
 repeat.
 
-The short way, in your own terminal: `bash ~/.Jarvis/scripts/update.sh` pulls,
-applies only what is out of date and runs `doctor.sh`. It stops at a step only
-you can do, such as trusting the Codex hook. In Claude Code or Codex,
-`/jarvis-update` does everything that does not write a guard or the statusline, and asks you to
-run that command when one is stale. Then do steps 5 and 6 below. The steps one
-by one:
+The short way: `bash ~/.Jarvis/scripts/update.sh` pulls, applies only what is
+out of date and runs `doctor.sh`. It stops at a step only you can do, such as
+trusting the Codex hook. Run it in your own terminal, or
+let `/jarvis-update` run it in Claude Code once you allow it in the permission
+prompt, which you can answer from the Claude app on your phone. From an agent it
+installs only what `origin/main` holds. In Codex, `/jarvis-update` asks you to
+run it. Then do steps 5 and 6 below. The steps one by one:
 
 1. Update the clone:
 
