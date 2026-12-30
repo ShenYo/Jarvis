@@ -18,7 +18,7 @@ commit rules are in [`git-commit.md`](./git-commit.md).
 | Pushing directly to the default branch | A person's. `pre-push` refuses it. |
 | Approving a pull request that contains the agent's own work | Nobody's. Only the owner approves, as the code owner; a reviewer agent comments ([review loop](../dispatch/review-loop.md)). |
 | Changing branch protection, rulesets or repository settings | A person's |
-| Installing a merged guard on this machine (`bash ~/.Jarvis/scripts/update.sh`) | The agent's, once the person allows it in the permission prompt (Claude Code). The script then installs only what `origin/main` holds. The `apply-*.sh` scripts are a person's. |
+| Installing a merged guard on this machine (`bash ~/.Jarvis/scripts/update.sh --agent`) | The agent's, once the person allows it in the permission prompt (Claude Code). The script then installs only what `origin/main` holds ([guard](../guard.md#databases-env-files-and-the-guard-itself)). `bootstrap.sh` and the `apply-*.sh` scripts are a person's. |
 | Pushing a tag; publishing, editing or uploading to a GitHub Release | A person's. They name the tag and the commit in their own message. |
 
 Deletions and other destructive operations fall into two classes: those Git or

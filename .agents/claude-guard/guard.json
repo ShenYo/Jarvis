@@ -248,8 +248,7 @@
       "Bash(rm -fR*)",
       "Bash(rm -fr*)",
       "Bash(rm -r*)",
-      "Bash(bash *scripts/update.sh*)",
-      "Bash(*/.Jarvis/scripts/update.sh*)"
+      "Bash(*update.sh*--agent*)"
     ],
     "disableBypassPermissionsMode": "disable"
   },

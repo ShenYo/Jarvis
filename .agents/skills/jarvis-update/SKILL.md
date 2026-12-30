@@ -10,7 +10,7 @@ The full steps, one by one, are in `~/.Jarvis/docs/keep-machine-current.md`.
 
 Applying a guard or the statusline writes the settings and hooks that hold the
 agent back, so that step needs the owner's yes each time, through `update.sh`
-and never through an `apply-*.sh` script. It covers Jarvis only, no other
+and never through `bootstrap.sh` or an `apply-*.sh` script. It covers Jarvis only, no other
 project.
 
 ## 1. Pull
@@ -49,17 +49,17 @@ stale guard.
 ## 4. Hand over
 
 Where `doctor.sh` reports a guard or the statusline as a `PROBLEM`, or a
-changelog step names an apply script, this installs it:
+changelog step names an apply script, `update.sh` installs it. In Claude Code,
+say what the pull changed in the guard, then run this yourself, alone in its
+call; the owner answers the permission prompt:
 
 ```sh
-bash ~/.Jarvis/scripts/update.sh
+bash ~/.Jarvis/scripts/update.sh --agent
 ```
 
-In Claude Code, say what the pull changed in the guard, then run it yourself,
-alone in its call: the owner answers the permission prompt. Where it refuses
-because files differ from `origin/main`, show the owner its list and stop. In
-Codex and agy, which cannot ask, the owner runs it in their own terminal. Then
-run step 2's check again.
+Where it refuses because files differ from `origin/main`, show the owner its
+list and stop. In Codex and agy, which cannot ask, the owner runs it in their
+own terminal, without `--agent`. Then run step 2's check again.
 
 Report in a few lines: what was pulled, what `doctor.sh` says (its `PROBLEM`
 and `ERROR` lines, and how many are `UNVERIFIED`), and what only the owner can

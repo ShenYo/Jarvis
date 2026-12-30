@@ -98,17 +98,23 @@ expect "only ahead: it says so" grep -q 'note: main has local commits' "$log"
 
 # From a Claude Code session: only what origin/main holds is installed.
 fresh agent
-CLAUDECODE=1 run
+CLAUDECODE=1 run --agent
 expect "agent, clean: exit 0" [ "$code" = 0 ]
 expect "agent, clean and behind: the pulled bootstrap and doctor run" ran "bootstrap new;doctor new;"
 
 # refused <what>: the agent's run stops before bootstrap and names the file.
 refused() {
-  CLAUDECODE=1 run
+  CLAUDECODE=1 run --agent
   expect "agent, $1: exit 1" [ "$code" = 1 ]
   expect "agent, $1: nothing runs" ran ""
   expect "agent, $1: it names the file" grep -q "^  $2\$" "$log"
 }
+fresh plain
+CLAUDECODE=1 run
+expect "agent, without --agent: exit 2" [ "$code" = 2 ]
+expect "agent, without --agent: nothing runs" ran ""
+expect "agent, without --agent: it gives the command" grep -q 'update.sh --agent' "$log"
+
 fresh edited
 git -C "$m" pull -q
 echo '# edit' >>"$m/scripts/doctor.sh"
@@ -125,11 +131,29 @@ fresh untracked
 : >"$m/new-file"
 refused "an untracked file" new-file
 
+fresh guard
+mkdir -p "$seed/.agents/claude-guard"
+: >"$seed/.agents/claude-guard/guard.json"
+stubs new
+git -C "$m" pull -q
+: >"$RAN"
+echo '{}' >"$m/.agents/claude-guard/guard.json"
+refused "a changed guard" .agents/claude-guard/guard.json
+
 fresh skills
-mkdir -p "$m/.agents/skills/x"
-: >"$m/.agents/skills/x/SKILL.md"
-CLAUDECODE=1 run
-expect "agent, a change to a Skill only: exit 0" [ "$code" = 0 ]
+mkdir -p "$seed/.agents/skills/x"
+: >"$seed/.agents/skills/x/SKILL.md"
+stubs new
+git -C "$m" pull -q
+echo edit >>"$m/.agents/skills/x/SKILL.md"
+CLAUDECODE=1 run --agent
+expect "agent, an edit to a Skill of main: exit 0" [ "$code" = 0 ]
+mkdir -p "$m/.agents/skills/y"
+: >"$m/.agents/skills/y/SKILL.md"
+: >"$RAN"
+refused "a new Skill" .agents/skills/y/SKILL.md
+git -C "$m" add .agents/skills/y
+refused "a staged new Skill" .agents/skills/y/SKILL.md
 
 fresh stop
 BOOTSTRAP_RC=3 run

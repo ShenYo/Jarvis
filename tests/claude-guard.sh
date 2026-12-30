@@ -506,7 +506,14 @@ for rule in 'Bash(git branch -d*)' 'Bash(git tag -d*)' 'Bash(git worktree remove
   check "upgrade: $rule left deny" q "(.permissions.deny | index(\"$rule\")) == null"
   check "upgrade: $rule is ask" q "(.permissions.ask | index(\"$rule\")) != null"
 done
-check "running update.sh is ask" q '(.permissions.ask | index("Bash(bash *scripts/update.sh*)")) != null and (.permissions.ask | index("Bash(*/.Jarvis/scripts/update.sh*)")) != null'
+# update.sh takes an agent's run only with --agent, so every spelling that installs must match the ask rule.
+asks() { local p; while IFS= read -r p; do p=${p#Bash(}; case "$1" in ${p%)}) return 0 ;; esac; done < <(jq -r '.permissions.ask[]' "$s"); return 1; }
+for c in 'bash ~/.Jarvis/scripts/update.sh --agent' './scripts/update.sh --agent' 'scripts/update.sh --agent' 'sh update.sh --agent' 'bash "$HOME/.Jarvis/scripts/update.sh" --agent'; do
+  check "asks: $c" asks "$c"
+done
+for c in 'cat ~/.Jarvis/scripts/update.sh' 'bash tests/update.sh' 'bash scripts/update.sh'; do
+  check "does not ask: $c" eval '! asks "$c"'
+done
 check "upgrade: worktree remove --f (Git's --force) still denied" q '(.permissions.deny | index("Bash(git worktree remove --f*)")) != null'
 
 # 4b. A rule the person already had is theirs, even when the guard has it
