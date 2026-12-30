@@ -8,9 +8,10 @@ disable-model-invocation: true
 
 The full steps, one by one, are in `~/.Jarvis/docs/keep-machine-current.md`.
 
-This Skill never applies a guard or the statusline: those write the settings
-and hooks that hold the agent back, so the owner runs that step. It covers
-Jarvis only, no other project.
+Applying a guard or the statusline writes the settings and hooks that hold the
+agent back, so that step needs the owner's yes each time, through `update.sh`
+and never through `bootstrap.sh` or an `apply-*.sh` script. It covers Jarvis only, no other
+project.
 
 ## 1. Pull
 
@@ -48,12 +49,18 @@ stale guard.
 ## 4. Hand over
 
 Where `doctor.sh` reports a guard or the statusline as a `PROBLEM`, or a
-changelog step names an apply script, ask the owner to run this in their own
-terminal, then run step 2's check again:
+changelog step names an apply script, `update.sh` installs it. In Claude Code,
+say what the pull changed in the guard, then run this yourself, alone in its
+call; the owner answers the permission prompt:
 
 ```sh
-bash ~/.Jarvis/scripts/update.sh
+bash ~/.Jarvis/scripts/update.sh --agent
 ```
+
+Where it refuses because files differ from `origin/main`, show the owner its
+list and stop; where it says the rule that asks is not installed yet, ask the
+owner to run it once. In Codex and agy, which cannot ask, the owner runs it in their
+own terminal, without `--agent`. Then run step 2's check again.
 
 Report in a few lines: what was pulled, what `doctor.sh` says (its `PROBLEM`
 and `ERROR` lines, and how many are `UNVERIFIED`), and what only the owner can
