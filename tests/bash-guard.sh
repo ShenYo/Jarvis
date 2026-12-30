@@ -1417,6 +1417,19 @@ for c in 'git -C "$d" push origin feat/x' 'cd "$d" && git push' 'git -C /nonexis
     "*Write the path and the branch out*push in a call of its own*cannot be sure what zsh will run*" "$c"
 done
 probe deny 'git push origin feat/x' "$root/nonexistent"
+echo "-- a repository named by --git-dir or GIT_DIR is not followed, so its push is refused"
+for c in 'git --git-dir="$d" push origin feat/x' 'git --git-dir="$d" push' 'git --git-dir /r/.git push origin feat/x' \
+         'GIT_DIR=$d git push origin feat/x' 'env GIT_DIR=/r/.git git push origin feat/x' \
+         'export GIT_DIR=/r/.git; git push origin feat/x' 'GIT_DIR=/r/.git; export GIT_DIR; git push origin feat/x' \
+         'GIT_DIR=/r/.git bash -c "git push origin feat/x"' 'git -c alias.p=push --git-dir=/r/.git p origin feat/x' \
+         "git --git-dir=/r/.git -c 'alias.p=!git push origin feat/x' p"; do
+  probe deny "$c"
+  reason_is "the rewrite is named: $c" "*--git-dir\` or \`GIT_DIR*git -C <absolute path> push <remote> <branch>*" "$c"
+done
+probe allow 'git --git-dir="$d" push --dry-run origin feat/x'
+probe allow 'git --git-dir="$d" log --oneline'
+probe allow 'GIT_DIR=/r/.git git status'
+probe allow 'GIT_DIR=/r/.git git status; git push origin feat/x'
 echo "-- where Git did answer, nothing changes"
 probe allow 'git push -u origin feat/x'
 probe ask 'git push' "$onmain"
@@ -1507,8 +1520,10 @@ echo "-- a directory that is not a repository, and a literal \$"
 mkdir -p "$root/plain"
 c="git --git-dir=$feat/.git push origin feat/x"
 probe deny "$c" "$root/plain"
+reason_is "a --git-dir push is refused for that, with the form that works" \
+  '*--git-dir*git -C <absolute path> push <remote> <branch>*' "$c" "$root/plain"
 reason_is "not a repository is said, with the form that works" \
-  '*is not a repository*git -C <absolute path> push <remote> <branch>*' "$c" "$root/plain"
+  '*is not a repository*git -C <absolute path> push <remote> <branch>*' 'git push origin feat/x' "$root/plain"
 reason_is "a literal \$ is only said to be held" '*holds a `$`*' "git push origin 'feat/\$x'"
 probe allow 'git push origin "$b"' "$root/sandbox"
 echo "-- with no agent identity, an unread command is still not called prohibited"

@@ -384,7 +384,7 @@ and does not call it prohibited:
 
 | Refused | Send instead |
 | --- | --- |
-| A `git push` Git gave no answer about: the directory is unknown, unreadable, not there yet or not a repository, or a remote, branch, refspec or option holds a `$` or a substitution, or is a value from a program's own variables (`subprocess.run(['git','push','origin',b])`) | `git -C <absolute path> push <remote> <branch>`, written out; a push in a call of its own when the worktree or branch is made in the same call |
+| A `git push` Git gave no answer about: the directory is unknown, unreadable, not there yet or not a repository, or a remote, branch, refspec or option holds a `$` or a substitution, or is a value from a program's own variables (`subprocess.run(['git','push','origin',b])`); or `--git-dir` or `GIT_DIR` names its repository, which the hook does not follow | `git -C <absolute path> push <remote> <branch>`, written out; a push in a call of its own when the worktree or branch is made in the same call |
 | `gh pr merge --auto`/`--disable-auto` that is not the one accepted form, a text inside a script included | The exact command the refusal gives, on its own; a script that only holds the text goes in a file |
 | A `gh api` request body that cannot be read, on `graphql` or a write, or an `--input` body that is not JSON on `graphql`, `pulls/{n}` or `issues/{n}` | `--input <path>` or `-F field=@<path>`, a literal path to a file that exists before the call |
 

@@ -427,7 +427,8 @@ class Ctx:
     """The shell's working directory as far as the analysis can follow it.
     None means unknown: a push from an unknown place is refused."""
 
-    def __init__(self, cwd, prev=None, stack=None, home=None, aliases=None):
+    def __init__(self, cwd, prev=None, stack=None, home=None, aliases=None, git_dir=False):
+        self.git_dir = git_dir  # the command names a repository with GIT_DIR, not followed
         self.home = home  # what the command set HOME to; None while it is the hook's own
         # Git aliases the command sets with `git config`; shared, since a file holds them.
         self.aliases = {} if aliases is None else aliases
@@ -437,7 +438,7 @@ class Ctx:
         self.stack = list(stack or [])
 
     def copy(self):
-        return Ctx(self.cwd, self.prev, self.stack, self.home, self.aliases)
+        return Ctx(self.cwd, self.prev, self.stack, self.home, self.aliases, self.git_dir)
 
     def resolve(self, target):
         if target in ("$OLDPWD", "${OLDPWD}"):
@@ -2420,6 +2421,8 @@ def inner_context(prefix, ctx):
         m = ASSIGN.match(word)
         if m and m.group(1) == "HOME":
             inner.home = m.group(2)
+        if m and m.group(1) == "GIT_DIR":
+            inner.git_dir = True
     return inner
 
 
@@ -2982,6 +2985,7 @@ def analyze_argv(argv, ctx, res, depth, bodies, piped=(), forked=False, flow=())
         if None in made and (name in INSPECTED_CMDS or reads_commands(name)):
             res.unsure(BRACE_REASON)
         args = [each for word, words in zip(args, made) for each in words or [word]]
+    git_dir = ctx.git_dir or any(w.startswith("GIT_DIR=") for w in prefix)
     judge_database(name, args, ctx, res, stdin, depth)
     judge_leak(name, args, redirected, res)
     judge_files(name, args, ctx, res)
@@ -3032,6 +3036,9 @@ def analyze_argv(argv, ctx, res, depth, bodies, piped=(), forked=False, flow=())
             m = ASSIGN.match(a)
             if m:
                 check_assignment(m.group(1), m.group(2), res)
+                ctx.git_dir = ctx.git_dir or m.group(1) == "GIT_DIR"
+            elif a == "GIT_DIR":  # `export GIT_DIR` after a plain assignment
+                ctx.git_dir = True
             elif PARAM_UNSAFE in a:
                 res.unsure(PARAM_UNSAFE_REASON)
         return
@@ -3044,9 +3051,9 @@ def analyze_argv(argv, ctx, res, depth, bodies, piped=(), forked=False, flow=())
             judge_flow(flow, stdin, lambda text: analyze_code(text, ctx.copy(), res, depth + 1))
         return
     if name.startswith("git-") and name[4:] in GIT_BUILTINS:
-        analyze_git([name[4:]] + args, ctx, res, depth)  # git-push, from git's own directory
+        analyze_git([name[4:]] + args, ctx, res, depth, git_dir=git_dir)  # git-push
     if name == "git":
-        analyze_git(args, ctx, res, depth)
+        analyze_git(args, ctx, res, depth, git_dir=git_dir)
     elif name == "gh":
         analyze_gh(args, ctx, res, stdin)
     elif name == "rm":
@@ -3400,8 +3407,9 @@ def judge_git_runs(sub, rest, ctx, res, depth):
         judge_run("git %s runs a command" % sub, text, ctx, res, depth)
 
 
-def analyze_git(args, ctx, res, depth, alias_depth=0, overrides=None):
+def analyze_git(args, ctx, res, depth, alias_depth=0, overrides=None, git_dir=False):
     directory = ctx.cwd
+    git_dir = git_dir or ctx.git_dir
     overrides = dict(overrides or {})  # -c settings, which aliases can come from
     k = 0
     while k < len(args) and args[k].startswith("-"):
@@ -3410,6 +3418,8 @@ def analyze_git(args, ctx, res, depth, alias_depth=0, overrides=None):
         if name in GIT_GLOBAL_VALUE and not eq:
             val = args[k + 1] if k + 1 < len(args) else ""
             k += 1
+        if name == "--git-dir":
+            git_dir = True
         if name == "-C":
             directory = Ctx(directory).resolve(val)
         elif name == "-c":
@@ -3441,10 +3451,10 @@ def analyze_git(args, ctx, res, depth, alias_depth=0, overrides=None):
             return
         if alias.startswith("!"):
             analyze_text(alias[1:] + " " + " ".join(shlex.quote(r) for r in rest),
-                         Ctx(directory, aliases=ctx.aliases), res, depth + 1)
+                         Ctx(directory, aliases=ctx.aliases, git_dir=git_dir), res, depth + 1)
         else:
             analyze_git(shlex.split(alias) + rest, Ctx(directory, aliases=ctx.aliases), res, depth,
-                        alias_depth + 1, overrides)
+                        alias_depth + 1, overrides, git_dir)
         return
 
     o = parse(rest, *GIT_VALUES.get(sub, ("", ())))
@@ -3456,6 +3466,7 @@ def analyze_git(args, ctx, res, depth, alias_depth=0, overrides=None):
     if sub == "config":
         judge_config(o, inside, res, depth)
 
+    o.git_dir = git_dir
     rule = GIT_RULES.get(sub)
     if rule:
         rule(o, directory, res)
@@ -3503,7 +3514,7 @@ def push_rule(o, directory, res):
     current = run_git(directory, "symbolic-ref", "--short", "-q", "HEAD")
     if remote is None:
         remote = push_remote(directory, current)
-    if sandbox_remote(directory, remote):
+    if not o.git_dir and sandbox_remote(directory, remote):
         return  # the checkpoint guards a shared remote, not a scratch repo
     res.github_write("git push")
     unread = push_unreadable(directory, o)
@@ -3540,6 +3551,8 @@ def push_unreadable(directory, o):
            for word in o.pos + [name for name, _ in o.long] + ["".join(o.short)]):
         return ("a remote, branch, refspec or option holds a `$` or a substitution, or is a value from "
                 "the program's own variables")
+    if o.git_dir:
+        return "`--git-dir` or `GIT_DIR` names its repository, which the guard does not follow"
     if run_git(directory, "rev-parse", "--git-dir") is None:
         return ("Git gave no answer for the directory it runs in, which is unknown, comes from a "
                 "variable, cannot be read, does not exist yet or is not a repository")
