@@ -3299,8 +3299,9 @@ def git_config_key(key, res, persistent=False, unset=False):
 
 
 # Read in the whole command's text: the variable reaches a `$(...)`, an eval or a program the
-# command starts, and following it to each of them misses one. `rev-parse --git-dir` names nothing.
-NAMES_REPOSITORY = re.compile(r"""\bGIT_DIR\+?=|--git-dir(?:=|[ \t]+["']?[\w/~.$])""")
+# command starts, and following it to each of them misses one. git's --git-dir is read from
+# its arguments instead, in analyze_git.
+NAMES_REPOSITORY = re.compile(r"\bGIT_DIR\+?=")
 REPOSITORY_NAMED = False  # set for each command judged
 
 
@@ -3407,6 +3408,7 @@ def judge_git_runs(sub, rest, ctx, res, depth):
 
 
 def analyze_git(args, ctx, res, depth, alias_depth=0, overrides=None):
+    global REPOSITORY_NAMED
     directory = ctx.cwd
     overrides = dict(overrides or {})  # -c settings, which aliases can come from
     k = 0
@@ -3416,6 +3418,8 @@ def analyze_git(args, ctx, res, depth, alias_depth=0, overrides=None):
         if name in GIT_GLOBAL_VALUE and not eq:
             val = args[k + 1] if k + 1 < len(args) else ""
             k += 1
+        if name == "--git-dir":
+            REPOSITORY_NAMED = True
         if name == "-C":
             directory = Ctx(directory).resolve(val)
         elif name == "-c":
@@ -3548,8 +3552,8 @@ def push_unreadable(directory, o):
         return ("a remote, branch, refspec or option holds a `$` or a substitution, or is a value from "
                 "the program's own variables")
     if REPOSITORY_NAMED:
-        return ("the command holds `GIT_DIR=` or `--git-dir`, which names a repository the guard does "
-                "not follow. Send the push in a call of its own, without them")
+        return ("the command holds `GIT_DIR=`, or runs git with `--git-dir`, which names a repository "
+                "the guard does not follow. Send the push in a call of its own, without them")
     if run_git(directory, "rev-parse", "--git-dir") is None:
         return ("Git gave no answer for the directory it runs in, which is unknown, comes from a "
                 "variable, cannot be read, does not exist yet or is not a repository")

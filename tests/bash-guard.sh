@@ -1426,15 +1426,19 @@ for c in 'git --git-dir="$d" push origin feat/x' 'git --git-dir="$d" push' 'git 
          "GIT_DIR=/r/.git eval 'git push origin feat/x'" 'GIT_DIR=/r/.git bash -c "git push origin feat/x"' \
          "export GIT_DIR=/r/.git; bash -c 'git push origin feat/x'" 'GIT_DIR=/r/.git git-push origin feat/x' \
          "env -S 'GIT_DIR=/r/.git git push origin feat/x'" 'git -c alias.p=push --git-dir=/r/.git p origin feat/x' \
-         "git --git-dir=/r/.git -c 'alias.p=!git push origin feat/x' p" 'GIT_DIR=/r/.git git status; git push origin feat/x'; do
+         "git --git-dir=/r/.git -c 'alias.p=!git push origin feat/x' p" 'GIT_DIR=/r/.git git status; git push origin feat/x' \
+         $'git --git-dir \\\n  /r/.git push origin feat/x' 'git --git-dir `pwd`/.git push origin feat/x' \
+         "python3 -c \"import subprocess; subprocess.run(['git','--git-dir','/r/.git','push','origin','feat/x'])\""; do
   probe deny "$c"
-  reason_is "the rewrite is named: $c" '*holds `GIT_DIR=` or `--git-dir`*git -C <absolute path> push <remote> <branch>*' "$c"
+  reason_is "the rewrite is named: $c" '*holds `GIT_DIR=`, or runs git with `--git-dir`*git -C <absolute path> push <remote> <branch>*' "$c"
 done
 probe deny 'git --git-dir=/r/.git push origin main' "$root/sandbox"
 probe allow 'git --git-dir="$d" push --dry-run origin feat/x'
 probe allow 'git --git-dir="$d" log --oneline'
 probe allow 'GIT_DIR=/r/.git git status'
 probe allow 'git rev-parse --git-dir && git push origin feat/x'
+probe allow 'git rev-parse --git-dir 2>/dev/null && git push origin feat/x'
+probe allow 'echo "see --git-dir above" && git push origin feat/x'
 probe allow 'd=$(git rev-parse --git-dir); git push origin feat/x'
 probe allow 'env -u GIT_DIR git push origin feat/x'
 probe allow 'unset GIT_DIR; git push origin feat/x'
@@ -1529,7 +1533,7 @@ mkdir -p "$root/plain"
 c="git --git-dir=$feat/.git push origin feat/x"
 probe deny "$c" "$root/plain"
 reason_is "a --git-dir push is refused for that, with the form that works" \
-  '*holds `GIT_DIR=` or `--git-dir`*git -C <absolute path> push <remote> <branch>*' "$c" "$root/plain"
+  '*holds `GIT_DIR=`, or runs git with `--git-dir`*git -C <absolute path> push <remote> <branch>*' "$c" "$root/plain"
 reason_is "not a repository is said, with the form that works" \
   '*is not a repository*git -C <absolute path> push <remote> <branch>*' 'git push origin feat/x' "$root/plain"
 reason_is "a literal \$ is only said to be held" '*holds a `$`*' "git push origin 'feat/\$x'"

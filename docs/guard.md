@@ -379,6 +379,9 @@ What still passes:
 - a guard file changed by Git, by interpreter code, or by copying a whole
   directory over the one that holds it;
 - a command given to a container as its `--entrypoint`;
+- a push where `GIT_DIR` is set without the text `GIT_DIR=` (`for GIT_DIR in`,
+  `read GIT_DIR`, `${GIT_DIR:=…}`, an `env={'GIT_DIR': …}` in a program), or is
+  already in the environment;
 - a patch for `apply_patch` that a substitution builds;
 - agy's file tools, which are not hooked.
 
@@ -390,7 +393,7 @@ and does not call it prohibited:
 
 | Refused | Send instead |
 | --- | --- |
-| A `git push` Git gave no answer about: the directory is unknown, unreadable, not there yet or not a repository, or a remote, branch, refspec or option holds a `$` or a substitution, or is a value from a program's own variables (`subprocess.run(['git','push','origin',b])`); or the command holds `GIT_DIR=` or `--git-dir` anywhere, a text included, because the hook does not follow the repository they name | `git -C <absolute path> push <remote> <branch>`, written out; a push in a call of its own when the worktree or branch is made in the same call, or without `GIT_DIR` and `--git-dir` |
+| A `git push` Git gave no answer about: the directory is unknown, unreadable, not there yet or not a repository, or a remote, branch, refspec or option holds a `$` or a substitution, or is a value from a program's own variables (`subprocess.run(['git','push','origin',b])`); or the command holds `GIT_DIR=` anywhere, a text included, or runs git with `--git-dir`, because the hook does not follow the repository they name | `git -C <absolute path> push <remote> <branch>`, written out; a push in a call of its own when the worktree or branch is made in the same call, or without `GIT_DIR` and `--git-dir` |
 | `gh pr merge --auto`/`--disable-auto` that is not the one accepted form, a text inside a script included | The exact command the refusal gives, on its own; a script that only holds the text goes in a file |
 | A `gh api` request body that cannot be read, on `graphql` or a write, or an `--input` body that is not JSON on `graphql`, `pulls/{n}` or `issues/{n}` | `--input <path>` or `-F field=@<path>`, a literal path to a file that exists before the call |
 
