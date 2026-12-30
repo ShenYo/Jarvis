@@ -37,9 +37,6 @@ When a session works in more than one repository, or in one that is not its
 working directory, run Git as `git -C <absolute path>` and use absolute paths;
 never rely on a `cd`. Before a Git, tag or hook command, name that repository
 in the command's description, or in your message where the tool has none.
-In a `git push`, write the path and the branch out, never as variables: the
-guard refuses a push it cannot read, such as one with `git -C "$dir"` or
-`"$branch"`.
 
 ### Hand work to cheaper models, and verify it here
 
@@ -233,6 +230,6 @@ the outcome. Where it exists:
 
 ### When to use Orca
 
-Split or parallel work goes to subagents even where the `orchestration` Skill
-says Orca workers. Use Orca only when the user names Orca workers, another
-agent (Codex, or Claude from Codex), or `/orchestration`.
+Use Orca only when the user names Orca workers, another agent (Codex, or Claude
+from Codex), or `/orchestration`, even where the `orchestration` Skill says Orca
+workers.
