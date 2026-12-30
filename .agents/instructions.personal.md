@@ -60,6 +60,6 @@ the outcome. Where it exists:
 
 ### When to use Orca
 
-Split or parallel work goes to subagents even where the `orchestration` Skill
-says Orca workers. Use Orca only when the user names Orca workers, another
-agent (Codex, or Claude from Codex), or `/orchestration`.
+Use Orca only when the user names Orca workers, another agent (Codex, or Claude
+from Codex), or `/orchestration`, even where the `orchestration` Skill says Orca
+workers.

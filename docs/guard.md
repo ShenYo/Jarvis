@@ -348,8 +348,14 @@ that only holds the guard's files among others, such as `~/.claude`, `find` is
 refused only where its `-name` or `-path` tests could select one of them.
 
 The home directory of the last row comes from the password database, so a test
-with a `HOME` of its own is not touched; the installers are script files the
-owner runs.
+with a `HOME` of its own is not touched. The installers are script files, which the hook does
+not read. An agent runs only `scripts/update.sh --agent`, in Claude Code: a
+permission rule asks the owner each time, and the script installs only what
+`origin/main` holds (an edit to a Skill it already has is let through, since
+Orca makes those). Without `--agent`,
+or before that rule is installed, it refuses such a session. The owner runs
+`bootstrap.sh` and the `apply-*.sh` scripts, except where the `verify` Skill has
+the owner's yes for a live check.
 
 Claude Code's own file tools are covered by permission rules: `Read` is denied
 on `.env` and the common `.env.<name>` files (`local`, `development`, `dev`,
